@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex as sha } from "../core/hash";
 import { originText } from "../core/newTerm";
 import {
-  build,
+  builtArchive,
   call,
   CHAIR,
   dump,
@@ -26,8 +26,7 @@ const sections = (...list: unknown[]) => JSON.stringify(list);
 
 describe("restore holds each field to its write route", { timeout: 60_000 }, () => {
   let a: Archive;
-  const built = async () => (await build(), exported());
-  beforeEach(async () => void (a = await t.fixture(built)));
+  beforeEach(async () => void (a = await t.fixture(builtArchive)));
 
   const refused = async (change: (c: Archive) => void, why: RegExp) => {
     const before = await dump();

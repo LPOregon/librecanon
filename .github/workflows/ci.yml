@@ -16,7 +16,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # The jobs run in parallel on separate runners (a private repository's runner has 2 vCPUs, so one serial job took ~14 minutes).
+  # The jobs run in parallel on separate runners (a public repository's runner has 4 vCPUs; one serial job took ~14 minutes on 2).
   static:
     outputs:
       sandbox_unchanged: ${{ steps.changes.outputs.sandbox_unchanged }}
@@ -122,8 +122,13 @@ jobs:
       - run: npm --prefix app ci --ignore-scripts
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
-      - run: npm --prefix app exec -- playwright install --with-deps chromium webkit
-      - run: npm --prefix app run e2e -- --shard=${{ matrix.shard }}/3
+      # No apt (--with-deps has stalled past ten minutes): the runner image is expected to have Chromium's libraries. If a shard fails with
+      # "Host system is missing dependencies", or on a layout measure, put --with-deps back.
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash tools/ci-install-browsers.sh chromium
+      # WebKit's tests run once, in e2e-backend.
+      - run: npm --prefix app run e2e -- --project=chromium --shard=${{ matrix.shard }}/3
       - if: matrix.shard == 1
         run: npm --prefix app run site:shots && npm --prefix app run site && npm --prefix app run sample && npm --prefix app run e2e:site
       - name: Playwright traces
@@ -152,8 +157,12 @@ jobs:
       - run: npm --prefix app ci --ignore-scripts
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
-      - run: npm --prefix app exec -- playwright install --with-deps chromium
+      - name: Install Chromium and WebKit
+        timeout-minutes: 10
+        run: bash tools/ci-install-browsers.sh --with-deps chromium webkit
       - run: npm --prefix app run e2e:backend
+      # The browser suite's WebKit project (rotation.spec.ts). Here, not in the three e2e shards, so WebKit is installed once.
+      - run: npm --prefix app run e2e -- --project=webkit
       - name: Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -163,12 +172,18 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-  # Its own job: the two crawls take longer than the backend tests they shared a runner with.
+  # Their own jobs: the two crawls take longer than the backend tests they shared a runner with, and each has a runner to itself.
+  # lived-in is the invariant crawl on the lived-in fixture (its known defects are declared test.fail against #144);
+  # larkspur-closed-2028 is the same crawl on the second database: two documents, a text changed in mid-year, a closed year.
   e2e-crawl:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        state: [lived-in, larkspur-closed-2028]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -181,18 +196,17 @@ jobs:
       - run: npm --prefix app ci --ignore-scripts
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
-      - run: npm --prefix app exec -- playwright install --with-deps chromium
-      # The invariant crawl on the lived-in fixture; its known defects are declared test.fail against #144.
-      - run: npm --prefix app run e2e:lived-in
-      # The same crawl on the second database: two documents, a text changed in mid-year, a closed year.
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash tools/ci-install-browsers.sh chromium
       - run: npm --prefix app run e2e:lived-in
         env:
-          CRAWL_STATE: larkspur-closed-2028
+          CRAWL_STATE: ${{ matrix.state }}
       - name: Playwright traces
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: playwright-traces-e2e-crawl
+          name: playwright-traces-e2e-crawl-${{ matrix.state }}
           path: app/test-results
           retention-days: 7
           if-no-files-found: ignore

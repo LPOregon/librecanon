@@ -437,11 +437,20 @@ const REVIEWED: Record<string, Record<string, number>> = {
   "worker/storedBody.ts": {
     same: 1,
   },
+  // fixture()'s row-by-row copy under workerd: names and CREATE text come from the test database's own sqlite_master; rows are bound.
   "worker/testdb.ts": {
+    c: 1,
+    'columns.map(() => "?").join(", ")': 1,
+    'columns.map((c) => `"${c}"`).join(", ")': 1,
     "exec(readFileSync)": 1,
+    name: 2,
+    "prepare(o.sql)": 1,
     "prepare(s)": 1,
+    "prepare(insert)": 1,
+    "prepare(select)": 1,
     "prepare(sql)": 1,
     "r.name": 1,
+    "t.name": 2,
   },
   "worker/testkit.ts": {
     "prepare(sql)": 3,

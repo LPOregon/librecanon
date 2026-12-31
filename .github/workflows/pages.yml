@@ -33,7 +33,9 @@ jobs:
       # The page's pictures of signed-in work are taken from this commit's app (SPEC §13): the Worker serves dist/, so `build` comes first.
       - run: npm --prefix app run snapshot
       - run: npm --prefix app run build
-      - run: npm --prefix app exec -- playwright install --with-deps chromium
+      - name: Install Chromium
+        timeout-minutes: 10
+        run: bash tools/ci-install-browsers.sh --with-deps chromium
       - run: npm --prefix app run site:shots
       - run: npm --prefix app run site
       # The sample lands inside the page's output, so it follows `site` (it empties nothing else).

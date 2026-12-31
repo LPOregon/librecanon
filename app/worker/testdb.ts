@@ -25,12 +25,34 @@ export type TestDb = {
   db: D1;
   reset(): Promise<void>;
   /** Runs `build` the first time; each later call puts the database back as `build` left it and answers a copy of what it returned.
-   * It replaces the whole database, so call it last in a beforeEach. In-process only: under TEST_D1=workerd it runs `build` every time. */
+   * It replaces the whole database, so call it last in a beforeEach. */
   fixture<T>(build: () => Promise<T>): Promise<T>;
   dispose(): Promise<void>;
 };
 
 export const openTestDb = (): Promise<TestDb> => (process.env["TEST_D1"] === "workerd" ? openWorkerd() : Promise.resolve(openSqlite()));
+
+/** fixture() over a backend that can keep its whole database as `I` and put it back. */
+function fixtures<I>(keep: () => Promise<I>, put: (image: I) => Promise<void>): TestDb["fixture"] {
+  const saved = new Map<() => Promise<unknown>, { image: I; value: unknown }>();
+  return async <T>(build: () => Promise<T>): Promise<T> => {
+    const hit = saved.get(build);
+    if (!hit) {
+      const value = await build();
+      saved.set(build, { image: await keep(), value: structuredClone(value) });
+      return value;
+    }
+    await put(hit.image);
+    return structuredClone(hit.value) as T;
+  };
+}
+
+/** A workerd database as rows: D1 has no serialize(). `objects` is every table and index, those the Worker made itself included. */
+type Image = {
+  objects: { name: string; sql: string }[];
+  tables: { name: string; rows: Record<string, unknown>[] }[];
+  sequence: { name: string; seq: number }[];
+};
 
 async function openWorkerd(): Promise<TestDb> {
   const { getPlatformProxy } = await import("wrangler");
@@ -46,7 +68,48 @@ async function openWorkerd(): Promise<TestDb> {
     if (results.length) await db.batch(results.map((r) => db.prepare(`DROP TABLE "${r.name}"`)));
     await db.batch(statements(readFileSync(SCHEMA, "utf8")).map((s) => db.prepare(s)));
   };
-  return { db, reset, fixture: (build) => build(), dispose: () => proxy.dispose() };
+  const objects = async () =>
+    (
+      await db
+        .prepare(
+          "SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\' ORDER BY rowid",
+        )
+        .all<{ type: string; name: string; sql: string }>()
+    ).results;
+  const keep = async (): Promise<Image> => {
+    const all = await objects();
+    const tables: Image["tables"] = [];
+    for (const { type, name, sql } of all) {
+      if (type !== "table") continue;
+      // The rowid goes too: it decides the order of a SELECT without ORDER BY.
+      const select = /\bWITHOUT ROWID\b/i.test(sql)
+        ? `SELECT * FROM "${name}"`
+        : `SELECT rowid AS _rowid_, * FROM "${name}" ORDER BY rowid`;
+      tables.push({ name, rows: (await db.prepare(select).all<Record<string, unknown>>()).results });
+    }
+    const sequence = (await db.prepare("SELECT name, seq FROM sqlite_sequence").all<Image["sequence"][number]>()).results;
+    return { objects: all, tables, sequence };
+  };
+  const put = async ({ objects: kept, tables, sequence }: Image): Promise<void> => {
+    await reset();
+    const made = new Set((await objects()).map((o) => o.name));
+    await db.batch([
+      ...kept.filter((o) => !made.has(o.name)).map((o) => db.prepare(o.sql)),
+      db.prepare("PRAGMA defer_foreign_keys = ON"), // rows go in table by table; the keys are checked at commit
+      ...tables.map((t) => db.prepare(`DELETE FROM "${t.name}"`)), // the rows schema.sql itself inserts
+      ...tables.flatMap((t) =>
+        t.rows.map((r) => {
+          const columns = Object.keys(r);
+          const insert = `INSERT INTO "${t.name}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+          return db.prepare(insert).bind(...Object.values(r));
+        }),
+      ),
+      // AUTOINCREMENT's high-water marks, which can be above every id still there.
+      db.prepare("DELETE FROM sqlite_sequence"),
+      ...sequence.map((r) => db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES (?, ?)").bind(r.name, r.seq)),
+    ]);
+  };
+  return { db, reset, fixture: fixtures(keep, put), dispose: () => proxy.dispose() };
 }
 
 // D1's own limits that local workerd enforces too: 100 bound parameters and 100 kB of SQL per statement.
@@ -139,7 +202,6 @@ function openSqlite(): TestDb {
     },
   };
   const close = () => (cache.clear(), conn.close());
-  const saved = new Map<() => Promise<unknown>, { image: Uint8Array; value: unknown }>();
   return {
     db,
     reset: async () => {
@@ -147,17 +209,10 @@ function openSqlite(): TestDb {
       conn = fresh();
       cache = new Map();
     },
-    fixture: async <T>(build: () => Promise<T>): Promise<T> => {
-      const hit = saved.get(build);
-      if (!hit) {
-        const value = await build();
-        saved.set(build, { image: conn.serialize(), value: structuredClone(value) });
-        return value;
-      }
-      cache.clear();
-      conn.deserialize(hit.image);
-      return structuredClone(hit.value) as T;
-    },
+    fixture: fixtures(
+      async () => conn.serialize(),
+      async (image) => (cache.clear(), conn.deserialize(image)),
+    ),
     dispose: async () => close(),
   };
 }

@@ -155,12 +155,8 @@ test("an admin edits the committee settings in the form: the Worker validates an
 });
 
 test("the roster, seeded in D1, is what the Worker reads at sign-in", async ({ request }) => {
-  sql(
-    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z')`,
-  );
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'birthday-party', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'birthday-party', 'chair')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'E2E Member', 0, '2026-11-18T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(MEMBER_EMAIL)}', 'birthday-party', 'member'), ('${fingerprint(ADMIN_EMAIL)}', 'birthday-party', 'chair')`);
   const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": await tokenFor(request, MEMBER_EMAIL) } });
   expect(await session.json()).toEqual({
     name: "E2E Member",
@@ -392,12 +388,8 @@ test("a chair renames and re-roles a person from the roster without typing an em
 }) => {
   const CHAIR_EMAIL = "chair@e2e.example";
   const RAVI = "ravi@e2e.example";
-  sql(
-    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'Cleo Chair', 0, '2026-11-19T00:00:00Z'), ('${fingerprint(RAVI)}', 'Ravi Roster', 0, '2026-11-19T00:00:00Z')`,
-  );
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'birthday-party', 'chair'), ('${fingerprint(RAVI)}', 'birthday-party', 'member')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'Cleo Chair', 0, '2026-11-19T00:00:00Z'), ('${fingerprint(RAVI)}', 'Ravi Roster', 0, '2026-11-19T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(CHAIR_EMAIL)}', 'birthday-party', 'chair'), ('${fingerprint(RAVI)}', 'birthday-party', 'member')`);
 
   // The full roster is the chair's (or an admin's): a member gets only names and roles, and nothing in either is an address or a fingerprint.
   const asMember = await request.get("/api/members?set=birthday-party", {
@@ -563,12 +555,8 @@ test("Rule 8 live passage comparison", async ({ browser, request }) => {
   expect(imported.status(), await imported.text()).toBe(201);
   const seeded = await post(request, ADMIN_EMAIL, "/api/admin/seed", { seed: read("seed/lp-national-2026-test.yml") });
   expect(seeded.status(), await seeded.text()).toBe(201);
-  sql(
-    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ALICE)}', 'Alice Member', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(BOB)}', 'Bob Member', 0, '2026-11-22T00:00:00Z')`,
-  );
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ALICE)}', 'lp-national', 'member'), ('${fingerprint(BOB)}', 'lp-national', 'member')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(ALICE)}', 'Alice Member', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(BOB)}', 'Bob Member', 0, '2026-11-22T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ALICE)}', 'lp-national', 'member'), ('${fingerprint(BOB)}', 'lp-national', 'member')`);
 
   // The golden merge (`npm run fixtures` writes combos.json): the record the Worker serves from D1 must combine to it exactly.
   // It runs on the record exactly as this test's own import and seed left it, before anyone here revises a proposal.
@@ -792,12 +780,8 @@ test("carries one passage idea from question to filing", async ({ browser, reque
     "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md"),
   };
   expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
-  sql(
-    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Idea Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Idea Peer', 0, '2026-11-22T00:00:00Z')`,
-  );
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', 'lp-national', 'member'), ('${fingerprint(PEER)}', 'lp-national', 'member')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Idea Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Idea Peer', 0, '2026-11-22T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', 'lp-national', 'member'), ('${fingerprint(PEER)}', 'lp-national', 'member')`);
   const author = await browser.newPage({ baseURL: "http://127.0.0.1:8788" });
   const peer = await browser.newPage({ baseURL: "http://127.0.0.1:8788", viewport: { width: 360, height: 800 } });
   try {
@@ -968,12 +952,8 @@ test("the chair records agreed wording on a pending secondary amendment from a s
     "special-rules-2024-excerpt.md": read("texts/lp-national/special-rules-2024-excerpt.md"),
   };
   expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files })).status()).toBe(201);
-  sql(
-    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Agree Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Agree Peer', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(CHAIR)}', 'Agree Chair', 0, '2026-11-22T00:00:00Z')`,
-  );
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', '${SET}', 'member'), ('${fingerprint(PEER)}', '${SET}', 'member'), ('${fingerprint(CHAIR)}', '${SET}', 'chair')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(AUTHOR)}', 'Agree Author', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(PEER)}', 'Agree Peer', 0, '2026-11-22T00:00:00Z'), ('${fingerprint(CHAIR)}', 'Agree Chair', 0, '2026-11-22T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(AUTHOR)}', '${SET}', 'member'), ('${fingerprint(PEER)}', '${SET}', 'member'), ('${fingerprint(CHAIR)}', '${SET}', 'chair')`);
   const sha = (text: string) => createHash("sha256").update(text).digest("hex");
   const snapshot = async () =>
     (await (await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": await tokenFor(request, CHAIR) } })).json()) as {
@@ -1096,10 +1076,8 @@ test("exact wording suggestion and proposal activity across two sessions", async
     [authorEmail, "Wording Author"],
     [peerEmail, "Wording Peer"],
   ]) {
-    sql(
-      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-11-22T00:00:00Z')`,
-    );
-    sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email!)}', '${set}', 'member')`);
+    sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-11-22T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email!)}', '${set}', 'member')`);
   }
   const sha = (text: string) => createHash("sha256").update(text).digest("hex");
   const snap = await (
@@ -1308,10 +1286,8 @@ test("words typed on a proposal are still taken after the chair relates a compet
     [PEER, "Relate Peer", "member"],
     [CHAIR, "Relate Chair", "chair"],
   ] as const) {
-    sql(
-      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email)}', '${name}', 0, '2026-11-22T00:00:00Z')`,
-    );
-    sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email)}', '${set}', '${role}')`);
+    sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email)}', '${name}', 0, '2026-11-22T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email)}', '${set}', '${role}')`);
   }
   const headers = { "cf-access-jwt-assertion": await tokenFor(request, AUTHOR) };
   const snap = await (await request.get("/api/snapshot", { headers })).json();
@@ -1434,10 +1410,8 @@ template:
   const original = "# Bylaws\n\n## Article I. Meetings\n\nThe deadline is ten days.\n";
   const response = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
   expect(response.status(), await response.text()).toBe(201);
-  sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(readerEmail)}', 'Edition Reader', '2026-11-28')`);
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(readerEmail)}', '${set}', 'member')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(readerEmail)}', 'Edition Reader', '2026-11-28');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(readerEmail)}', '${set}', 'member')`);
   const long = Array.from(
     { length: 48 },
     (_, i) => `Paragraph ${i + 1}. The committee considered the available dates and gave members time to respond.`,
@@ -1659,10 +1633,8 @@ template:
   sql("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1 WHERE id = 1");
   const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
   expect(imported.status(), await imported.text()).toBe(201);
-  sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(writerEmail)}', 'Rationale Writer', '2026-11-28')`);
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(writerEmail)}', '${set}', 'member')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(writerEmail)}', 'Rationale Writer', '2026-11-28');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(writerEmail)}', '${set}', 'member')`);
   // Filed by the writer: only a proposal's author and the chair are offered the "Suggest report text" box.
   const filed = await post(request, writerEmail, "/api/propose", {
     set,
@@ -2267,9 +2239,10 @@ for (const winner of ["Timing", "Delivery"] as const) {
       files: { "bylaws.md": "# Bylaws\n\n## Article I. Notice\n\n" + notice + "\n" },
     });
     expect(imported.status(), await imported.text()).toBe(201);
-    sql("INSERT INTO members (fingerprint, name, created_at) VALUES ('" + fingerprint(author) + "', 'Motion Author', '2026-12-11')");
     sql(
-      "INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('" +
+      "INSERT INTO members (fingerprint, name, created_at) VALUES ('" +
+        fingerprint(author) +
+        "', 'Motion Author', '2026-12-11'); INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('" +
         fingerprint(author) +
         "', '" +
         set +
@@ -2495,14 +2468,8 @@ test("someone named in a comment finds it waiting, on a proposal and on the adop
   sql("UPDATE instance_settings SET visibility = 'public', data_version = data_version + 1 WHERE id = 1");
   const QUORUM = "A quorum of the Executive Committee is one-fourth of its members.";
   const [LISTENER, OUTSIDER] = ["listener@e2e.example", "roleless@e2e.example"];
-  for (const [email, name] of [
-    [LISTENER, "Lena Listener"],
-    [OUTSIDER, "Omar Roleless"],
-  ])
-    sql(
-      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-12-24T00:00:00Z')`,
-    );
-  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(LISTENER)}', 'birthday-party', 'nonvoting')`);
+  sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(LISTENER)}', 'Lena Listener', 0, '2026-12-24T00:00:00Z'), ('${fingerprint(OUTSIDER)}', 'Omar Roleless', 0, '2026-12-24T00:00:00Z');
+    INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(LISTENER)}', 'birthday-party', 'nonvoting')`);
   const session = async (email: string) => {
     const page = await (
       await browser.newContext({ extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, email) } })
@@ -2572,10 +2539,8 @@ test("a member, the chair and a non-voting member each have a suggestion accepte
     [VOTER, "Vera Voter", "member"],
     [QUIET, "Quinn Quiet", "nonvoting"],
   ]) {
-    sql(
-      `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-12-24T00:00:00Z')`,
-    );
-    sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email!)}', 'birthday-party', '${role}')`);
+    sql(`INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(email!)}', '${name}', 0, '2026-12-24T00:00:00Z');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(email!)}', 'birthday-party', '${role}')`);
   }
   const session = async (email: string) => {
     const page = await (
@@ -2861,12 +2826,8 @@ statuses:
 test("a member sees which item the chair's meeting is on, until it ends", async ({ browser, request }) => {
   const chairEmail = "meeting-chair@e2e.example";
   const memberEmail = "meeting-member@e2e.example";
-  sql(
-    `INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(chairEmail)}', 'Meeting Chair', '2026-12-01'), ('${fingerprint(memberEmail)}', 'Meeting Member', '2026-12-01')`,
-  );
-  sql(
-    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(chairEmail)}', 'birthday-party', 'chair'), ('${fingerprint(memberEmail)}', 'birthday-party', 'member')`,
-  );
+  sql(`INSERT INTO members (fingerprint, name, created_at) VALUES ('${fingerprint(chairEmail)}', 'Meeting Chair', '2026-12-01'), ('${fingerprint(memberEmail)}', 'Meeting Member', '2026-12-01');
+      INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(chairEmail)}', 'birthday-party', 'chair'), ('${fingerprint(memberEmail)}', 'birthday-party', 'member')`);
   const open = async (email: string) => {
     const page = await (await browser.newContext()).newPage();
     await as(page, email);

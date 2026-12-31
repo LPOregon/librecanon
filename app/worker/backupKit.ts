@@ -1,4 +1,4 @@
-// Shared setup for backup.test.ts and backupArchive.test.ts: the paged export and the staged restore (SPEC §7). Registers the per-test reset in each importing file.
+// Shared setup for backup.test.ts and the backupArchive*.test.ts files: the paged export and the staged restore (SPEC §7). Registers the per-test reset in each importing file.
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterAll, beforeAll, beforeEach, expect } from "vitest";
@@ -133,4 +133,16 @@ export const listed = async (res: Response) => {
 };
 export const snapshot = async () => assembleSnapshot(t.db, { now: () => NOW });
 export const count = async (table: string) => (await t.db.prepare(`SELECT count(*) AS n FROM ${table}`).first<{ n: number }>())!.n;
+/** A built set, exported: what the refusal tests change. */
+export const builtArchive = async () => (await build(), exported());
+/** A refused restore answers `status`, names why when that is 400, and changes nothing. */
+export const refused = async (archive: Archive, why: RegExp, status = 400) => {
+  const before = await dump();
+  const res = await restore(archive);
+  expect(res.status).toBe(status);
+  if (status === 400) {
+    expect(await listed(res)).toMatch(why);
+  }
+  expect(await dump()).toEqual(before);
+};
 export const version = async () => (await t.db.prepare("SELECT data_version AS v FROM instance_settings").first<{ v: number }>())!.v;
