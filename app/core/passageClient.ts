@@ -1,7 +1,16 @@
 import { refusalText, saveWrite } from "./client";
 import { noteVersion } from "./passageUpdates";
 import { forgetPrivateActivity } from "./proposalActivity";
-import type { IdeaSelector, PassageList, PassageRecord, SuggestionWords, WordingSuggestion } from "./passageIdeas";
+import type {
+  IdeaSelector,
+  PassageList,
+  PassageRecord,
+  ReportTextDeclined,
+  ReportTextWaiting,
+  SuggestionRange,
+  SuggestionWords,
+  WordingSuggestion,
+} from "./passageIdeas";
 import { standing, loadSession, mayComment, session, settleSession } from "./session";
 
 type Selector = IdeaSelector | { docId: string };
@@ -102,12 +111,16 @@ export type SuggestionActivity = {
   offered?: true;
   /** One's own, declined. */
   words?: SuggestionWords;
+  /** One's own, still waiting: where it is. */
+  range?: SuggestionRange;
   author?: string;
 };
 type ActivityAnswer = {
   items: (Omit<SuggestionActivity, "id"> & { number: number; suggestionId: string })[];
   ownComments: number[];
   authorless?: number[];
+  reportText?: ReportTextWaiting[];
+  reportTextDeclined?: ReportTextDeclined[];
 };
 /** What the reader alone is told of the proposals asked about. */
 export type PrivateActivity = {
@@ -116,6 +129,10 @@ export type PrivateActivity = {
   ownComments: ReadonlySet<number>;
   /** For the set's chair: the open proposals with no author on the committee. */
   authorless?: ReadonlySet<number>;
+  /** For the set's chair: the decisions with report text to accept. */
+  reportText?: ReportTextWaiting[];
+  /** The reader's own report text that the chair declined. */
+  reportTextDeclined?: ReportTextDeclined[];
 };
 
 /** The suggested wording alone; `loadPrivateActivity` is the same read whole. */
@@ -175,5 +192,7 @@ export async function loadPrivateActivity(set: string, numbers: number[], signal
     byNumber,
     ownComments: new Set(answers.flatMap((a) => a.ownComments)),
     ...(answers.some((a) => a.authorless) && { authorless: new Set(answers.flatMap((a) => a.authorless ?? [])) }),
+    ...(answers.some((a) => a.reportText) && { reportText: answers.flatMap((a) => a.reportText ?? []) }),
+    ...(answers.some((a) => a.reportTextDeclined) && { reportTextDeclined: answers.flatMap((a) => a.reportTextDeclined ?? []) }),
   };
 }

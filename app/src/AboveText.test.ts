@@ -75,7 +75,7 @@ it("offers Update beside one's own proposal on an earlier text", () => {
   const p = by(set, "7");
   p.behind = { onto: "adopted", result: "rebased" } as SnapProposal["behind"];
   const { waiting, html } = lists(set, { name: p.author, role: "member" });
-  expect(waiting).toEqual(["#7 is on an earlier text Update"]);
+  expect(waiting).toEqual(["#7 is on an earlier text Update", "#4.3 conflicts with your #4.2"]);
   expect(html).toContain('aria-label="Update #7 to the current text"');
   expect(lists(set, { name: "Somebody else", role: "member" }).html).not.toContain("Waiting for you");
 });
@@ -112,4 +112,29 @@ it("says what happened to each proposal since the first visit, those never opene
   expect(news[0]).toMatch(/^#7 .+ · 1 new comment$/);
   expect(news[1]).toMatch(/^New comment on /);
   expect(news.at(-1)).toBe("Mark all as seen");
+});
+
+it("sends the chair to a proposal's Report explanation for text that waits", () => {
+  const set = record();
+  set.config.template = [{ heading: "Why", role: "rationale", required: false }];
+  const status = set.config.statuses.find((s) => s.in_package)!.id;
+  const p = by(set, "7");
+  Object.assign(p, { status, locked: true, statusHistory: [{ id: "1", status, by: "Chris", date: "2026-12-01" }] });
+  // As the Worker tells the chair alone.
+  const activity = { reportText: [{ proposal: "7", decision: 1 }] } as Partial<PrivateActivity>;
+  const { waiting, html } = lists(set, { name: "Chris", role: "chair" }, { activity });
+  expect(waiting).toContain("Report text for #7 is waiting for you");
+  expect(html).toContain('href="#/birthday-party/p/7?activity=explanation"');
+  expect(lists(set, { name: "Chris", role: "member" }, { activity }).html).not.toContain("Report text for #7");
+});
+
+it("tells the writer of declined report text, with its explanation a click away and Done", () => {
+  const set = record();
+  set.config.template = [{ heading: "Why", role: "rationale", required: false }];
+  const status = set.config.statuses.find((s) => s.in_package)!.id;
+  Object.assign(by(set, "7"), { status, locked: true, statusHistory: [{ id: "1", status, by: "Chris", date: "2026-12-01" }] });
+  const activity = { reportTextDeclined: [{ proposal: "7", decision: 1, id: 3 }] } as Partial<PrivateActivity>;
+  const { waiting, html } = lists(set, { name: "Somebody", role: "alternate" }, { activity });
+  expect(waiting).toContain("Your report text for #7 was declined Done");
+  expect(html).toContain('href="#/birthday-party/p/7?activity=explanation"');
 });

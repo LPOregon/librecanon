@@ -86,15 +86,15 @@ export const NOT_DECLARED =
 export const isDeclared = async (db: D1, set: string, id: string): Promise<boolean> =>
   (await db.prepare("SELECT 1 AS ok FROM minority_reports WHERE set_id = ? AND proposal_id = ?").bind(set, id).first()) !== null;
 /**
- * True when revision `rev` has the wording of revision `current`: only `relate` revisions (alternatives, SPEC §5) lie between them, so a
- * suggestion or decision form opened on `rev` is not stale.
+ * True when revision `rev` has the wording of revision `current`: only `relate`, `title` and `condition` revisions (SPEC §5) lie between
+ * them, so a suggestion or decision form opened on `rev` is not stale. An edit still carries the title and the line it was opened with.
  */
 export const sameWording = async (db: D1, set: string, id: string, rev: number, current: number): Promise<boolean> =>
   rev === current ||
   (rev < current &&
     (await db
       .prepare(
-        "SELECT 1 AS ok FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev > ? AND rev <= ? AND reason NOT IN ('relate', 'title') LIMIT 1",
+        "SELECT 1 AS ok FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev > ? AND rev <= ? AND reason NOT IN ('relate', 'title', 'condition') LIMIT 1",
       )
       .bind(set, id, rev, current)
       .first()) === null);

@@ -194,7 +194,8 @@
           return null;
         default:
           notice = label;
-          toaster?.show(label);
+          // People's result line stands right under their table: a toast would say it a second time.
+          if (where !== "people") toaster?.show(label);
           if (out.kind === "saved-refresh-failed") recoveryArea = where;
           // The form shows what the record says now: a restore or a save must not leave old values to be saved back over it.
           if (out.kind === "saved") refill(where);
@@ -811,6 +812,7 @@
                     New name <input
                       class="input"
                       title="Earlier records keep the name they were written with."
+                      size={Math.max(20, draft.length + 4)}
                       value={draft}
                       oninput={(e) => (draft = e.currentTarget.value)}
                       onkeydown={escapeCancels}
@@ -1339,9 +1341,6 @@
     align-items: baseline;
     margin-top: var(--s-3);
   }
-  .choice .help {
-    display: block;
-  }
   /* A radio is not a text box: the field sizing would drop it a line above its label. */
   .choice input {
     min-height: 0;
@@ -1437,7 +1436,15 @@
   .roster .chip {
     margin-left: var(--s-3);
   }
+  /* As wide as the name (its `size`), not as the cell happens to be. */
+  .roster input {
+    width: auto;
+    justify-self: start;
+  }
   @media (max-width: 40rem) {
+    .roster input {
+      max-width: 100%;
+    }
     .roster thead {
       position: absolute;
       width: 1px;

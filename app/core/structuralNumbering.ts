@@ -1,5 +1,5 @@
 // Projection of a selected merge. Adopted coordinates and stored edits stay literal.
-import { unitWords } from "./edit/sections";
+import { pluralWord, unitWords } from "./edit/sections";
 import { HEADING, touchedHeadings } from "./outline";
 import { bodyStart } from "./redline";
 import type { Edit, MergeResult, Segment } from "./merge/merge";
@@ -268,7 +268,7 @@ export function projectNumbering(base: string[], structure: DocDef["structure"],
       fail(
         after[0]!.line,
         unique([...after.flatMap((h) => h.owners), ...(parent?.owners ?? [])]),
-        `Review which ${unitWords(structure).top} contains these ${unitWords(structure).sub}s.`,
+        `Review which ${unitWords(structure).top} contains these ${pluralWord(unitWords(structure).sub)}.`,
       );
       continue;
     }

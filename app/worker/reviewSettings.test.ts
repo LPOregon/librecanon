@@ -273,6 +273,7 @@ describe("POST /api/admin/review-settings", () => {
     ["a blank model", { model: "   " }],
     ["instructions over 4000 characters", { instructions: "i".repeat(4001) }],
     ["instructions with a NUL", { instructions: "a\u0000b" }],
+    ["instructions with a hidden character", { instructions: "a\u202Eb" }],
     ["an unknown mode", { mode: "always" }],
     ["an hourly limit of 0", { hourlyLimit: 0 }],
     ["an hourly limit of 501", { hourlyLimit: 501 }],

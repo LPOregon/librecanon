@@ -109,7 +109,7 @@ test("a selection inside a change offers Comment and no Amend", async ({ page })
 test("notes on proposals for the same words name each other, and Show only this leaves one in the text", async ({ page }) => {
   await page.goto("/#/birthday-party/text");
   await openNote(page, "5-alt");
-  await expect(card(page, "5-alt")).toContainText("Competes with #5: both change the same place in the text.");
+  await expect(card(page, "5-alt")).toContainText("Conflicts with #5: both change the same place in the text.");
   await expect(page.locator('.doc [data-owners~="5"]').first()).toBeVisible();
   await card(page, "5-alt").getByRole("button", { name: "Show only this" }).click();
   await expect(page.locator('.doc [data-owners~="5"]')).toHaveCount(0);

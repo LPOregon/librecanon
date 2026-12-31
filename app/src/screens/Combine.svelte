@@ -19,8 +19,9 @@
     subUnitOf,
     wordDelta,
   } from "../../core/compute";
-  import { arrivalWords, noLongerFits } from "../../core/listWords";
-  import { inParent, inParentChip } from "../../core/proposalView";
+  import { arrivalWords, leftSelectionWords, noLongerFits } from "../../core/listWords";
+  import { conditionWords } from "../../core/passageMates";
+  import { documentRules, type DocumentRule, inParent, inParentChip } from "../../core/proposalView";
   import { textBlocks, tocOf } from "../../core/outline";
   import { splitlines, type Edit } from "../../core/merge/merge";
   import Redline from "../Redline.svelte";
@@ -38,7 +39,6 @@
     selectedDescendant,
     selectionForMerge,
     type Selection,
-    withdrawnNoteFor,
   } from "../../core/select";
   import { session } from "../../core/session";
   import { selectionActions } from "../popoverActions";
@@ -46,7 +46,7 @@
   import { hashFor, type PassageAnchor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
   import { listed } from "../../core/edit/inline";
-  import { setUnitWords, unitWords } from "../../core/edit/sections";
+  import { pluralWord, setUnitWords, unitWords } from "../../core/edit/sections";
   import { unchangedSourceRange, type SelectionHit } from "../../core/edit/selection";
   import type { SnapProposal, SetSnapshot } from "../../core/snapshot";
   import BehindBadge from "../BehindBadge.svelte";
@@ -83,7 +83,7 @@
   // Decided once, by how the page opened (SPEC §8): one proposal is read in context, several are compared passage by passage.
   const single = untrack(() => !sel.present && dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids).ids.length === 1);
   let mode = $state<RedlineMode>(single ? "redline" : "changes-only");
-  let withdrawnNote = $state<string[]>([]);
+  let left = $state("");
   let edit = $state<(EditOpen & { parent?: SnapProposal }) | null>(null);
   const inlineSeed = $derived(edit?.parent ? undefined : edit?.passages[0]);
   let coverage = $state<[number, number]>();
@@ -106,19 +106,21 @@
     if (!inlineSeed) navigate({ kind: "combine", set: set.id, sel: next }, "replace");
   };
 
-  // Withdrawn, decided-against and closed proposals cannot be selected (SPEC §5, §8): a link naming one drops it and cleans the URL in
-  // place; a withdrawn one also keeps a "#x was withdrawn" notice until the reader moves to any other selection.
+  // Withdrawn, decided-against and closed proposals cannot be selected (SPEC §5, §8): a link naming one drops it, cleans the URL in
+  // place, and says which left and why until the reader moves to any other selection.
   let cleanedTo = "";
   $effect(() => {
     if (inlineSeed) return;
-    const { dropped } = dropWithdrawn(new Map(set.proposals.map((p) => [p.id, p])), sel.ids);
     if (picked.length < sel.ids.length) {
-      if (dropped.length > 0) withdrawnNote = withdrawnNoteFor(dropped);
+      left = leftSelectionWords(
+        set,
+        sel.ids.filter((id) => !picked.includes(id)),
+      );
       const cleaned = restrictTo(sel, picked);
       cleanedTo = JSON.stringify(cleaned);
       navigate({ kind: "combine", set: set.id, sel: cleaned, ...(passage && { passage }), ...(glance && { glance }) }, "replace");
     } else if (JSON.stringify(sel) !== cleanedTo) {
-      withdrawnNote = [];
+      left = "";
     }
   });
 
@@ -171,26 +173,52 @@
     await tick();
     root?.querySelector<HTMLInputElement>(`input[data-id="${CSS.escape(id)}"]`)?.focus();
   };
-  /** Every row in "Not selected" now showing (the filter applies); those a single tick would refuse stay out. */
-  const selectShown = () => {
-    const ids = selectableIds(
-      set,
-      otherRows.map((p) => p.id),
-    );
+  const add = (ids: string[]) =>
     write({ ...cur, ids: set.proposals.map((p) => p.id).filter((id) => cur.ids.includes(id) || ids.includes(id)) });
+  /** Every row in "Not selected" now showing (the filter applies); those a single tick would refuse stay out. */
+  const selectShown = (el: HTMLElement) =>
+    moveRows(
+      el,
+      selectableIds(
+        set,
+        otherRows.map((p) => p.id),
+      ),
+      add,
+    );
+  /** Empties the whole selection, filtered rows too; the focus goes to the first one that was showing. */
+  const clearSelection = (el: HTMLElement) => {
+    const shown = selectedShown.map((p) => p.id);
+    void moveRows(el, shown, () => drop(selectedRows.map((p) => p.id)));
+  };
+  /** A press that removes its own button leaves the focus on the page: it goes to the head of the text. */
+  const focusText = async () => {
+    await tick();
+    document.getElementById("combined-heading")?.focus({ preventScroll: true });
+  };
+  const loadRecommended = () => {
+    write(restrictTo(cur, recommendedIds));
+    void focusText();
+  };
+  /** A button in the list that goes with its own press: the focus moves to the first row it moved, or to the text where none shows. */
+  const moveRows = async (el: HTMLElement, ids: string[], move: (ids: string[]) => void) => {
+    const root = el.closest(".rail-body");
+    const first = ids[0];
+    move(ids);
+    await tick();
+    const box = first === undefined ? null : root?.querySelector<HTMLInputElement>(`input[data-id="${CSS.escape(first)}"]`);
+    if (box) box.focus();
+    else await focusText();
   };
   const drop = (ids: string[]) => write({ ...cur, ids: cur.ids.filter((x) => !ids.includes(x)) });
 
   // Rail: the explicit selection first, then the rest (filtered). The filter shows above 12 proposals.
   const showFilter = $derived(set.proposals.length > 12);
   const needle = $derived(railQuery.trim().replace(/^#/, "").toLowerCase());
+  const matches = (p: SnapProposal) => needle === "" || p.id.toLowerCase().includes(needle) || p.title.toLowerCase().includes(needle);
   const selectedRows = $derived(set.proposals.filter((p) => picked.includes(p.id)));
+  const selectedShown = $derived(selectedRows.filter(matches));
   // This cycle's rows, withdrawn ones shown disabled; the count leaves those out, so it never passes the list's "All".
-  const otherRows = $derived(
-    cycleProposals(set, set.config.cycle).filter(
-      (p) => !picked.includes(p.id) && (needle === "" || p.id.toLowerCase().includes(needle) || p.title.toLowerCase().includes(needle)),
-    ),
-  );
+  const otherRows = $derived(cycleProposals(set, set.config.cycle).filter((p) => !picked.includes(p.id) && matches(p)));
   const otherCount = $derived(otherRows.filter((p) => !dropWithdrawn(byId, [p.id]).dropped.length).length);
 
   // Per-doc derived data.
@@ -241,6 +269,27 @@
       .sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label))[0],
   );
   const rule = $derived(worst ? ruleLines(worst) : { primary: "" });
+  // Each changed document under its own rule, listed only where they are not all the same one (SPEC §8).
+  const ownRules = $derived.by(() => {
+    const rules = documentRules(
+      set,
+      docs.map((d) => ({ docId: d.def.id, base: d.base, edits: d.edits })),
+    );
+    return rules.some((r) => r.label !== rules[0]!.label || r.detail !== rules[0]!.detail) ? rules : [];
+  });
+  /** One chip in the closed line for each of those rules, saying on hover whose it is. */
+  const ruleChips = $derived.by(() => {
+    const byRule = new Map<string, DocumentRule[]>();
+    for (const r of ownRules) {
+      const key = JSON.stringify([r.label, r.detail]);
+      byRule.set(key, [...(byRule.get(key) ?? []), r]);
+    }
+    return [...byRule.values()].map((same) => ({
+      label: same[0]!.label,
+      title: `${same.map((r) => r.title).join(", ")}: ${same[0]!.detail ?? same[0]!.label}`,
+      warn: same[0]!.exceptional,
+    }));
+  });
   // Which changes the pinned adoption rule answers for.
   const ruleFor = $derived(
     docs
@@ -285,6 +334,15 @@
       }
     }
     return { proposals, rejected: [...rejected] };
+  });
+  /** Recommended proposals left out of a selection that is otherwise the recommended set, said only when at least half of it is
+   *  selected (SPEC §8). Nothing is remembered. A glance is a link's own comparison, so it says nothing. */
+  const missing = $derived.by(() => {
+    // One that a tick would refuse (a report that asks for no change) is not missing.
+    const wanted = selectableIds(set, recommendedIds);
+    if (glance || picked.some((id) => !wanted.includes(id))) return [];
+    const out = wanted.filter((id) => !picked.includes(id));
+    return out.length * 2 <= wanted.length ? out : [];
   });
   const conflictName = $derived.by(() => {
     for (const d of docs) {
@@ -569,7 +627,8 @@
   const copyUrl = async (url: string) => {
     if (await copyLink(url)) {
       manualLink = "";
-      toaster?.show("Link copied.");
+      // A private site's link opens for nobody else, and nothing on the way out says so.
+      toaster?.show($snapshot?.visibility === "private" ? "Link copied. Only people on the sign-in list can open it." : "Link copied.");
     } else manualLink = url;
   };
   const share = () => copyUrl(window.location.href);
@@ -654,7 +713,9 @@
     <a class="id" href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id}</a>
     <span class="title" title={p.title}>{p.title}</span>
     <span class="meta">
-      {#if selected && p.condition}<DependsLine {set} line={p.condition} />{/if}
+      {#if selected && p.condition}<span class="cut" title={`Depends on: ${conditionWords(set, p.condition)}`}>
+          <DependsLine {set} line={p.condition} />
+        </span>{/if}
       {#if takenBy}<span class="chip">{inParentChip(takenBy)}</span>
       {:else}{rowStatus}{#if b}
           <BehindBadge short onto={b.onto} result={b.result} />{/if}{/if}
@@ -663,16 +724,7 @@
 {/snippet}
 
 {#snippet warnings()}
-  {#if withdrawnNote.length > 0}
-    <p class="meta">
-      {withdrawnNote
-        .map((id) => {
-          const proposal = byId.get(id);
-          return proposal && isWithdrawn(proposal) ? `#${id} was withdrawn` : `#${id} has a withdrawn ancestor`;
-        })
-        .join("; ")}.
-    </p>
-  {/if}
+  {#if left}<p class="meta">{left}</p>{/if}
   {#if outsidePackage.proposals.length > 0}
     <p class="meta">
       {listed(outsidePackage.proposals)}
@@ -682,6 +734,16 @@
   {#each outsidePackage.rejected as [label, ids] (label)}
     <p class="meta">{listed(ids)} {ids.length === 1 ? "is selected though its" : "are selected though their"} status is {label}.</p>
   {/each}
+  {#if missing.length > 0}
+    <p class="meta">
+      {missing.length === 1 ? "1 recommended proposal is" : `${missing.length} recommended proposals are`} not selected: {missing
+        .map((id) => `#${id}`)
+        .join(", ")}.
+      <button type="button" class="btn is-plain no-print" disabled={!!inlineSeed} onclick={(e) => moveRows(e.currentTarget, missing, add)}>
+        {missing.length === 1 ? "Add it" : "Add them"}
+      </button>
+    </p>
+  {/if}
   {#if conflictedIds.length > 0}
     <p class="notice">
       {noLongerFits(conflictedIds)}
@@ -692,15 +754,35 @@
   {/each}
   {#if citationsPaused}
     <p class="notice">
-      Citations to {setUnitWords(set.config.documents).sub}s that renumber are not checked while a document's numbering is unresolved (a
-      conflict, or a heading to review).
+      Citations to {pluralWord(setUnitWords(set.config.documents).sub)} that renumber are not checked while a document's numbering is unresolved
+      (a conflict, or a heading to review).
     </p>
   {/if}
 {/snippet}
 
 {#snippet railBody()}
-  {@const hasFoot = effIds.length > 0 || withdrawnNote.length > 0 || conflictedIds.length > 0 || altWarnings.length > 0 || citationsPaused}
+  {@const hasFoot = effIds.length > 0 || left !== "" || conflictedIds.length > 0 || altWarnings.length > 0 || citationsPaused}
   <div class="rail-body">
+    <!-- One line above the list, so that the rows keep their room; the rule itself opens under it. -->
+    {#if worst && rule.primary && effIds.length > 0}
+      <details class="rail-rule">
+        <summary>
+          <span class="label">Vote needed to adopt</span>
+          {#each ruleChips as chip (chip.title)}
+            <ProcBadge label={chip.label} detail={chip.title} warn={chip.warn} />
+          {:else}
+            <ProcBadge label={rule.secondary ?? rule.primary} warn={!!worst.exceptional} />
+          {/each}
+        </summary>
+        {#each ownRules as r (r.docId)}
+          <p class="meta">For the changes to {r.title}: {r.places.join(", ")}</p>
+          <p>{r.detail ?? r.label}</p>
+        {:else}
+          {#if ruleFor}<p class="meta">For the changes to {ruleFor}</p>{/if}
+          {#if rule.secondary}<p>{rule.primary}</p>{/if}
+        {/each}
+      </details>
+    {/if}
     <div class="rail-list">
       {#if effIds.length > 0}
         <details class="rail-contents">
@@ -724,9 +806,13 @@
         <input class="input" type="search" placeholder="Filter by title or number" aria-label="Filter proposals" bind:value={railQuery} />
       {/if}
       {#if selectedRows.length > 0}
-        <div class="label"><span>Selected</span><span>{selectedRows.length}</span></div>
+        <div class="label">
+          <span>Selected</span>
+          <!-- Under a filter it says how many show: "Clear selection" takes the hidden ones too. -->
+          <span>{needle === "" ? selectedRows.length : `${selectedShown.length} of ${selectedRows.length}`}</span>
+        </div>
         <div class="actions">
-          <button type="button" class="btn is-plain" onclick={() => drop(selectedRows.map((p) => p.id))}>Clear selection</button>
+          <button type="button" class="btn is-plain" onclick={(e) => clearSelection(e.currentTarget)}>Clear selection</button>
           {#if recommendedIds.length > 0}
             <button type="button" class="btn is-plain" onclick={() => write(restrictTo(cur, recommendedIds))}>
               Replace with the recommended proposals
@@ -734,12 +820,14 @@
           {/if}
         </div>
         <ul class="rows">
-          {#each selectedRows as p (p.id)}{@render railRow(p, true)}{/each}
+          {#each selectedShown as p (p.id)}{@render railRow(p, true)}{/each}
         </ul>
       {/if}
       <div class="label"><span>Not selected</span><span>{otherCount}</span></div>
       {#if otherRows.some((p) => selectableIds(set, [p.id]).length > 0)}<div class="actions">
-          <button type="button" class="btn is-plain" onclick={selectShown}>{needle === "" ? "Select all" : "Select all shown"}</button>
+          <button type="button" class="btn is-plain" onclick={(e) => selectShown(e.currentTarget)}>
+            {needle === "" ? "Select all" : "Select all shown"}
+          </button>
         </div>{/if}
       <ul class="rows">
         {#each otherRows as p (p.id)}{@render railRow(p)}{/each}
@@ -747,16 +835,6 @@
     </div>
     {#if hasFoot}
       <div class="rail-foot">
-        {#if worst && rule.primary && effIds.length > 0}
-          <div class="label"><span>Vote needed to adopt</span></div>
-          {#if ruleFor}<p class="meta">For the changes to {ruleFor}</p>{/if}
-          {#if rule.secondary}
-            <p>{rule.primary}</p>
-            <p class="meta"><ProcBadge label={rule.secondary} warn={!!worst.exceptional} /></p>
-          {:else}
-            <p><ProcBadge label={rule.primary} warn={!!worst.exceptional} /></p>
-          {/if}
-        {/if}
         {#if displaySelection}<p class="meta">
             Combining{leftOut > 0 ? ` ${picked.length - leftOut} of ${picked.length}` : ""}: {displaySelection}
           </p>{/if}
@@ -803,9 +881,7 @@
   <div class="empty">
     <p class="lead">Nothing selected yet.</p>
     <p>Choose proposals to read the rules as they would be with those changes made.</p>
-    <button type="button" class="btn" disabled={recommendedIds.length === 0} onclick={() => write(restrictTo(cur, recommendedIds))}>
-      Load recommended proposals
-    </button>
+    <button type="button" class="btn" disabled={recommendedIds.length === 0} onclick={loadRecommended}> Load recommended proposals </button>
     {#if recommendedIds.length === 0}<p class="meta">{NO_PACKAGE}</p>{/if}
   </div>
 {/snippet}
@@ -873,6 +949,11 @@
   {/each}
 {/snippet}
 
+<!-- At the head of the text, not of the page: the list's skip link lands here, and Tab goes on into the text. -->
+{#snippet heading()}
+  <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
+{/snippet}
+
 {#snippet inlineEditor()}
   {#if edit}<Editor {set} open={edit} inPlace onClose={closeEditor} onCoverage={(_, range) => (coverage = range)} />{/if}
 {/snippet}
@@ -885,13 +966,13 @@
   <RecoveryBar />
   {#if !edit}<EditPopover resolve={passageActions} />{/if}
   {#if edit?.parent}<Editor {set} parent={edit.parent} open={edit} onClose={closeEditor} />{/if}
-  <h1 class="visually-hidden" id="combined-heading" tabindex="-1">Combined text</h1>
   {#if !present}<p class="meta what-if">{illustrationNotice}</p>{/if}
   <p class="meta" aria-live="polite">{arrival}</p>
   {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}
   {#if !present && conflictedIds.length > 0}<p class="notice print-warning">{staleNote}</p>{/if}
 
   {#if present}
+    {@render heading()}
     <div class="toolbar no-print">
       <button type="button" class="btn" disabled={!!inlineSeed} onclick={togglePresent}>Stop presenting</button>
     </div>
@@ -900,9 +981,21 @@
   {:else}
     <div class="workspace">
       <aside class="rail no-print" aria-label="Selection" inert={!!inlineSeed}>
+        <!-- Each row of the list is two stops: this goes past them. -->
+        <a
+          class="skip"
+          href="#combined-heading"
+          onclick={(e) => {
+            e.preventDefault();
+            void focusText();
+          }}
+        >
+          Skip to the combined text
+        </a>
         {@render railBody()}
       </aside>
       <div>
+        {@render heading()}
         {#if effIds.length === 0 && !inlineSeed}
           {@render emptyState()}
           <div class="only-narrow">{@render warnings()}</div>
@@ -927,8 +1020,8 @@
                 <Icon name="more" />
               </button>
             </div>
-            <Popover id="export-menu">{@render exportItems("export-menu")}</Popover>
-            <Popover id="more-menu">
+            <Popover id="export-menu" beside>{@render exportItems("export-menu")}</Popover>
+            <Popover id="more-menu" beside>
               <button type="button" popovertarget="more-menu" popovertargetaction="hide" onclick={share}>Share</button>
               {@render exportItems("more-menu")}
               <button type="button" popovertarget="more-menu" popovertargetaction="hide" disabled={!!inlineSeed} onclick={togglePresent}>
@@ -962,7 +1055,7 @@
         >
           <Icon name="up" />
         </button>
-        <span>
+        <span title="Places where the text changes">
           {current < 0 ? `${changeIds.length} ${changeIds.length === 1 ? "change" : "changes"}` : `${current + 1} / ${changeIds.length}`}
         </span>
         <button type="button" class="btn is-plain is-icon" aria-label="Next change" title="Next change (n)" onclick={() => jump(1)}>
@@ -987,7 +1080,36 @@
     white-space: normal;
     line-height: 1.3;
   }
+  .rail-rule > summary {
+    display: list-item;
+    line-height: var(--control-h);
+    cursor: pointer;
+  }
+  /* First in the rail, whose edge would cut off an outer ring. */
+  .rail-rule > summary:focus-visible,
+  .cut :global(a:focus-visible) {
+    outline-offset: -2px;
+  }
+  .rail-rule > summary > :global(.chip) {
+    margin-inline-end: var(--s-1);
+  }
+  .rail-rule > summary > .label {
+    display: inline;
+    margin: 0 var(--s-2) 0 0;
+  }
+  /* A "Depends on" line is one line in the side list, so the rows stay short; the whole of it is in its title.
+     In the phone's sheet, where nothing can be hovered, it wraps. */
+  .cut {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .rail .cut > :global(.depends) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   /* A chip of two lines keeps them inside its border. */
+  .rail-rule > summary > :global(.chip),
   .row > .meta > :global(.chip) {
     height: auto;
     min-height: var(--chip-h);

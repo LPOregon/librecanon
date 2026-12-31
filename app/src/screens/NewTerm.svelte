@@ -37,7 +37,7 @@
   import { type EditionDoc, type SetSnapshot } from "../../core/snapshot";
   import { guidanceOf } from "../../core/decision";
   import { hashFor } from "../../core/route";
-  import { unitWords } from "../../core/edit/sections";
+  import { pluralWord, unitWords } from "../../core/edit/sections";
   import { isNoChange, ruleFor } from "../../core/minority";
   import { behindMark } from "../../core/select";
   import { behindCount } from "../../core/updateAll";
@@ -780,7 +780,8 @@
             <dt>{doc.title}: votes needed to adopt (change by importing config.yml alone)</dt>
             {#each doc.amendment_rules ?? [] as rule}
               <dd>
-                {rule.articles?.join(", ") || `All ${unitWords(doc.structure).top}s`}: {rule.label} · Basis: {rule.detail || "Unspecified"}
+                {rule.articles?.join(", ") || `All ${pluralWord(unitWords(doc.structure).top)}`}: {rule.label} · Basis: {rule.detail ||
+                  "Unspecified"}
               </dd>
             {/each}
             <dd>Default: {doc.default_rule?.label ?? "Unspecified"} · Basis: {doc.default_rule?.detail || "Unspecified"}</dd>

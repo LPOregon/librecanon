@@ -42,7 +42,6 @@ const MAX_BLANKS = 10;
 const MAX_LABEL = 200;
 const MAX_CANDIDATES = 20;
 const MAX_CANDIDATE = 100;
-const MAX_CONDITION = 200;
 const MAX_ALTERNATIVES = 20;
 const MAX_DOCS = 10;
 export const MAX_TEXT = PROPOSAL_LIMITS.textBytes; // bytes of text over all documents of one revision: a D1 row holds at most 2 MB
@@ -103,7 +102,7 @@ export function parseDraft(b: Record<string, unknown>, allowEmptyChanges = false
   if (!blanks) return undefined;
   const alternatives = b["alternatives"] === undefined ? [] : parseAlternatives(b["alternatives"]);
   if (!alternatives) return undefined;
-  const condition = b["condition"] === undefined ? undefined : line(b["condition"], MAX_CONDITION);
+  const condition = b["condition"] === undefined ? undefined : line(b["condition"], PROPOSAL_LIMITS.condition);
   if (b["condition"] !== undefined && condition === undefined) return undefined;
   if (!Array.isArray(b["changes"]) || (!allowEmptyChanges && b["changes"].length < 1) || b["changes"].length > MAX_DOCS) return undefined;
   const changes: Change[] = [];

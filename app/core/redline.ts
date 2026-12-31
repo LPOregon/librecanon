@@ -6,7 +6,7 @@ import { editsOf } from "./merge/difflib";
 import { BLANK_SRC, type Edit, type Segment } from "./merge/merge";
 import { MD_BLOCK } from "./edit/split";
 import { blocksOf, paragraphAt, startsBlock } from "./outline";
-import { unitWords } from "./edit/sections";
+import { pluralWord, unitWords } from "./edit/sections";
 import type { DocDef } from "./snapshot";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
@@ -365,7 +365,7 @@ export function unchangedLabel(base: string[], start: number, end: number, struc
       return at;
     };
     const n = marks.filter((at, k) => base[at]!.startsWith(mark) && at >= start && endOf(k) <= end).length;
-    if (n) return `${n} unchanged ${word}${n === 1 ? "" : "s"}`;
+    if (n) return `${n} unchanged ${n === 1 ? word : pluralWord(word)}`;
   }
   return "unchanged text";
 }

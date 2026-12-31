@@ -947,16 +947,6 @@ test("search finds words in any order; Text clears it, a proposal keeps it", asy
   await expect(box).toHaveValue("");
 });
 
-test("no status line starts with a dot on a phone", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/#/birthday-party");
-  await expect(page.locator(".row > .meta").first()).toBeVisible();
-  const starts = await page
-    .locator(".row > .meta > .item")
-    .evaluateAll((items) => items.filter((i) => getComputedStyle(i, "::before").content.includes("·")).length);
-  expect(starts).toBe(0);
-});
-
 test("closing the ranking with unsaved moves asks first", async ({ page }) => {
   await signIn(page, { roles: { "birthday-party": "chair" } });
   await withPackage(page);

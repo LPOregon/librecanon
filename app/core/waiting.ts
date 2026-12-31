@@ -1,18 +1,27 @@
 // The lines above the text: what someone else put to this person, and what changed since their last visit (SPEC §9, §10). Pure.
 import { changesIn } from "./docLabel";
-import { isDecided, standingDecision } from "./decision";
+import { isDecided, placedInPackage, standingDecision } from "./decision";
 import { effectiveText, ownParent } from "./edit/draft";
 import { drawnProposals, listed } from "./edit/inline";
 import { suggestionStands } from "./edit/suggestionTarget";
+import { toDecide } from "./meeting";
 import { namesReader } from "./mentions";
 import { splitlines } from "./merge/merge";
 import { articlesTouched, subUnitOf } from "./compute";
 import { fmtDate } from "./format";
-import { foldedTitle, type IdeaSummary, type SuggestionWords, type WordingSuggestion } from "./passageIdeas";
+import {
+  foldedTitle,
+  type IdeaSummary,
+  type ReportTextDeclined,
+  type ReportTextWaiting,
+  type SuggestionWords,
+  type WordingSuggestion,
+} from "./passageIdeas";
 import { editable, updatable } from "./proposalActions";
 import { lastAssignment, lastWithdrawal, updatedSince, wentWith, type Seen } from "./proposalActivity";
 import { foldState, heldOver, inParent, placeCite } from "./proposalView";
 import { ANONYMOUS } from "./redact";
+import { conflictMap } from "./report";
 import { underDecidedAgainst } from "./select";
 import type { SetSnapshot, SnapComment, SnapProposal } from "./snapshot";
 
@@ -135,13 +144,16 @@ export function waitingFor(
 }
 
 /**
- * A row of "Waiting for you" (SPEC §9): `waitingFor`'s, and what waits on the state of the reader's own proposals or, for a chair, on
+ * A row of "Waiting for you" (SPEC §9): `waitingFor`'s, what waits on the state of the reader's own proposals, another's proposal that
+ * conflicts with one of them (`proposal`; `yours` are the reader's) or, for a chair, what waits on
  * proposals without an author and comments on the adopted text. `due`: more than three held-over items come due, as one row.
  */
 export type WaitingRow =
   | Waiting
-  | { kind: "earlier-text" | "no-longer-fits" | "no-author"; proposal: string }
+  | { kind: "earlier-text" | "no-longer-fits" | "no-author" | "report-text"; proposal: string }
   | { kind: "due"; count: number }
+  | { kind: "conflict"; proposal: string; yours: string[] }
+  | { kind: "report-declined"; proposal: string; ids: number[] }
   | { kind: "comment"; ideaId: string; title: string; by: string; at: string; place: string };
 
 /** A title in quotation marks: those it has itself become single ones. */
@@ -167,6 +179,41 @@ function ownBehind(set: SetSnapshot, p: SnapProposal): "earlier-text" | "no-long
   return p.behind?.result === "conflict" && editable(set, p) && !underDecidedAgainst(set, p) ? "no-longer-fits" : undefined;
 }
 
+/**
+ * The others' proposals, still to decide or recommended, that cannot pass with one of the reader's own undecided ones: one row each,
+ * worked out from the text, gone when the conflict goes. One the reader declared their own a competing version of is not told them.
+ */
+function conflicting(set: SetSnapshot, name: string): WaitingRow[] {
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const above = (id: string): string[] => {
+    const parent = byId.get(id)?.parentId;
+    return parent === undefined ? [] : [parent, ...above(parent)];
+  };
+  const known = new Map<string, readonly string[]>();
+  const clashes = (id: string): readonly string[] => {
+    const hit = known.get(id) ?? conflictMap(set, id).get(id) ?? [];
+    known.set(id, hit);
+    return hit;
+  };
+  const found = new Map<string, string[]>();
+  for (const p of set.proposals) {
+    if (p.author !== name || p.state !== "open" || isDecided(set, p) || inParent(set, p)) continue;
+    for (const id of clashes(p.id)) {
+      const q = byId.get(id)!;
+      if (q.author === name || p.alternatives.includes(id) || !(toDecide(set, q) || placedInPackage(set, q, byId))) continue;
+      // Where what an amendment of mine amends conflicts too, that is said of my proposal, or is its author's to hear.
+      if (above(p.id).some((a) => clashes(a).includes(id))) continue;
+      found.set(id, [...(found.get(id) ?? []), p.id]);
+    }
+  }
+  // An amendment of another's carries its parent's conflicts: it says only those its parent's row does not.
+  return [...found].flatMap(([proposal, mine]): WaitingRow[] => {
+    const said = new Set(above(proposal).flatMap((a) => found.get(a) ?? []));
+    const yours = mine.filter((id) => !said.has(id));
+    return yours.length ? [{ kind: "conflict", proposal, yours }] : [];
+  });
+}
+
 export function waitingRows(
   set: SetSnapshot,
   who: { name: string; role: string | undefined },
@@ -183,9 +230,13 @@ export function waitingRows(
     authorless?: ReadonlySet<number> | undefined;
     /** Ids of the reader's own comments, as the Worker tells them. */
     ownComments?: ReadonlySet<number> | undefined;
+    /** Decisions with report text to accept, as the Worker tells the chair. */
+    reportText?: readonly ReportTextWaiting[] | undefined;
+    /** The reader's own report text the chair declined, as the Worker tells them alone. */
+    reportTextDeclined?: readonly ReportTextDeclined[] | undefined;
   },
 ): WaitingRow[] {
-  const { people, ideas, seen, today, suggestions, left, authorless, ownComments } = read;
+  const { people, ideas, seen, today, suggestions, left, authorless, ownComments, reportText, reportTextDeclined } = read;
   const base = waitingFor(set, who, people, ideas, seen, today, suggestions, left, ownComments);
   const due = base.filter((w) => w.kind === "held-over-due").length;
   const at = base.findIndex((w) => w.kind === "held-over-due");
@@ -194,10 +245,15 @@ export function waitingRows(
       ? base.flatMap((w, i): WaitingRow[] => (w.kind !== "held-over-due" ? [w] : i === at ? [{ kind: "due", count: due }] : []))
       : base;
   // Where names are hidden the reader's own are not told apart.
-  const own = set.proposals.flatMap((p): WaitingRow[] => {
-    const kind = p.author === who.name && (who.role === "member" || who.role === "chair") ? ownBehind(set, p) : undefined;
-    return kind ? [{ kind, proposal: p.id }] : [];
-  });
+  const proposes = who.role === "member" || who.role === "chair";
+  const own = [
+    ...set.proposals.flatMap((p): WaitingRow[] => {
+      const kind = p.author === who.name && proposes ? ownBehind(set, p) : undefined;
+      return kind ? [{ kind, proposal: p.id }] : [];
+    }),
+    ...(proposes ? conflicting(set, who.name) : []),
+    ...declinedText(set, reportTextDeclined, left),
+  ];
   if (who.role !== "chair") return [...rows, ...own];
   const named = new Set(rows.flatMap((w) => ("ideaId" in w ? [w.ideaId] : [])));
   return [
@@ -206,6 +262,7 @@ export function waitingRows(
     ...set.proposals
       .filter((p) => authorless?.has(p.number) && p.state === "open" && !p.minorityReport && !isDecided(set, p) && !inParent(set, p))
       .map((p): WaitingRow => ({ kind: "no-author", proposal: p.id })),
+    ...reportTextWaiting(set, reportText).map((proposal): WaitingRow => ({ kind: "report-text", proposal })),
     ...ideas
       .filter((i) => isRemark(i, who.name) && !i.replyCount && !named.has(i.ideaId) && i.at > (seen.ideas[i.ideaId] ?? ""))
       .map((i): WaitingRow => ({
@@ -226,6 +283,9 @@ export function waitingLine(set: SetSnapshot, who: { name: string }, w: WaitingR
   if (w.kind === "unfiled") return `${w.by} suggested wording for ${quoted(w.title)}`;
   if (w.kind === "comment") return `${w.by} commented on ${w.place}`;
   if (w.kind === "due") return `${w.count} held-over items are due`;
+  if (w.kind === "conflict") return `#${w.proposal} conflicts with your ${listed(w.yours)}`;
+  if (w.kind === "report-text") return `Report text for #${w.proposal} is waiting for you`;
+  if (w.kind === "report-declined") return `Your report text for #${w.proposal} was declined`;
   const p = set.proposals.find((x) => x.id === w.proposal);
   const id = `#${w.proposal}`;
   const onto = p?.behind && p.behind.onto !== "adopted" ? `#${p.behind.onto}` : "the adopted text";
@@ -254,6 +314,40 @@ export function waitingLine(set: SetSnapshot, who: { name: string }, w: WaitingR
     case "not-folded":
       return `${id} is adopted and not yet folded into #${p && ownParent(set, p)?.id}`;
   }
+}
+
+/** Whether report text written for `decision` can still go into the Report: it stands, and puts the proposal in the package. */
+function takesText(set: SetSnapshot, p: SnapProposal, decision: number): boolean {
+  if (p.parentId !== undefined || p.minorityReport !== undefined || p.state !== "open") return false;
+  if (!set.config.template.some((t) => t.role === "rationale")) return false;
+  const stands = standingDecision(set, p);
+  return String(decision) === stands?.id && set.config.statuses.find((s) => s.id === stands.status)?.in_package === true;
+}
+
+/**
+ * The proposals with report text waiting for the chair (SPEC §5), by number: those of `waiting`, which the Worker tells the chair alone,
+ * whose text was written for the decision that still stands.
+ */
+export function reportTextWaiting(set: SetSnapshot, waiting: readonly ReportTextWaiting[] = []): string[] {
+  if (!waiting.length) return [];
+  return set.proposals
+    .filter((p) => waiting.some((w) => w.proposal === p.id && takesText(set, p, w.decision)))
+    .sort((a, b) => a.number - b.number)
+    .map((p) => p.id);
+}
+
+/** One row for each proposal where the reader's report text was declined and they have not pressed Done on it. */
+function declinedText(
+  set: SetSnapshot,
+  declined: readonly ReportTextDeclined[] = [],
+  left?: (number: number) => readonly (string | number)[] | undefined,
+): WaitingRow[] {
+  if (!declined.length) return [];
+  return set.proposals.flatMap((p): WaitingRow[] => {
+    const done = new Set(left?.(p.number));
+    const ids = declined.filter((d) => d.proposal === p.id && !done.has(d.id) && takesText(set, p, d.decision)).map((d) => d.id);
+    return ids.length ? [{ kind: "report-declined", proposal: p.id, ids }] : [];
+  });
 }
 
 /** The state "Yours" says beside one's own proposal, in the words of "Waiting for you"; undefined where there is nothing to say. */

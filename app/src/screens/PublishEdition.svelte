@@ -1,21 +1,36 @@
 <script lang="ts">
+  import { onDestroy, tick } from "svelte";
   import { asksAdoption } from "../../core/decision";
   import { keptPicks } from "../../core/edit/passageSources";
   import { moreSigners, waitingForSigners } from "../../core/minority";
   import { editionDesignation, editionIllustrationText, editionOutput } from "../../core/editionOutput";
   import Sheet from "../Sheet.svelte";
   import { refusalText, saveWrite } from "../../core/client";
+  import { loadPrivateActivity } from "../../core/passageClient";
+  import { reportTextWaiting } from "../../core/waiting";
   import { freezeEdition, nextEditionSlug, recordChanges, yearEditions, type PublishEditionInput } from "../../core/edition";
   import { hashFor } from "../../core/route";
   import { restrictTo, selectionForMerge, type Selection } from "../../core/select";
   import type { EditionDoc, SetSnapshot, Snapshot } from "../../core/snapshot";
+  import { session } from "../../core/session";
   import { refreshSnapshot, writeRecovery } from "../../core/state";
   import { reasonsBeforeChange } from "../../core/report";
 
   const UNCHANGED = "The record changed, but this edition is as you reviewed it. Press Confirm publication again.";
   const NEW_DAY = "The day changed, but this edition is as you reviewed it. Press Confirm publication again.";
   const UNCONFIRMED = "Publication could not be confirmed. Check the permanent link before trying again.";
-  let { set, snapshot, illustration }: { set: SetSnapshot; snapshot: Snapshot; illustration?: Selection | undefined } = $props();
+  let {
+    set,
+    snapshot,
+    illustration,
+    amendments = [],
+  }: {
+    set: SetSnapshot;
+    snapshot: Snapshot;
+    illustration?: Selection | undefined;
+    /** Undecided amendments to what is in the report. */
+    amendments?: string[];
+  } = $props();
   let open = $state(false);
   let pending = $state(false);
   let designation = $state<PublishEditionInput["designation"]>("draft");
@@ -136,6 +151,24 @@
     forgetRefusal();
   }
 
+  // Committee-only (SPEC §20): shown to the chair it was read for, and to nobody who signs in after them.
+  let textWaiting = $state.raw<{ owner: string; ids: string[] } | undefined>();
+  const mayAccept = $derived($session?.roles[set.id] === "chair");
+  const waitingText = $derived(mayAccept && textWaiting?.owner === $session?.activityOwner ? (textWaiting?.ids ?? []) : []);
+  let asked = 0;
+  /** A read that fails says nothing: it never stands in the way of publishing. */
+  async function readWaitingText() {
+    const seq = ++asked;
+    textWaiting = undefined;
+    const who = session.get();
+    const owner = who?.activityOwner;
+    if (!owner || who.roles[set.id] !== "chair") return;
+    const numbers = set.proposals.filter((p) => p.state === "open" && p.parentId === undefined).map((p) => p.number);
+    const read = await loadPrivateActivity(set.id, numbers, AbortSignal.timeout(15_000)).catch(() => undefined);
+    if (read && seq === asked && !gone && session.get()?.activityOwner === owner)
+      textWaiting = { owner, ids: reportTextWaiting(set, read.reportText) };
+  }
+
   async function begin() {
     if (opening) return;
     opening = true;
@@ -155,51 +188,86 @@
     seen = snapshot;
     seenDay = today;
     open = true;
+    void readWaitingText();
   }
+
+  let form: HTMLFormElement | undefined = $state();
+  // The screen left while a Confirm was still out: nothing is sent after it.
+  let gone = false;
+  onDestroy(() => (gone = true));
+  /** What the form would send, without what a re-read renews. */
+  const formNow = () => JSON.stringify({ ...request, expectedRevision: 0, today: "" });
 
   async function confirm() {
     if (pending || $writeRecovery || blocked || !preview?.ok || (!includeComposite && !reason.trim())) return;
     pending = true;
     message = "";
     diagnostics = [];
-    const body = { ...request, expectedRevision: snapshot.revision };
+    const who = session.get()?.activityOwner;
+    const pressed = formNow();
+    let body = { ...request, expectedRevision: snapshot.revision };
     const link = hashFor({ kind: "reports", set: body.set, edition: body.slug });
     attemptedLink = link;
     try {
-      const result = await saveWrite(
-        (post) => post("/api/editions", body),
-        () => {
-          open = false;
-          window.location.hash = link;
-        },
-      );
-      if (result.kind === "refused") {
-        diagnostics = result.refusal.problems ?? [];
-        // Only these say the record moved on; another 409 (signed in as someone else) has its own words.
-        if (result.refusal.error === "stale-preview" || result.refusal.error === "edition-sequence") {
-          today = localDay();
-          let unread = false;
-          await refreshSnapshot().catch(() => (unread = true));
-          fitDesignation();
-          // Said only after the read: before it, nobody knows whether this edition is still what was reviewed.
-          message = unread ? "Couldn’t refresh the recommended proposals. Reload Reports before confirming." : UNCHANGED;
-        } else {
-          // A dialog open past midnight, not a wrong clock: the renewed day is what the next Confirm sends.
-          const newDay = result.refusal.error === "bad-date" && today !== localDay();
-          if (newDay) today = localDay();
-          message = newDay
-            ? NEW_DAY
-            : result.refusal.error === "edition-too-large"
-              ? "This edition is too large to store. Ask an admin to review its size."
-              : result.refusal.error === "publication-problems"
-                ? "Resolve the publication problems above."
-                : refusalText(result.refusal);
-        }
-      } else if (result.kind === "uncertain") message = UNCONFIRMED;
-      else if (result.kind === "preflight-failed") message = result.message;
+      for (let first = true; ; first = false) {
+        const result = await saveWrite(
+          (post) => post("/api/editions", body),
+          () => {
+            open = false;
+            window.location.hash = link;
+          },
+        );
+        if (result.kind === "refused") {
+          diagnostics = result.refusal.problems ?? [];
+          // Only these say the record moved on; another 409 (signed in as someone else) has its own words.
+          if (result.refusal.error === "stale-preview" || result.refusal.error === "edition-sequence") {
+            today = localDay();
+            let unread = false;
+            await refreshSnapshot().catch(() => (unread = true));
+            fitDesignation();
+            await tick();
+            // One press is enough when the record moved and this edition did not: the same form, nothing in it that the chair has not
+            // seen, the same person, a newer record. Once only.
+            if (
+              first &&
+              !unread &&
+              !gone &&
+              !blocked &&
+              preview?.ok &&
+              formNow() === pressed &&
+              session.get()?.activityOwner === who &&
+              snapshot.revision !== body.expectedRevision
+            ) {
+              body = { ...request, expectedRevision: snapshot.revision };
+              continue;
+            }
+            // Said only after the read: before it, nobody knows whether this edition is still what was reviewed.
+            message = unread ? "Couldn’t refresh the recommended proposals. Reload Reports before confirming." : UNCHANGED;
+          } else {
+            // A dialog open past midnight, not a wrong clock: the renewed day is what the next Confirm sends.
+            const newDay = result.refusal.error === "bad-date" && today !== localDay();
+            if (newDay) today = localDay();
+            message = newDay
+              ? NEW_DAY
+              : result.refusal.error === "edition-too-large"
+                ? "This edition is too large to store. Ask an admin to review its size."
+                : result.refusal.error === "publication-problems"
+                  ? "Resolve the publication problems above."
+                  : refusalText(result.refusal);
+          }
+        } else if (result.kind === "uncertain") message = UNCONFIRMED;
+        else if (result.kind === "preflight-failed") message = result.message;
+        break;
+      }
     } finally {
       pending = false;
     }
+    if (!open) return;
+    // Why nothing was published is at the end of a form that scrolls, and the button that was pressed lost focus while it was off.
+    await tick();
+    const why = form?.querySelector<HTMLElement>('.notice[role="alert"]');
+    why?.focus({ preventScroll: true });
+    why?.scrollIntoView({ block: "center" });
   }
 </script>
 
@@ -209,6 +277,7 @@
   <form
     id="publish-edition"
     class="fields"
+    bind:this={form}
     onsubmit={(event) => {
       event.preventDefault();
       void confirm();
@@ -260,6 +329,15 @@
       <ol>
         {#each preview.payload.proposals.filter((p) => recommended.includes(p.id)) as p (p.id)}<li>#{p.id} {p.title}</li>{/each}
       </ol>
+      {#if amendments.length}
+        <p>
+          Amendments not yet decided: {#each amendments as id, i (id)}{i ? ", " : ""}<a
+              href={hashFor({ kind: "proposal", set: set.id, id })}
+            >
+              #{id}
+            </a>{/each}.
+        </p>
+      {/if}
       {#if reports.length}
         <h3>Minority reports</h3>
         <ul>
@@ -313,6 +391,15 @@
     {:else}
       <p role="alert">Couldn’t prepare the publication preview.</p>
     {/if}
+    {#if waitingText.length}
+      <p>
+        Report text waiting for you: {#each waitingText as id, i (id)}{i ? ", " : ""}<a
+            href={hashFor({ kind: "proposal", set: set.id, id, activity: "explanation" })}
+          >
+            #{id}
+          </a>{/each}.
+      </p>
+    {/if}
     {#if previewed}
       <details>
         <summary>Read the report as it will be published</summary>
@@ -324,11 +411,11 @@
         {#each diagnostics as problem}<li>{problem}</li>{/each}
       </ul>{/if}
     {#if message === UNCONFIRMED}
-      <p class="notice" role="alert">{message} <a href={attemptedLink}>Check the permanent link</a></p>
+      <p class="notice" role="alert" tabindex="-1">{message} <a href={attemptedLink}>Check the permanent link</a></p>
     {/if}
     <!-- Last in the form: what stops the Confirm button stands right above it. -->
     {#if blocked}
-      <p class="notice" role="alert">
+      <p class="notice" role="alert" tabindex="-1">
         The {reviewRevision === snapshot.revision ? "day" : "record"} changed while you were reviewing it.
       </p>
       {#if changes}<ul>
@@ -337,7 +424,7 @@
       <button type="button" class="btn is-plain" onclick={review}> Use the refreshed list </button>
     {/if}
     {#if message && message !== UNCONFIRMED && !(blocked && (message === UNCHANGED || message === NEW_DAY))}
-      <p class="notice" role="alert">{message}</p>
+      <p class="notice" role="alert" tabindex="-1">{message}</p>
     {/if}
   </form>
   {#snippet footer()}

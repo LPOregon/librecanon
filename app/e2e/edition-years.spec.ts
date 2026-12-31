@@ -59,7 +59,7 @@ test("a new year lists last year's Final under Previous years and has no latest 
   const earlier = page.getByRole("region", { name: "Previous years" });
   await expect(earlier.getByRole("heading", { name: "2026", exact: true })).toBeVisible();
   await expect(earlier).toContainText("They are not the adopted text.");
-  await expect(earlier.getByRole("listitem")).toHaveText("Convention packet · Final · published 1 Mar 2026");
+  await expect(earlier.getByRole("listitem")).toHaveText("Final · Convention packet · published 1 Mar 2026");
   await expect(earlier.getByRole("link", { name: "Convention packet" })).toHaveAttribute("href", "#/birthday-party/reports/2026-final");
   await expect(page.getByRole("region", { name: "Published editions" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /latest edition/i })).toHaveCount(0);
@@ -235,15 +235,16 @@ test("a refusal that changed nothing in the edition says so, and Confirm sends t
     recommend(json);
     if (moved) json.revision += 1;
   });
-  const writes = await mockWrites(page, [{ path: "/api/editions", status: 409, json: { error: "stale-preview" }, times: 1 }]);
+  const writes = await mockWrites(page, [{ path: "/api/editions", status: 409, json: { error: "stale-preview" }, times: 2 }]);
   const { dialog, confirm } = await openPublish(page);
   moved = true;
   await confirm.click();
   await expect(dialog.getByRole("alert")).toHaveText(REVIEWED);
   await confirm.click();
-  await expect.poll(() => writes.length).toBe(2);
-  const [first, second] = writes.map((w) => w.body.expectedRevision as number);
-  expect(second).toBe(first! + 1);
+  await expect.poll(() => writes.length).toBe(3);
+  // The dialog sent it once more by itself, against the record as it now is, before it asked.
+  const [first, second, third] = writes.map((w) => w.body.expectedRevision as number);
+  expect([second, third]).toEqual([first! + 1, first! + 1]);
 });
 
 test("a designation picked by hand after a refusal is the one reviewed and published", async ({ page }) => {
@@ -253,7 +254,7 @@ test("a designation picked by hand after a refusal is the one reviewed and publi
     recommend(json);
     if (moved) json.revision += 1;
   });
-  const writes = await mockWrites(page, [{ path: "/api/editions", status: 409, json: { error: "stale-preview" }, times: 1 }]);
+  const writes = await mockWrites(page, [{ path: "/api/editions", status: 409, json: { error: "stale-preview" }, times: 2 }]);
   const { dialog, confirm } = await openPublish(page);
   moved = true;
   await confirm.click();
@@ -262,9 +263,9 @@ test("a designation picked by hand after a refusal is the one reviewed and publi
   await expect(dialog.getByText(REVIEWED)).toHaveCount(0);
   await expect(dialog.getByRole("button", { name: "Use the refreshed list" })).toHaveCount(0);
   await confirm.click();
-  await expect.poll(() => writes.length).toBe(2);
+  await expect.poll(() => writes.length).toBe(3);
   const revision = (writes[0]!.body.expectedRevision as number) + 1;
-  expect(writes[1]!.body).toMatchObject({ designation: "final", slug: "2027-final", expectedRevision: revision });
+  expect(writes[2]!.body).toMatchObject({ designation: "final", slug: "2027-final", expectedRevision: revision });
 });
 
 test("a hold that ends while the dialog is open is named before the edition can be confirmed", async ({ page }) => {

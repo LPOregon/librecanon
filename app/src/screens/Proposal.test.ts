@@ -381,3 +381,76 @@ it("says of one that gives the same words in the same place that it makes the sa
   expect(text(html)).toMatch(/#3 makes the same change here\./);
   expect(text(html)).not.toMatch(/Conflicts with #3/);
 });
+
+it("heads a turned-down proposal's wording as turned down, opens it marked up and says the current rule stands", () => {
+  const html = page((set) => {
+    const p = set.proposals.find((x) => x.id === "2")!;
+    p.status = "not-recommended";
+    p.locked = true;
+    // The note on a decision is read in History, as in the draft.
+    p.statusHistory = [{ id: "91", status: "not-recommended", date: "2026-11-20", by: "Chair", note: "Group chat, Monday" }];
+  }, "2");
+  expect(text(html)).toContain("Wording the committee turned down");
+  expect(text(html)).toMatch(/The current rule stands\. See it in the text today/);
+  expect(/<input[^>]*value="redline"[^>]*>/.exec(html)?.[0]).toContain("checked");
+  expect(/<ol class="timeline[^]*?<\/ol>/.exec(html)?.[0]).toContain("Group chat, Monday");
+});
+
+it("leaves an open proposal's wording as proposed", () => {
+  const html = page(() => {}, "2");
+  expect(text(html)).not.toMatch(/turned down|The current rule stands/);
+  expect(/<input[^>]*value="proposed"[^>]*>/.exec(html)?.[0]).toContain("checked");
+});
+
+/** A second document, so that a proposal can change both. */
+const POLICIES = "## 1. Members\n\n### 1.1 Cards\n\nCards are issued in May.\n\n### 1.2 Fees\n\nFees are due in June.\n";
+function withPolicies(set: SetSnapshot): { bylaws: string; at: number; fees: number } {
+  set.config.documents.push({
+    id: "policies",
+    title: "The Birthday Party Policies",
+    structure: { level1: "Part", level2: "Policy" },
+    default_rule: { label: "Majority", detail: "A majority of the Board." },
+  } as never);
+  set.documents.push({ id: "policies", base: { sha: "p", text: POLICIES } } as never);
+  return {
+    bylaws: set.documents[0]!.id,
+    at: splitlines(set.documents[0]!.base.text).findIndex((l) => l.startsWith("This body is called")),
+    fees: splitlines(POLICIES).indexOf("Fees are due in June."),
+  };
+}
+
+it("names each document a proposal changes, its places on one line and its own adopting rule", () => {
+  const html = page((set) => {
+    const { bylaws, at, fees } = withPolicies(set);
+    set.proposals.find((p) => p.id === "2")!.edits = {
+      [bylaws]: [[at, at + 1, ["This body is called the Council."]]],
+      policies: [[fees, fees + 1, ["Fees are due in July."]]],
+    } as never;
+  }, "2");
+  expect(text(html)).toMatch(/Policies\s1\.2/);
+  expect(html).toMatch(/<h2[^>]*>\s*The Birthday Party Policies\s*<\/h2>/);
+  expect(text(html)).toMatch(/Bylaws, Art\.\sI: Two-thirds vote/);
+  expect(text(html)).toMatch(/Policies, [^:]*Members: A majority of the Board\./);
+});
+
+it("names the place of a conflict and of the others on a proposal that changes several, and offers them combined", () => {
+  const html = page((set) => {
+    const { bylaws, at, fees } = withPolicies(set);
+    const edit = (id: string, edits: object) => (set.proposals.find((p) => p.id === id)!.edits = edits as never);
+    edit("2", {
+      [bylaws]: [[at, at + 1, ["This body is called the Council."]]],
+      policies: [[fees, fees + 1, ["Fees are due in July."]]],
+    });
+    edit("3", { policies: [[fees, fees + 1, ["Fees are due in August."]]] });
+    edit("5", { [bylaws]: [[at + 1, at + 1, ["It is open to all."]]] });
+  }, "2");
+  expect(text(html)).toMatch(/Conflicts with #3 at [^,]*1\.2[^,]*, which rewrites the paragraph\./);
+  expect(text(html)).toMatch(/Also changed by: #5 \(still to decide\) at /);
+  expect(text(html)).toContain("See them combined");
+});
+
+it("says above the wording which other proposal's Depends on line names this one", () => {
+  const html = page((set) => (set.proposals.find((p) => p.id === "3")!.condition = "#2 needs this"), "2");
+  const head = html.slice(0, html.indexOf('id="proposal-wording"'));
+  expect(text(head)).toMatch(/Named in #3 ’s Depends on line: #2 \(still to decide\) needs this/);
+});

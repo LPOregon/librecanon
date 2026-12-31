@@ -89,8 +89,8 @@
         list.map(({ id, ...row }) => ({ ...row, number, suggestionId: id })),
       ),
       left: (number) => readActivity(owner, set.id, number).left,
-      authorless: activity?.authorless,
-      ownComments: activity?.ownComments,
+      // What only the Worker can tell: `authorless`, `ownComments`, `reportText`, `reportTextDeclined`.
+      ...activity,
     });
     return unread ? all.filter((w) => w.kind !== "mention" && w.kind !== "unfiled") : all;
   });
@@ -118,6 +118,7 @@
       set: set.id,
       id: w.proposal,
       ...(w.kind === "mention" && { activity: "comments" as const }),
+      ...((w.kind === "report-text" || w.kind === "report-declined") && { activity: "explanation" as const }),
       ...(("suggestionId" in w || w.kind === "suggestion-gone") && { activity: "suggestions" as const }),
     });
   };
@@ -147,7 +148,16 @@
   const folded = (list: readonly unknown[], which: "waiting" | "updated", at: number) =>
     at >= 4 && list.length > 5 && unfolded[which] !== set.id;
   const dones = () => [...(group?.querySelectorAll<HTMLElement>("li:not([hidden]) > [data-done]") ?? [])];
-  const dismissable = ["mention", "idea-mention", "declined", "filed", "amendment-gone", "suggestion-gone", "comment"] as const;
+  const dismissable = [
+    "mention",
+    "idea-mention",
+    "declined",
+    "filed",
+    "amendment-gone",
+    "suggestion-gone",
+    "comment",
+    "report-declined",
+  ] as const;
   type Dismissable = Extract<WaitingRow, { kind: (typeof dismissable)[number] }>;
   const canDone = (w: WaitingRow): w is Dismissable => (dismissable as readonly string[]).includes(w.kind);
   /** For a line that only tells, or a mention that needs no answer (a comment there clears it by itself). */
@@ -160,6 +170,7 @@
       const number = proposalOf(w.proposal).number;
       if (w.kind === "mention") markActivity(owner, set.id, number, "mentions", [w.comment]);
       // For a declined one, the same mark as Leave it on the suggestion itself: read, and not taken further.
+      else if (w.kind === "report-declined") markActivity(owner, set.id, number, "left", w.ids);
       else {
         const mark = w.kind === "declined" ? w.suggestionId : w.kind === "filed" ? "filed" : w.event;
         markActivity(owner, set.id, number, "left", [mark]);
@@ -187,8 +198,15 @@
   }
   function followRow(event: MouseEvent, w: WaitingRow) {
     if (w.kind === "due") return void (elsewhereToo(event) || patchListView(set.id, { ...LIST_VIEW, filter: NEXT_CALL }));
-    // Edit and Assign are on the proposal's own page, not in its note.
-    if (w.kind !== "earlier-text" && w.kind !== "no-longer-fits" && w.kind !== "no-author") follow(event, targetOf(w));
+    // Edit, Assign and the Report explanation are on the proposal's own page, not in its note.
+    if (
+      w.kind !== "earlier-text" &&
+      w.kind !== "no-longer-fits" &&
+      w.kind !== "no-author" &&
+      w.kind !== "report-text" &&
+      w.kind !== "report-declined"
+    )
+      follow(event, targetOf(w));
   }
   const newsHref = (n: News): string => {
     if (n.kind === "proposal") return hashFor({ kind: "proposal", set: set.id, id: n.p.id });

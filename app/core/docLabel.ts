@@ -1,7 +1,9 @@
 // Which document an item is in, for lists that show one document's page but hold every document's proposals (SPEC §9). Pure.
+import { citeParts, shortCite, type Touched } from "./compute";
 
 /** The titles without the words they all start with: "Larkspur Court Bylaws" and "… House Rules" read "Bylaws" and "House Rules". */
 function shortTitles(titles: readonly string[]): string[] {
+  if (titles.length < 2) return [...titles]; // the loop below would never end on none
   const words = titles.map((t) => t.split(" "));
   let n = 0;
   while (words.every((w) => w.length > n + 1 && w[n] === words[0]![n])) n++;
@@ -28,6 +30,29 @@ export const shortTitleOf = (documents: readonly { id: string; title: string }[]
   const short = shortTitles(documents.map((d) => d.title));
   return new Map(documents.map((d, i) => [d.id, documents.length > 1 ? short[i]! : d.title]));
 };
+
+/**
+ * The places a proposal changes, as one reference line. In a set of several documents, one after the first is named before its places, and
+ * a number that says it all follows the name: "Art. II §4; House Rules 1.2".
+ */
+export function placesLine(
+  documents: readonly { id: string; title: string }[],
+  changed: readonly { docId: string; touched: readonly Touched[] }[],
+): string {
+  const short = shortTitleOf(documents);
+  return changed
+    .flatMap(({ docId, touched }) => {
+      const named = documents.findIndex((d) => d.id === docId) > 0;
+      const cites = touched
+        .map((t) => {
+          const { unit, num } = citeParts(t);
+          return named && num?.includes(".") && unit !== "Section" ? num : shortCite(t);
+        })
+        .filter(Boolean);
+      return cites.length ? [(named ? `${short.get(docId)} ` : "") + cites.join("; ")] : [];
+    })
+    .join("; ");
+}
 
 /** The short titles of the documents `edits` changes, when none of them is the one shown; else undefined.
  *  One that changes nothing any more (the adopted text moved under it) is still about the documents it was written on. */

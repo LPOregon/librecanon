@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { changesIn, otherDocument, shortTitleOf, textLabel } from "./docLabel";
+import { changesIn, otherDocument, placesLine, shortTitleOf, textLabel } from "./docLabel";
 
 const docs = [
   { id: "bylaws", title: "Larkspur Court Bylaws" },
@@ -53,4 +53,18 @@ it("gives each document its short title for a switch, and a lone one its whole t
     ["rules", "House Rules"],
   ]);
   expect(shortTitleOf(docs.slice(0, 1)).get("bylaws")).toBe("Larkspur Court Bylaws");
+});
+
+it("names a later document before its places in a reference line", () => {
+  const at = (article: string, section: string, unit?: string) => ({ article, section, ...(unit && { unit }) });
+  const bylaws = { docId: "bylaws", touched: [at("II", "4. Dues")] };
+  const rules = { docId: "rules", touched: [at("1. Members", "1.2 Records", "Policy"), at("2. Stations", "2.2 Keys", "Policy")] };
+  expect(placesLine(docs, [bylaws, rules])).toBe("Art. II §4; House Rules 1.2; 2.2");
+  expect(placesLine(docs, [rules])).toBe("House Rules 1.2; 2.2");
+  expect(placesLine(docs, [{ docId: "rules", touched: [at("3. Pets", "")] }])).toBe("House Rules 3. Pets");
+  expect(placesLine(docs.slice(1), [rules])).toBe("1. Members Policy 1.2; 2. Stations Policy 2.2");
+});
+
+it("ends on a set with no documents", () => {
+  expect(placesLine([], [])).toBe("");
 });

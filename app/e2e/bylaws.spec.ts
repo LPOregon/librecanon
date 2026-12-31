@@ -211,7 +211,7 @@ test("document switch: a segmented control for two documents", async ({ page }) 
 test("document switch: an unknown document shows the first", async ({ page }) => {
   await page.goto("/#/lp-national/text/nope");
   await expect(page.getByRole("heading", { level: 1, name: "Libertarian Party Bylaws" })).toBeVisible();
-  await expect(page.locator(".doc-switch").getByRole("button", { name: "Libertarian Party Bylaws" })).toHaveAttribute(
+  await expect(page.getByRole("group", { name: "Document" }).getByRole("button", { name: "Libertarian Party Bylaws" })).toHaveAttribute(
     "aria-pressed",
     "true",
   );
@@ -282,11 +282,8 @@ test("contents: choosing an article lands its heading under the bar and marks it
       ),
     )
     .toBeLessThanOrEqual(1);
-  // "Back to where you were" sticks above the text: the heading lands under it, not behind it.
-  const tools = page.locator(".sticky-tools");
-  await expect(tools).toBeVisible();
-  const [toolsBox, headBox] = [(await tools.boundingBox())!, (await h.boundingBox())!];
-  expect(headBox.y).toBeGreaterThanOrEqual(toolsBox.y + toolsBox.height - 1);
+  // "Back to where you were" stands in the contents panel, over no line of the text.
+  await expect(page.getByRole("navigation", { name: "Contents" }).getByRole("button", { name: "Back to where you were" })).toBeVisible();
   await expect(entry).toHaveAttribute("aria-current", "location");
   await expect(toc(page).getByRole("button", { name: named("Sec\\. 5\\. Meetings") })).toBeVisible();
 });
@@ -643,7 +640,7 @@ test("Back after a change of document shows the first again, and the nav's link 
     set.documents.push({ ...set.documents[0], id: "rules" });
   });
   await page.goto("/#/birthday-party/text");
-  const second = page.locator(".doc-switch").getByRole("button", { name: "House Rules" });
+  const second = page.getByRole("group", { name: "Document" }).getByRole("button", { name: "House Rules" });
   await second.click();
   await expect(second).toHaveAttribute("aria-pressed", "true");
   await page.goBack();

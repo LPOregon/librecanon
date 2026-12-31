@@ -153,7 +153,7 @@ export type AcceptedRationale = {
   acceptedAt: string;
 };
 /** Worked out from a submission's binding against what stands now (SPEC §5), never stored. */
-export type RationaleState = "pending" | "accepted" | "superseded" | "stale";
+export type RationaleState = "pending" | "accepted" | "declined" | "superseded" | "stale";
 /** A submission as the committee-only read serves it (`GET /api/report-rationales`): never in the snapshot or an edition. */
 export type RationaleRecord = {
   id: string;
@@ -167,6 +167,8 @@ export type RationaleRecord = {
   replaces?: string;
   acceptedBy?: string;
   acceptedAt?: string;
+  declinedBy?: string;
+  declinedAt?: string;
   state: RationaleState;
 };
 export type RationaleView = {
@@ -255,7 +257,7 @@ export type SnapProposal = {
   minorityReport?: { for: string; declaredBy?: string; declaredAt: string; signers: Array<{ name: string; note?: string }> };
   /** `current_rev`: the revision readers see. */
   revision: number;
-  /** The oldest revision `revision` reads the same as: only competing versions were related since (SPEC §5). Absent when it is `revision` itself. */
+  /** The oldest revision `revision` reads the same as: only competing versions, its title or its Depends on line were changed since, by the chair (SPEC §5). Absent when it is `revision` itself. */
   wordingFrom?: number;
   /** When the wording last changed by an edit or a fold (not a rebase); absent if never revised. */
   revisedAt?: string;
@@ -312,6 +314,8 @@ export type FrozenProposal = Pick<
   | "body"
   | "edits"
 > & {
+  /** The "Depends on" line as typed, kept only where `condition`, which says where each proposal it names stood, differs from it. */
+  conditionTyped?: string;
   alternatives?: string[];
   statusLabel?: string;
   decisionId?: string;

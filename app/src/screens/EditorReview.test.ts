@@ -26,3 +26,16 @@ it("says what a paragraph break does, and lists no spacing a reader cannot see",
   // One change left to see is no choice.
   expect(page("The old Grounds Committee. A plot is not kept.", "The new Grounds Committee.\nA plot is not kept.").names).toEqual([]);
 });
+
+it("says a change of quote marks alone in words, one tick for all that go the same way", () => {
+  const curled = page('The member\'s "roll" is kept.', "The member’s “roll” is held.");
+  expect(curled.names).toEqual([
+    "Include in this proposal: straight quotes to curly quotes, 3 places",
+    "Include in this proposal: change “kept” to “held”",
+  ]);
+  expect(curled.text).toContain("Straight quotes to curly quotes, 3 places");
+  const straightened = page("The “roll” is kept by the clerk.", 'The "roll" is kept by the registrar.');
+  expect(straightened.names[0]).toBe("Include in this proposal: curly quotes to straight quotes, 2 places");
+  const one = page("Say “aye now.", 'Say "aye then.');
+  expect(one.names.join(" ")).not.toContain("“““");
+});

@@ -12,6 +12,10 @@ The committee's Report and Notice ignore your selection and are under **Reports*
 
 When nothing is selected, **Load recommended proposals** selects the proposals the committee has recommended so far.
 
+When you have selected only recommended proposals, and at least half of them, Combined names the ones left out; **Add them** selects them.
+
+**Vote needed to adopt** stands above the list, with more than one label when the documents you change have different rules; open it for the articles and the rule for each.
+
 A **blank** is a figure or name that a proposal leaves open, with candidate values; choose a value here to see the text filled in. A blank you leave unfilled prints as a blank.
 
 ## What happens in meetings

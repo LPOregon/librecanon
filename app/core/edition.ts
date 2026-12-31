@@ -9,7 +9,6 @@ import { blocksOf } from "./outline";
 import { fillMergedBlanks } from "./redline";
 import { asksAdoption, keepsOut, placementOf, standingDecision } from "./decision";
 import {
-  alsoLine,
   changeLines,
   diffEditions,
   appliedRationales,
@@ -23,6 +22,8 @@ import {
   proposalEntry,
   publicationFieldProblems,
 } from "./report";
+import { blockAlsoLine } from "./editionOutput";
+import { conditionWords } from "./passageMates";
 import { competingIds, isWithdrawn, selectionForMerge } from "./select";
 import { numberedSegments } from "./structuralNumbering";
 import type { CutItem, EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
@@ -224,6 +225,8 @@ export function freezeEdition(
       body,
       edits,
     } = p;
+    const also = blockAlsoLine(set, p, { rivals: false });
+    const printedCondition = condition === undefined ? undefined : conditionWords(set, condition);
     return {
       id,
       title,
@@ -244,14 +247,16 @@ export function freezeEdition(
       ...(origin !== undefined && { origin }),
       ...(passedFirst !== undefined && { passedFirst }),
       ...(rule.allowed && minorityReport !== undefined && { minorityReport }),
-      ...(condition !== undefined && { condition }),
+      // With where each proposal it names stood at publication: an edition never looks that up again.
+      ...(printedCondition !== undefined && { condition: printedCondition }),
+      ...(printedCondition !== condition && { conditionTyped: condition! }),
       alternatives: competingIds(set.proposals, p).filter((a) => idSet.has(a)),
       statusLabel: set.config.statuses.find((s) => s.id === status)?.label ?? status,
       ...(decision && { decisionId: decision.id }),
       ...(procedure && { procedure }),
       passages,
       locations: locations.get(id) ?? [],
-      ...(alsoLine(set, p, { rivals: false }) && { also: alsoLine(set, p, { rivals: false })! }),
+      ...(also && { also }),
       ...(chosenLine(p) && { chose: chosenLine(p)! }),
       ...(placementHistory !== undefined && { placementHistory }),
       ...(placement?.placement === "reserve" && { placement: "reserve" as const }),
@@ -307,7 +312,7 @@ export function freezeEdition(
     const reason = !illustrated.length
       ? "There are no recommendations to illustrate."
       : merged.status === "conflict"
-        ? "These recommendations propose incompatible changes to the same passage."
+        ? "These recommendations conflict with each other on the same passage."
         : merged.warnings.some((w) => w.startsWith("Competing versions selected"))
           ? "Illustrative choices among the competing versions were not resolved."
           : Object.values(merged.numbering).some((d) => d.diagnostics.length)
@@ -360,11 +365,11 @@ export function freezeEdition(
       const shared = (locations.get(p.id) ?? []).filter((location) => locations.get(other.id)?.includes(location));
       const kinds = [
         alternative && "competing versions",
-        conflict && "incompatible changes",
         identical && "identical edits",
         shared.length > 0 && `shared provisions (${shared.join(", ")})`,
       ].filter(Boolean);
-      return kinds.length ? [`#${p.id} and #${other.id}: ${kinds.join(" · ")}`] : [];
+      if (!conflict) return kinds.length ? [`#${p.id} and #${other.id}: ${kinds.join(" · ")}`] : [];
+      return [`#${p.id} conflicts with #${other.id}${kinds.length ? `: ${kinds.join(" · ")}` : ""}`];
     }),
   );
   for (const { p, citations, numberingProblems } of entries) {
@@ -471,5 +476,13 @@ export function recordChanges(seen: Snapshot, current: Snapshot, request: Publis
     const frozen = freezeEdition(snapshot, { ...request, ...(today && { today }) });
     return frozen.ok ? { ...frozen.payload, set, slug, name, designation, publishedBy: "", publishedAt: date } : undefined;
   });
-  return older && newer ? changeLines(diffEditions(older, newer)) : [];
+  if (!older || !newer) return [];
+  // The changelog passes over where a named proposal stands; the publisher has still not read the line as it now prints.
+  const was = new Map(older.proposals.map((p) => [p.id, p.condition]));
+  const restood = newer.proposals.flatMap((p) =>
+    p.condition !== undefined && was.has(p.id) && was.get(p.id) !== p.condition
+      ? [`#${p.id} — ${p.title}: its Depends on line now reads “${p.condition}”`]
+      : [],
+  );
+  return [...changeLines(diffEditions(older, newer)), ...restood];
 }

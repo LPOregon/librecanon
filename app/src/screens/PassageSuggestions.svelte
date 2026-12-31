@@ -631,8 +631,8 @@
               <!-- There is no undo: a later revision is the way back, so the change is confirmed first. -->
               <div role="alert">
                 <p>
-                  Change the proposal's wording to this suggested wording now? It cannot be undone; a new revision can restore the earlier
-                  wording.
+                  Change the proposal's wording to this suggested wording now? The proposal gets a new revision with this wording. To go
+                  back, edit it again.
                 </p>
                 {@render outdated(suggestion.range, suggestion.replacement)}
                 <div class="toolbar">
@@ -971,6 +971,12 @@
   /* The heading's buttons stand clear of the heading above and of the first suggestion's author line below. */
   .head-actions:has(> *) {
     margin-block: var(--s-2) var(--s-4);
+  }
+  /* A saved card is focused or marked with an outline: its words stand clear of it, and stay in line with the heading. */
+  article.comment {
+    max-width: calc(60ch + 2 * var(--s-3));
+    margin-inline: calc(-1 * var(--s-3));
+    padding-inline: var(--s-3);
   }
   .comment:focus {
     outline: 2px solid var(--focus);

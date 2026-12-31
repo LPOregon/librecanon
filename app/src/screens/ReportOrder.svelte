@@ -115,14 +115,14 @@
 {#if may && current.length > 1}
   <button type="button" class="btn is-plain" onclick={show}>Set report order</button>
 {/if}
-<Sheet bind:open title="Set report order" {footer}>
+<Sheet bind:open title="Set report order" wide {footer}>
   {#if error}<p class="notice" role="alert">{error}</p>{/if}
   {#await votes then rankings}
     <button class="btn" type="button" disabled={!rankings.length} onclick={() => sortByRank(rankings)}>Sort by committee ranking</button>
     {#if !rankings.length}<p class="help is-state">No member has ranked the package yet.</p>{/if}
   {:catch}<button class="btn" type="button" disabled>Sort by committee ranking</button>
     <p role="status">Couldn’t load committee rankings.</p>{/await}
-  <OrderList bind:order {titles} {toRatify} about={placement} />
+  <div class="report-order"><OrderList bind:order {titles} {toRatify} about={placement} /></div>
 </Sheet>
 {#if placed}
   <DecisionSheets
@@ -146,6 +146,7 @@
       type="button"
       class="btn is-plain is-wrap"
       aria-label="#{id} only if there is time…"
+      title="Record the committee’s vote that the meeting hears this item only if there is time. It is recorded at once, apart from the order."
       disabled={busy || $writeRecovery !== null}
       onclick={() => void place(id)}
     >
@@ -163,5 +164,9 @@
   /* The line saying why the ranking button is off would otherwise touch it. */
   button + p {
     margin-top: var(--s-2);
+  }
+  /* A long report's order takes the height there is: at the sheet's usual cap a laptop showed nine rows of nineteen. */
+  :global(dialog.sheet:has(.report-order)) {
+    max-height: calc(100dvh - var(--s-6));
   }
 </style>

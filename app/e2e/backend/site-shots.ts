@@ -26,7 +26,7 @@ for (const scheme of ["light", "dark"] as const)
       await open(page, "theo@sim.example", "text");
       const note = page.locator('.margin-card[data-proposal-id="A"]').first();
       await note.getByRole("button").first().click();
-      await note.getByRole("button", { name: "Change the wording" }).click();
+      await note.getByRole("button", { name: "Suggest wording" }).click();
       const field = page.getByRole("textbox", { name: "Wording of this paragraph" });
       await field.fill((await field.inputValue()).replace("four thousand", "three thousand"));
       const change = page.getByRole("region", { name: "Your change" });

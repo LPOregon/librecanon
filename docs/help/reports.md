@@ -25,7 +25,7 @@ They do not certify quorum, voting eligibility, whether something may be raised 
 
 ## Where things stand
 
-The top of the page says how many proposals are in the report, how many are still to decide, with undecided amendments counted beside them, and which are held over.
+The top of the page says how many proposals are in the report, how many were not recommended, which are held over, and how many are still to decide, with undecided amendments counted beside them. It also says when an item agreed earlier has been reopened and has no new result; the chair finds it under **Reopened, not decided again**.
 It then names what stops the report from being published, such as a missing explanation or wording that is on an earlier text, and what leaves its text unsettled, such as a blank still to fill or two proposals that change the same words.
 Each proposal it names is a link.
 
@@ -43,7 +43,7 @@ The chair or an admin can update all the recommended proposals with **Update all
 Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip. Once this year's Final edition is published, only the full record is offered.
 The Word document holds the recommended wording, the minority reports (those that answer it, and those asking that a proposal decided against be adopted), the proposals held over, and an index of the other proposals and amendments, without comments; the wording of the others is on **Proposals**.
 A proposal that was not recommended is listed with its result, and its reason where one is recorded.
-The zip holds the report with its comments as Markdown, everything you can read on the site as one JSON file, and a manifest with the date and a checksum of each of those two.
+The zip holds the report with the comments on every proposal as Markdown, the committee's record as you can read it as one JSON file, and a manifest with the date and a checksum of each of those two. Notes on the adopted text and suggested wordings are not in it.
 Either is a copy for keeping, not a published edition, and like any downloaded copy it cannot be recalled later.
 A published edition, once opened, can be printed or downloaded as Markdown, plain text, or a Word document.
 

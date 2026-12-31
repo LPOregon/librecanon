@@ -41,6 +41,8 @@ Your role is shown in the account menu at the top right.
 
 The chips above the list narrow it. A chip appears once it has something in it, then stays, at 0 if it empties.
 **Awaiting decision** lists what the committee still has to decide. It leaves out anything held over to a later day and any amendment under something already settled.
+
+**Held over** lists what is held over to a later day; its chip appears once something is.
 **Not yet taken up** lists the proposals still being drafted that have suggested wording waiting to be accepted or filed.
 **Mine** lists the proposals and amendments you are the author of, leaving out withdrawn ones.
 **Next meeting** lists what a meeting started now would take up, in that order, and below it what is held over to a later day. **Copy list** copies it.
@@ -54,7 +56,7 @@ Selecting proposals here carries them to **Combined**, where you can see how the
 A selection is your own what-if; it changes nothing for anyone else and records no decision.
 
 **Print** puts the proposals on paper, each with its author, its wording shown as a redline, and its reasons.
-If you have selected proposals, **Print** prints only those, and the button says how many; otherwise it prints every proposal in the list as filtered.
+**Print** above the list prints every proposal in it as filtered. When you have selected proposals, **Print 2 selected** in the bar at the foot (it says how many) prints only those.
 **Committee ranking** appears when two or more proposals are recommended. Members and chairs can drag items or use the arrows in **My ranking**. To omit an item, press **Leave out** on its row or drag it below **Would leave out**, then save. Everyone on the committee and site admins can see your name and ranking. Missing items count as last place. Only items left out count toward **Would leave out**. An item you do not move counts where it stands.
 
 Report order is the order in which the committee considers and presents the recommended proposals. In **Set report order**, the chair or admin can choose **Sort by committee ranking**. Lower medians come first, then lower means. Items to ratify stay first. Adjust the draft and choose **Save** to apply it.

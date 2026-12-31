@@ -479,3 +479,131 @@ it("replaces the same person's waiting submission, and leaves others' and accept
   await created(await submit(decision, { text: "Third.", expected: second }));
   expect(await count("report_rationales")).toBe(3);
 });
+
+describe("declining a waiting report text", () => {
+  const decline = (id: number, decision: number, over: Record<string, unknown> = {}, as = CHAIR, d = deps()) =>
+    call("/api/proposal/1/rationale/decline", { set: "birthday-party", id, decision, revision: 1, ...over }, as, d);
+  const states = async (as: string) =>
+    ((await json(await read(as)))["rationales"] as Array<Record<string, unknown>>).map((r) => [
+      r["state"],
+      r["declinedBy"],
+      r["declinedAt"],
+    ]);
+  const refusal = async (res: Response) => [res.status, (await json(res))["error"]];
+  const row = (id: number) => one("SELECT * FROM report_rationales WHERE id = ?", id);
+  const activity = async (as: string) =>
+    json(
+      (await handleRead(new Request(`${ORIGIN}/api/passage-ideas/activity?set=birthday-party&numbers=1`, { headers: { "x-email": as } }), {
+        ...deps(),
+        verify: async (r) => ({ email: r.headers.get("x-email")! }),
+      }))!,
+    );
+
+  it("lets only the set's chair decline, and keeps who and when, changing nothing that was voted or published", async () => {
+    const decision = await recommended();
+    const id = await created(await submit(decision));
+    for (const who of [SAM, PAT, ALT, ELSEWHERE, STRANGER]) expect((await decline(id, decision, {}, who)).status).toBe(403);
+    expect(await row(id)).toMatchObject({ declined_at: null, decliner_name: null, decliner_fingerprint: null });
+    const before = await record();
+    const v0 = await version();
+    expect(await created(await decline(id, decision))).toBe(id);
+    expect(await row(id)).toMatchObject({
+      declined_at: NOW,
+      decliner_name: "Chris Chair",
+      decliner_fingerprint: await fingerprint(CHAIR, KEY),
+      accepted_at: null,
+    });
+    expect(await version()).toBe(v0 + 1);
+    expect(await record()).toEqual(before);
+    for (const who of [SAM, PAT, ALT, CHAIR]) expect(await states(who)).toEqual([["declined", "Chris Chair", NOW]]);
+  });
+
+  it("refuses a second decline, an acceptance of a declined one, a decline of an accepted one, and a row that is gone", async () => {
+    const decision = await recommended();
+    const first = await created(await submit(decision));
+    await created(await decline(first, decision));
+    expect(await refusal(await decline(first, decision))).toEqual([409, "already-declined"]);
+    expect(await refusal(await accept(first, decision))).toEqual([409, "already-declined"]);
+    const second = await created(await submit(decision, { text: "Another." }, PAT));
+    await created(await accept(second, decision));
+    expect(await refusal(await decline(second, decision))).toEqual([409, "already-accepted"]);
+    expect(await refusal(await decline(9999, decision))).toEqual([404, "not-found"]);
+    expect((await decline(first, decision, { text: "x" })).status).toBe(400);
+    expect((await decline(first, decision, { id: "1" })).status).toBe(400);
+  });
+
+  it("makes the same decision and revision checks as accept", async () => {
+    const decision = await recommended();
+    const id = await created(await submit(decision));
+    expect(await refusal(await decline(id, decision + 100))).toEqual([409, "stale-decision"]);
+    expect(await refusal(await decline(id, decision, { revision: 2 }))).toEqual([409, "stale-voted-revision"]);
+    expect(await row(id)).toMatchObject({ declined_at: null });
+  });
+
+  it("lets one of an acceptance and a decline that race win, and refuses the other", async () => {
+    const decision = await recommended();
+    const id = await created(await submit(decision));
+    // The accept has read the row and not yet written when the decline lands.
+    const res = await accept(id, decision, {}, CHAIR, deps({ db: afterRead(ROW_READ, async () => void (await decline(id, decision))) }));
+    expect(await refusal(res)).toEqual([409, "already-declined"]);
+    expect(await row(id)).toMatchObject({ accepted_at: null, declined_at: NOW });
+
+    const other = await created(await submit(decision, {}, PAT));
+    const lost = await decline(
+      other,
+      decision,
+      {},
+      CHAIR,
+      deps({ db: afterRead(ROW_READ, async () => void (await accept(other, decision))) }),
+    );
+    expect(await refusal(lost)).toEqual([409, "already-accepted"]);
+    expect(await row(other)).toMatchObject({ accepted_at: NOW, declined_at: null });
+  });
+
+  it("refuses a chair demoted between the check and the commit, writing nothing", async () => {
+    const decision = await recommended();
+    const id = await created(await submit(decision));
+    const demote = async () => void (await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE role = 'chair'").run());
+    expect((await decline(id, decision, {}, CHAIR, deps({ db: afterRead(ROW_READ, demote) }))).status).toBe(403);
+    expect(await row(id)).toMatchObject({ declined_at: null });
+  });
+
+  it("lets the writer send again, which clears the declined one", async () => {
+    const decision = await recommended();
+    const id = await created(await submit(decision));
+    await created(await decline(id, decision));
+    const again = await created(await submit(decision, { text: "Shorter." }));
+    expect(await count("report_rationales")).toBe(1);
+    expect((await accept(again, decision)).status).toBe(201);
+  });
+
+  it("tells the chair no more of it, and its writer alone that it was declined", async () => {
+    const decision = await recommended();
+    const id = await created(await submit(decision));
+    expect(await activity(CHAIR)).toMatchObject({ reportText: [{ proposal: "A", decision }], reportTextDeclined: [] });
+    await created(await decline(id, decision));
+    expect(await activity(CHAIR)).toMatchObject({ reportText: [], reportTextDeclined: [] });
+    expect((await activity(SAM))["reportTextDeclined"]).toEqual([{ proposal: "A", decision, id }]);
+    for (const who of [PAT, ALT]) {
+      const told = await activity(who);
+      expect(told["reportTextDeclined"]).toEqual([]);
+      expect(told).not.toHaveProperty("reportText");
+    }
+    expect(await activity(ELSEWHERE)).toEqual({ error: "forbidden" });
+    // The chair knows what they declined of their own.
+    const own = await created(await submit(decision, {}, CHAIR));
+    await created(await decline(own, decision));
+    expect((await activity(CHAIR))["reportTextDeclined"]).toEqual([]);
+  });
+
+  it("says nothing of declined text for a heading the template no longer has", async () => {
+    const decision = await recommended();
+    const id = await created(await submit(decision));
+    await created(await decline(id, decision));
+    await t.db
+      .prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json(?)) WHERE id = 'birthday-party'")
+      .bind(JSON.stringify(TEMPLATE.filter((h) => h.heading !== "Justification")))
+      .run();
+    expect((await activity(SAM))["reportTextDeclined"]).toEqual([]);
+  });
+});

@@ -64,6 +64,15 @@ describe("offersOn", () => {
     expect([has(as("member")), has(as(undefined, "Root", true))]).toEqual([false, false]);
   });
 
+  it("offers the chair the Depends on line of a decided proposal, and of nothing else", () => {
+    const has = (who: Session, patch: Partial<SnapProposal> = {}) => offered(who, patch).includes("condition");
+    const chair = as("chair", "Ada Chair");
+    const decided = { locked: true, status: "recommended" };
+    expect(has(chair, decided)).toBe(true);
+    expect([has(chair), has(chair, { locked: true }), has(chair, { ...decided, minorityReport: report })]).toEqual([false, false, false]);
+    expect([has(chair, { ...decided, state: "withdrawn" }), has(as("member"), decided)]).toEqual([false, false]);
+  });
+
   it("offers an admin, with a role here or not, the outcome of a proposal closed with its cycle", () => {
     const close = { id: "900", event: "cycle-closed", by: "Root", date: "2027-12-31" } as const;
     const closed: Partial<SnapProposal> = { state: "closed", stateHistory: [close] };

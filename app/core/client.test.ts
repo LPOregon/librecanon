@@ -12,6 +12,7 @@ import { accessRefused, writeRecovery } from "./state";
 import { clearBrowserSession, session } from "./session";
 import {
   acceptRationale,
+  declineRationale,
   loadRationales,
   loadReview,
   loadReviewConfig,
@@ -290,12 +291,23 @@ describe("report rationales", () => {
         submittedAt: "t",
         state: "pending",
       });
+      await declineRationale("birthday-party", 12, {
+        id: "10",
+        heading: "Justification",
+        text: "Not this.",
+        decision: "7",
+        revision: 2,
+        submittedBy: "Sam",
+        submittedAt: "t",
+        state: "pending",
+      });
     } finally {
       globalThis.fetch = real;
     }
     expect(bodies).toEqual([
       { set: "birthday-party", decision: 7, revision: 2, heading: "Justification", expected: 4, text: "Because." },
       { set: "birthday-party", id: 9, decision: 7, revision: 2 },
+      { set: "birthday-party", id: 10, decision: 7, revision: 2 },
     ]);
   });
 });

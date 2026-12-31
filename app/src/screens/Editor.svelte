@@ -36,6 +36,8 @@
       competing: string;
       known: ReadonlySet<string>;
       sentKeys: ReadonlySet<string>;
+      /** The record's Depends on line theirs was typed over; null where they typed none. */
+      dependsOver: string | null;
     };
   };
 </script>
@@ -110,7 +112,7 @@
   import { lineNow, passageEdits, type Place } from "../../core/edit/cited";
   import EditorSources from "./EditorSources.svelte";
   import EditorThroughout from "./EditorThroughout.svelte";
-  import EditorReview from "./EditorReview.svelte";
+  import EditorReview, { reviewRows } from "./EditorReview.svelte";
   import EditorMotions from "./EditorMotions.svelte";
   import DependsField from "./DependsField.svelte";
   import { motionBlanks, motionBody, splitMotion, writtenSections, type Motion } from "../../core/edit/motions";
@@ -329,6 +331,8 @@
   let nextKey = 0;
   /** Title and sections a restored draft carried; read once by the initial state of both. */
   let restored: SavedDraft | null = null;
+  /** The key `restored` was stored under. */
+  let restoredFrom = "";
   let restoredBy: number | undefined;
   const hasGroup = (draft: SavedDraft | null) => !!(draft?.motions || draft?.motionsInvalid);
   const readPassageDraft = (key: string, doc: string) => readDraft(key, workingLines(doc).length, draftStore());
@@ -355,6 +359,7 @@
     ) {
       restored = saved;
       restoredBy = nextKey;
+      restoredFrom = draft;
     }
     // A restored draft counts as typing, begun from the text the passage is written on.
     const offer = open.suggestionOffer ?? open.agree?.suggestion;
@@ -446,8 +451,9 @@
     }
     return held[0];
   };
-  // Stored only when it differs from the record's, so an old draft never lists a line nobody typed.
-  const keptDepends = () => (asksDepends && depends !== (proposal?.condition ?? "") ? { condition: depends } : {});
+  // Stored only when typed and differing from the record's, so a draft never holds a line nobody typed.
+  const keptDepends = () =>
+    asksDepends && dependsOver !== null && depends !== (proposal?.condition ?? "") ? { condition: depends, dependsWas: dependsOver } : {};
   const draftMeta = () => ({
     title,
     ...(!titleTyped && { autoTitle: true }),
@@ -457,7 +463,7 @@
   /** The title, a section or the Depends on line says something the record does not: typed here, or kept from before a reload. */
   const metaTyped = (): boolean =>
     (titleTyped && title !== (proposal?.title ?? open.prefill?.title ?? "")) ||
-    (asksDepends && depends !== oneLine(proposal?.condition ?? "")) ||
+    (asksDepends && dependsOver !== null && depends !== recordLine) ||
     JSON.stringify(sections) !== JSON.stringify(sectionsOf(proposal?.body ?? open.prefill?.body ?? []));
   // Only called from the person's typing: the passage the editor opened on is already in the record, so nothing is written on mount.
   // Nothing is stored until the person types; then the whole field is their wording (SPEC §9 Working passage, §20), with what it already filed.
@@ -616,7 +622,12 @@
   const groupRestoreBlocked = (initialDrafts.length > 1 || untrack(() => open.refiledFrom !== undefined)) && initialDrafts.some(hasGroup);
   let passages = $state<Passage[]>(untrack(() => openPassages.map((seed, i) => makePassage(seed, initialDrafts[i] ?? null))));
   // A removed first passage kept the Title and sections.
-  untrack(() => (restored ??= restoredRemovals.map(storedDraftOf).find((d) => d?.title !== undefined) ?? null));
+  untrack(() => {
+    const seed = restored ? undefined : restoredRemovals.find((x) => storedDraftOf(x)?.title !== undefined);
+    if (!seed) return;
+    restored = storedDraftOf(seed);
+    restoredFrom = draftKeyOf(seed);
+  });
   let motions = $state<Motion[] | null>(untrack(() => (groupRestoreBlocked ? null : (restored?.motions ?? null))));
   const motionsInvalid = groupRestoreBlocked || untrack(() => restored?.motionsInvalid === true);
   const openedParent = untrack(() => parent);
@@ -737,7 +748,7 @@
     const now = passages.find((p) => p.key === key)!;
     persist(now);
     // The first word of a change brings the preview to it, where it is not in view already, unless the reader has scrolled off to read
-    // elsewhere ("Back to change" is on offer). After the redraw has put its scroll back.
+    // elsewhere ("Show the change" is on offer). After the redraw has put its scroll back.
     if (!wasDirty && dirty(now)) {
       const reading = away;
       following = key;
@@ -781,18 +792,79 @@
     reverted.forEach((r) => dropRemoval(r.draft));
     outgrown.forEach(forgetOwn);
   };
-  /** The change just removed, until something else is added, removed or saved: what "Put it back" restores. */
-  let removed = $state<{ passage: Passage; at: number; label: string; filingKey: string | undefined } | null>(null);
+  /** The amended proposal, and those above it, that changed these adopted lines, the top one first: an amendment's edits carry its parent's. */
+  const changersOf = (docId: string, [a, b]: readonly [number, number]): string[] => {
+    const base = adoptedLines(docId);
+    const ids: string[] = [];
+    for (let q = parent; q; q = ownParent(set, q)) {
+      const edits = q === parent ? targetEditsOf(docId) : ((q.edits[docId] ?? []) as unknown as Edit[]);
+      const above = (ownParent(set, q)?.edits[docId] ?? []) as unknown as Edit[];
+      // What is added at either end of the lines counts as on them.
+      if (ownEdits(base, edits, above).some(([s, t]) => (s < b && a < t) || (s === t && a <= s && s <= b) || (a === b && s <= a && a <= t)))
+        ids.unshift(q.id);
+    }
+    return ids.length > 0 ? ids : parent ? [parent.id] : [];
+  };
+  /**
+   * In Amend, what the amended proposal does to a box's passage (SPEC §9): an amendment that leaves the box out leaves that standing.
+   * `change` names whose it is, `they` takes a plural verb, and `adopted` is the adopted wording for the box, absent where the change
+   * runs past it. Undefined where the passage reads as adopted.
+   */
+  const parentsChange = (p: Passage): { change: string; they: boolean; adopted?: string } | undefined => {
+    if (mode !== "amend" || p.kind !== "wording") return;
+    const { docId } = p.seed;
+    const [edits, adopted, span] = [targetEditsOf(docId), adoptedLines(docId), fspan(p)];
+    const range = struckRange(edits, span, adopted) ?? adoptedRange(edits, span);
+    const words = wordingOf(adopted, ...range);
+    if (sameWording(words, currentOf(p))) return;
+    const ids = changersOf(docId, range);
+    const they = ids.length > 1;
+    const change = they ? `the changes of ${listed(ids)}` : `#${ids[0]}’s change`;
+    // A box on part of a change cannot take the adopted words: the rest of that change would stand beside them.
+    let shift = 0;
+    const past = [...edits]
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .some(([from, to, added]) => {
+        // The blank lines at either end of what was added set it off from its neighbours, and are no box's words.
+        const first = added.findIndex((l) => l.trim());
+        const last = added.findLastIndex((l) => l.trim());
+        const at = from + shift + Math.max(0, first);
+        const end = from + shift + last + 1;
+        shift += added.length - (to - from);
+        return first >= 0 && ((at < span[0] && end > span[0]) || (at < span[1] && end > span[1]));
+      });
+    return past ? { change, they } : { change, they, adopted: words };
+  };
+  /** Nothing of the person's is in the box: not typed, not borrowed, and no piece of it filed. */
+  const untouched = (p: Passage): boolean => !typedDirtyNow(p) && !dirty(p) && p.filed.length === 0;
+  const putAdopted = (p: Passage, words: string) => {
+    if (frozen || busy || elsewhere) return;
+    // A change unticked before would leave its words out again.
+    included = { ...included, [p.key]: {} };
+    change(p.key, { text: words });
+    void tick().then(() => focusId(`${uid}-p${p.key}`));
+  };
+  /** Boxes closed with the parent's change left standing: the preview keeps their place and heading. */
+  let closedBoxes = $state.raw<Passage[]>([]);
+  /** Those whose place no box is open on again. */
+  const standingBoxes = $derived(closedBoxes.filter((b) => !passages.some((p) => touches(p.seed, b.seed))));
+  /** The change just removed, until something else is added, removed or saved: what "Put it back" restores. `leaves`: what the line says of the parent's change, which stays. */
+  let removed = $state<{ passage: Passage; at: number; label: string; leaves?: string; filingKey: string | undefined } | null>(null);
   const removePassage = (key: number) => {
     settleMeta();
     const gone = passages.find((p) => p.key === key);
     if (!gone) return;
+    const label = reviewPassages.find((r) => r.key === key)?.label ?? (sectionParts(gone).heading || titleOf(gone.seed.docId));
+    // Typed in or not, an amendment that leaves the box out leaves the parent's change standing.
+    const theirs = parentsChange(gone);
     removed = {
       passage: gone,
       at: passages.indexOf(gone),
-      label: reviewPassages.find((r) => r.key === key)?.label ?? (sectionParts(gone).heading || titleOf(gone.seed.docId)),
+      label,
+      ...(theirs && { leaves: `Your amendment leaves ${theirs.change} to ${label} as ${theirs.they ? "they are" : "it is"}.` }),
       filingKey: keyIn(gone),
     };
+    if (theirs) closedBoxes = [...closedBoxes.filter((b) => !touches(b.seed, gone.seed)), gone];
     forgetOwn(gone);
     clearOutgrown(gone);
     const undo = undoOf(gone.seed);
@@ -827,6 +899,7 @@
     if (!removed || frozen || busy) return;
     const { passage, at, filingKey } = removed;
     removed = null;
+    closedBoxes = closedBoxes.filter((b) => b.key !== passage.key);
     unrevert(passage.seed);
     passages = passages.toSpliced(at, 0, passage);
     persist(passage);
@@ -1134,7 +1207,35 @@
     // A restored draft's Title is the person's own typing: it wins over the edited proposal's stored one.
     untrack(() => restored?.title ?? proposal?.title ?? open.prefill?.title ?? (parent ? "" : defaultTitle(set, open.passages[0]))),
   );
-  let depends = $state(untrack(() => oneLine(restored?.condition ?? proposal?.condition ?? "")));
+  /** The record's Depends on line as it reads now. */
+  const recordLine = $derived(oneLine((live ?? proposal)?.condition ?? ""));
+  /** The record's line a stored one was typed over (`dependsWas`, beside what `readDraft` reads). */
+  const storedOver = (key: string): string | undefined => {
+    try {
+      const was = (JSON.parse(draftStore().getItem(key) ?? "null") as { dependsWas?: unknown } | null)?.dependsWas;
+      return typeof was === "string" ? was : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  /** The record's line the person typed theirs over; null while they have typed none, and the box then follows the record. */
+  let dependsOver = $state<string | null>(
+    untrack(() => {
+      const kept = restored?.condition;
+      if (kept === undefined || oneLine(kept) === recordLine) return null;
+      return (open.carried ? open.carried.dependsOver : storedOver(restoredFrom)) ?? recordLine;
+    }),
+  );
+  let depends = $state(untrack(() => (dependsOver === null ? recordLine : oneLine(restored!.condition!))));
+  // The chair can change the line while this is open: one nobody typed here is never put back as it was.
+  $effect(() => {
+    const line = recordLine;
+    untrack(() => {
+      if (dependsOver === null) depends = line;
+    });
+  });
+  /** A typed line is about to be saved over one the person has not seen in the box. */
+  const dependsMoved = $derived(asksDepends && dependsOver !== null && recordLine !== dependsOver && recordLine !== oneLine(depends));
   /** Written sections as the form shows them: every field of the template, then what it does not name. */
   const sectionsOf = (saved: readonly Section[]): Section[] => [
     ...set.config.template.flatMap(({ heading }) => {
@@ -1165,7 +1266,12 @@
     passages.some((p) => typedDirtyNow(p) || dirty(p)) || reverted.length > 0 || JSON.stringify(blanks) !== openedBlanks,
   );
   /** An edit of the title, the reasons or the Depends on line alone rests on none of the text: it is saved on the proposal as it now stands. */
-  const restsOnText = $derived(mode !== "edit" || !!open.idea || rewording || !onlyPlaced(opened!, live));
+  const restsOnText = $derived(
+    mode !== "edit" ||
+      !!open.idea ||
+      rewording ||
+      !onlyPlaced(dependsOver === null ? { ...opened!, condition: live?.condition } : opened!, live),
+  );
   const stale = $derived(moved && restsOnText);
   /** What moved, for the line beside Save. */
   const movedWords = $derived.by(() => {
@@ -1243,7 +1349,7 @@
         ...open,
         passages: next,
         sources: $state.snapshot(sources) as Sources,
-        carried: { drafts, included: kept, clash, blanks: $state.snapshot(blanks), competing, known, sentKeys },
+        carried: { drafts, included: kept, clash, blanks: $state.snapshot(blanks), competing, known, sentKeys, dependsOver },
       },
     };
   };
@@ -1356,6 +1462,13 @@
               ? `This proposal amends #${parent.id}.`
               : "This proposes a change to the adopted text.",
   );
+  /** Said beside Propose: a tick box pressed by mistake shows only as an empty box, far above. */
+  const untickedNote = $derived.by(() => {
+    if (proposal) return "";
+    const rows = reviewPassages.flatMap((r) => reviewRows(r.changes)).filter((c) => c.filedAs === undefined);
+    const out = rows.filter((c) => !c.included).length;
+    return out ? `${out} of ${rows.length} ${rows.length === 1 ? "change" : "changes"} ${out === 1 ? "is" : "are"} left out.` : "";
+  });
   const toggleChange = (passage: number, change: string, on: boolean) =>
     (included = { ...included, [passage]: { ...included[passage], [change]: on } });
   const warnThird = $derived(parent && thirdDegreeWarning(parent.depth));
@@ -1621,7 +1734,7 @@
   const wordingFor = (p: Passage): string => (p.kind === "section" ? sectionWording(p) : motionOf(p));
   const docIds = $derived([...new Set(ordered.map((p) => p.seed.docId))]);
   const docs = $derived(
-    [...new Set([...docIds, ...reverted.map((r) => r.docId)])].map((id) => {
+    [...new Set([...docIds, ...reverted.map((r) => r.docId), ...standingBoxes.map((b) => b.seed.docId)])].map((id) => {
       const base = workingLines(id);
       // Bottom-up, so an earlier passage's line numbers stay true while a later one is spliced.
       let built = base;
@@ -1651,7 +1764,7 @@
       const changed =
         seeded !== undefined ? seeded !== working(id) : built.length !== base.length || built.some((line, i) => line !== base[i]);
       // Over a strike the preview is drawn against the adopted text, so it shows the place struck and not what now sits beside it.
-      const struck = entries.some(struckOf);
+      const struck = [...entries, ...standingBoxes.filter((b) => b.seed.docId === id)].some(struckOf);
       // An edit shows the whole of the proposal's change to it, not only what was typed here.
       const shownBase = proposal ? splitlines(baseTextFor(set, proposal, id)) : struck ? adoptedLines(id) : base;
       const preview = changed || struck || proposal ? mergeEdits(shownBase, [["draft", editsOf(shownBase, built)]]) : null;
@@ -1780,7 +1893,7 @@
       const typed = proposal ? editsOf(d.base, workingLines(d.id)) : undefined;
       return {
         id: d.id,
-        list: ordered
+        list: [...ordered, ...standingBoxes]
           .filter((p) => p.seed.docId === d.id)
           .map((p) => {
             const range: [number, number] = [p.seed.start, p.seed.end];
@@ -1819,6 +1932,27 @@
     }
     return changes[0]?.base[0] ?? contexts.find((c) => c.id === focusDoc)?.list[0]?.focusLine;
   });
+  /** The passage whose box was last typed in; the followed one until there is one. */
+  let typing = $state<number>();
+  const typingBox = $derived.by(() => {
+    const p = passages.find((x) => x.key === typing) ?? followed;
+    return p && `${uid}-p${p.key}${p.kind === "section" ? "-text" : ""}`;
+  });
+  let boxAway = $state(false);
+  $effect(() => {
+    void passages.length;
+    const box = typingBox && document.getElementById(typingBox);
+    boxAway = false;
+    if (!box) return;
+    const seen = new IntersectionObserver((entries) => (boxAway = !entries.at(-1)!.isIntersecting));
+    seen.observe(box);
+    return () => seen.disconnect();
+  });
+  const backToWording = () => {
+    if (!typingBox) return;
+    focusId(typingBox);
+    document.getElementById(typingBox)?.scrollIntoView({ block: "center" });
+  };
   const anyChange = $derived(docs.some((d) => d.changed));
   const marked = $derived(docs.some((d) => d.struck || d.preview?.segments.some((s) => s.kind !== "base")));
   let previewPane: HTMLDivElement = $state()!;
@@ -1991,6 +2125,7 @@
   let cursor: { passage: number; start: number; end: number } | null = null;
   const track: Action<HTMLTextAreaElement, number> = (node, key) => {
     const on = () => {
+      typing = key;
       cursor = { passage: key, start: node.selectionStart, end: node.selectionEnd };
     };
     const events = ["select", "keyup", "mouseup", "focus", "input"];
@@ -2493,7 +2628,7 @@
         !!proposal &&
         (title.trim() !== proposal.title ||
           (!agreeing && JSON.stringify(written) !== JSON.stringify(proposal.body.map((s) => ({ heading: s.heading, text: s.text })))) ||
-          (asksDepends && depends.trim() !== (proposal.condition ?? "").trim()) ||
+          (asksDepends && dependsOver !== null && depends.trim() !== (proposal.condition ?? "").trim()) ||
           JSON.stringify(metaBlanks) !==
             JSON.stringify(
               Object.fromEntries(Object.entries(proposal.blanks).map(([n, b]) => [n, { label: b.label, candidates: b.candidates }])),
@@ -2511,7 +2646,7 @@
       ) {
         // Nothing of the wording was touched here: none is sent, so it stays as it is stored, and so does everything else not typed here.
         const now = live!;
-        const condition = asksDepends && depends !== oneLine(opened?.condition ?? "") ? depends.trim() || undefined : now.condition;
+        const condition = asksDepends && dependsOver !== null ? depends.trim() || undefined : now.condition;
         const held = Object.fromEntries(Object.entries(now.blanks).map(([n, b]) => [n, { label: b.label, candidates: b.candidates }]));
         return post(`/api/proposal/${now.number}/edit`, {
           set: set.id,
@@ -2546,8 +2681,12 @@
         (proposal
           ? proposal.title
           : autoNow() || (parent ? amendmentTitleFor(parent.id, firstFiled ?? first) : fallback || "Proposed change"));
-      // An emptied line is sent as none; where it is not asked for, the stored one is carried over.
-      const condition = asksDepends ? depends.trim() || undefined : proposal?.condition;
+      // An emptied line is sent as none. Where none was typed here, or none is asked for, the stored one is carried over.
+      const condition = !asksDepends
+        ? proposal?.condition
+        : dependsOver !== null
+          ? depends.trim() || undefined
+          : liveTarget(proposal)?.condition;
       // The base and revision are the ones this person edited against, from the snapshot on screen: never read afresh at save time.
       if (proposal) {
         // The save writes back the competing versions this browser holds, so it names the revision they are of. Taken before anything is
@@ -2681,6 +2820,7 @@
       title = "";
       titleTyped = false;
       depends = "";
+      dependsOver = null;
       sections = sections.map((x) => ({ ...x, text: "" }));
       passages.forEach(persist);
       // A passage with nothing left to send is no longer unsent; one with a change left out keeps its draft.
@@ -2700,6 +2840,7 @@
     };
     const epoch = sessionEpoch();
     const sentRev = liveTarget(proposal)?.revision;
+    const sentLine = recordLine;
     try {
       const out = await saveWrite(
         request,
@@ -2771,7 +2912,9 @@
             (locked && out.refusal.error === "locked") || stale || (lowered && out.refusal.error === "forbidden")
               ? null
               : out.refusal.error === "stale-revision" && proposal && !stale && liveTarget(proposal)?.revision !== sentRev
-                ? relatedMeanwhile(proposal.id)
+                ? recordLine === sentLine
+                  ? relatedMeanwhile(proposal.id)
+                  : `#${proposal.id} changed while you were typing. Your words are kept: send them again.`
                 : `${refusalText(out.refusal)}${out.refusal.problems?.length ? ` ${out.refusal.problems.join(" ")}` : ""}`;
           break;
         case "uncertain":
@@ -2988,9 +3131,10 @@
       <!-- There from the start, so that what comes into it is announced. -->
       <div role="status">
         {#if rivals.length}<p class="notice">
-            {agreeing ? "Recorded as agreed wording, this" : "This"} competes with {listed(rivals)}.
+            {agreeing ? "Recorded as agreed wording, this" : "This"} conflicts with {listed(rivals)}.
           </p>{/if}
         {#if voteChange}<p class="notice">{voteChange}</p>{/if}
+        {#if untickedNote}<p class="help is-state">{untickedNote}</p>{/if}
       </div>
       <!-- Beside Save, not at the top of a long sheet: a refusal can arrive seconds after the click, and stays until dismissed or saved again. -->
       {#if stale && !agreeing}<div class="notice" role="alert" bind:this={heldReason}>
@@ -3001,6 +3145,10 @@
               <button type="button" class="btn" onclick={() => void update()}>Update and keep my words</button>
             </div>{/if}
         </div>{/if}
+      {#if dependsMoved}<p class="notice" role="alert">
+          {recordLine ? `The Depends on line now reads “${recordLine}”.` : "The Depends on line has been taken away."} Saving puts yours in its
+          place.
+        </p>{/if}
       {#if lowered}<p class="notice" role="alert">
           {roleNow(role, asIdea ? "suggest" : "copy", open.idea ? undefined : (proposal ?? parent)?.id)}
         </p>
@@ -3276,6 +3424,9 @@
       {@const n = ordered.indexOf(p)}
       {@const v = p.kind === "wording" ? views.get(p.key) : undefined}
       {@const over = v?.contributes ? chosenOver(p) : null}
+      {@const theirs = parentsChange(p)}
+      {@const standing = theirs !== undefined && untouched(p)}
+      {@const back = standing ? theirs?.adopted : undefined}
       {#if k === removedAt(id)}{@render putBackLine()}{/if}
       <div class="editor-passage" role="group" aria-label={many ? `Change ${n + 1}` : "Change"}>
         {#if v}
@@ -3420,6 +3571,7 @@
               aria-required="true"
               aria-invalid={hp ? true : undefined}
               aria-describedby={hp ? `${uid}-p${p.key}-error` : undefined}
+              onfocus={() => (typing = p.key)}
               oninput={(e) => change(p.key, { text: prefix + visible(e.currentTarget) })}
             />
             {#if hp}<span class="help is-state" id={`${uid}-p${p.key}-error`}>{hp.text}</span>{/if}
@@ -3539,18 +3691,30 @@
           {/if}
         {/if}
         <!-- In a row of its own words' width: as wide as the box, a click beside it removed the change. -->
-        {#if many}<div class="editor-actions">
-            <button
-              class="btn is-plain"
-              type="button"
-              id={`${uid}-p${p.key}-remove`}
-              disabled={frozen}
-              onclick={() => {
-                removePassage(p.key);
-              }}
-            >
-              Remove this change
-            </button>
+        {#if many || back !== undefined}<div class="editor-actions">
+            {#if many}<button
+                class="btn is-plain"
+                type="button"
+                id={`${uid}-p${p.key}-remove`}
+                title={standing ? "Closes this box. Your amendment then says nothing about the passage." : undefined}
+                disabled={frozen}
+                onclick={() => {
+                  removePassage(p.key);
+                }}
+              >
+                {standing ? `Leave ${theirs!.change} as ${theirs!.they ? "they are" : "it is"}` : "Remove this change"}
+              </button>{/if}
+            {#if back !== undefined}<button
+                class="btn is-plain"
+                type="button"
+                title={back
+                  ? `Fills the box with the adopted wording, so your amendment undoes ${theirs!.change} here.`
+                  : `The adopted text has nothing here: this empties the box, so your amendment undoes ${theirs!.change} here.`}
+                disabled={frozen || busy || elsewhere || card?.passage === p.key}
+                onclick={() => putAdopted(p, back)}
+              >
+                Put the adopted words back
+              </button>{/if}
           </div>{/if}
       </div>
     {/each}
@@ -3576,7 +3740,9 @@
 {#snippet putBackLine()}
   <p class="help is-state">
     <!-- Focus lands on the button, which reads this out. -->
-    <span id={`${uid}-removed`}>Removed the change to {removed?.label}.</span>
+    <span id={`${uid}-removed`}>
+      {removed?.leaves ?? `Removed the change to ${removed?.label}.`}
+    </span>
     <button
       type="button"
       class="btn is-plain"
@@ -3759,7 +3925,8 @@
       {#if scoped}<button class="btn is-plain" type="button" aria-pressed={scope === "document"} onclick={() => changeScope("document")}>
           Show full document
         </button>{/if}
-      {#if away}<button class="btn is-plain" type="button" onclick={backToChange}>Back to change</button>{/if}
+      {#if away}<button class="btn is-plain" type="button" onclick={backToChange}>Show the change</button>{/if}
+      {#if boxAway}<button class="btn is-plain" type="button" onclick={backToWording}>Back to your wording</button>{/if}
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex: keyboard users need access to the scrollable region -->
     <div
@@ -3876,6 +4043,8 @@
         value={depends}
         readonly={elsewhere || busy || locked}
         onInput={(value) => {
+          // Typed back to what the record says, nothing of the person's is left to keep.
+          dependsOver = value === recordLine ? null : (dependsOver ?? recordLine);
           depends = value;
           if (passages[0]) persist(passages[0]);
         }}
@@ -4073,9 +4242,10 @@
           {@render passagesBlock()}
           {#if phoneSheet.current && (!agreeing || titleShown)}{@render titleBox()}{/if}
           {@render preview()}
-          {@render sourcesBlock()}
+          {#if mode !== "amend"}{@render sourcesBlock()}{/if}
           {@render restA()}
           {@render restB()}
+          {#if mode === "amend"}{@render sourcesBlock()}{/if}
         {/if}
       </section>
       {@render footer()}
@@ -4095,13 +4265,20 @@
         <!-- A proposal that is behind shows what saving would change next to its wording, not past everything else. -->
         {#if behind}{@render preview()}{/if}
         {@render restA()}
-        <!-- An edit asks for its reason before it offers other proposals to borrow from. -->
-        {#if mode !== "edit"}{@render sourcesBlock()}{/if}
+        <!-- An edit and an amendment ask for the title and reason before they offer other proposals to borrow from. -->
+        {#if mode !== "edit" && mode !== "amend"}{@render sourcesBlock()}{/if}
         {@render restB()}
-        {#if mode === "edit"}{@render sourcesBlock()}{/if}
+        {#if mode === "edit" || mode === "amend"}{@render sourcesBlock()}{/if}
         <!-- Last, so Title and the reason are not out of sight below it while the button already shows. -->
         {#if !behind}{@render preview()}{/if}
       {/if}
     </section>
   </Sheet>
 {/if}
+
+<style>
+  /* The pinned document name covers what scrolls under it: the rule marks where, so half a line reads as scrolled and not as broken. */
+  .editor-context {
+    border-bottom: 1px solid var(--line);
+  }
+</style>

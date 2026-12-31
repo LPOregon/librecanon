@@ -932,3 +932,10 @@ describe("a passage's added sentence", () => {
     expect(paragraphPassages(base, [[6, 6, ["### New", "Words.", ""]]])[0]).toMatchObject({ current: [], context: ["Three."] });
   });
 });
+
+it("says unchanged policies, not policys", () => {
+  const lines = ["## A", "### One", "Text.", "", "### Two", "More.", "", "### Three", "Last."];
+  const structure = { level1: "Part", level2: "Policy" } as unknown as Parameters<typeof unchangedLabel>[3];
+  expect(unchangedLabel(lines, 1, 7, structure)).toBe("2 unchanged policies");
+  expect(unchangedLabel(lines, 1, 3, structure)).toBe("1 unchanged policy");
+});

@@ -88,5 +88,7 @@ describe("unbroken", () => {
   it("keeps a date, an article and a section number whole", () => {
     expect(unbroken("Art. III §4, 9 Dec 2026, 30 Sept 2026")).toBe("Art.\u00a0III\u00a0§4, 9\u00a0Dec\u00a02026, 30\u00a0Sept\u00a02026");
   });
+  it("keeps a heading word with its number", () =>
+    expect(unbroken("5. Training and Events Policy 5.3; Policies 1.2")).toBe("5. Training and Events Policy\u00a05.3; Policies\u00a01.2"));
   it("leaves other words as they are", () => expect(unbroken("2 Mayors in 2027")).toBe("2 Mayors in 2027"));
 });

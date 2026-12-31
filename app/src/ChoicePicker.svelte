@@ -33,6 +33,8 @@
 
   let open = $state(false);
   let query = $state("");
+  /** Something was typed since it opened: the last search is still there when it opens again, and must not hide "All articles". */
+  let typed = $state(false);
   let pinnedList = $state<HTMLUListElement>();
   let results = $state<HTMLDivElement>();
 
@@ -105,7 +107,8 @@
 </script>
 
 {#snippet result(choice: Choice<T>, group?: string)}
-  <li>
+  <!-- A fixed entry the search does not name is not listed, but keeps its room, so the window does not move. -->
+  <li class:is-gone={typed && isPinned(choice) && !matches(choice, group)}>
     <button
       class="btn is-plain choice"
       class:is-first={choice.value === first?.value}
@@ -148,6 +151,7 @@
       aria-expanded={open}
       onclick={(event) => {
         event.currentTarget.focus();
+        typed = false;
         open = true;
       }}
     >
@@ -158,7 +162,7 @@
     <label class="field">
       {searchLabel}
       <!-- svelte-ignore a11y_autofocus: opening this dialog is a request to find a choice. -->
-      <input type="search" maxlength="200" autofocus bind:value={query} onkeydown={searchKey} />
+      <input type="search" maxlength="200" autofocus bind:value={query} oninput={() => (typed = true)} onkeydown={searchKey} />
     </label>
     <!-- With nothing found, the fixed entries ("All articles") go too: beside "No matches." they read as what was found. Their room stays, so the window keeps its height. -->
     {#if pinned.length}
@@ -211,7 +215,7 @@
     margin: 0;
     padding: 0;
   }
-  .pinned.is-gone {
+  .is-gone {
     visibility: hidden;
   }
   .pinned {

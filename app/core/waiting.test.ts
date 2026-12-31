@@ -9,6 +9,7 @@ import {
   isOwnComment,
   ownTag,
   ownSuggestions,
+  reportTextWaiting,
   updatedProposals,
   waitingFor,
   waitingLine,
@@ -34,6 +35,7 @@ const make = (over: Partial<SnapProposal>) =>
   }) as unknown as SnapProposal;
 const setOf = (...proposals: SnapProposal[]) =>
   ({
+    documents: [],
     config: {
       statuses: [
         { id: "open", applies_to: ["proposal", "amendment"] },
@@ -528,4 +530,125 @@ test("turns the quotation marks inside a quoted title into single ones", () => {
   expect(waitingLine({ proposals: [] } as unknown as SetSnapshot, { name: "Chris" }, w)).toBe(
     "Sam suggested wording for “1.2 Pets: ‘twelve’ to ‘fifteen’”",
   );
+});
+
+const clashing = (...proposals: Partial<SnapProposal>[]) =>
+  ({
+    config: {
+      template: [{ heading: "Why", role: "rationale" }],
+      statuses: [
+        { id: "open", applies_to: ["proposal", "amendment"] },
+        { id: "rec", applies_to: ["proposal"], decided: true, in_package: true },
+        { id: "no", applies_to: ["proposal"], decided: true },
+      ],
+      documents: [{ id: "d", title: "Rules" }],
+    },
+    documents: [{ id: "d", base: { sha: "a", text: "## One\n\nQuiet at ten.\n\nPets allowed.\n" } }],
+    proposals: proposals.map((over, i) => make({ number: i + 1, alternatives: [], blanks: {}, ...over })),
+  }) as unknown as SetSnapshot;
+const rewrites = (words: string) => ({ d: [[2, 3, [words]]] }) as unknown as SnapProposal["edits"];
+
+test("another's proposal that cannot pass with one of mine waits for me, and for its author, until one of them is out", () => {
+  const f = { id: "F", author: "Nat", edits: rewrites("Quiet at nine.") };
+  const t = { id: "T", author: "Wren", edits: rewrites("Quiet at eight.") };
+  const lines = (set: SetSnapshot, name: string) => rowsOf(set, { name, role: "member" }).map((w) => waitingLine(set, { name }, w));
+  expect(lines(clashing(f, t), "Nat")).toEqual(["#T conflicts with your #F"]);
+  expect(lines(clashing(f, t), "Wren")).toEqual(["#F conflicts with your #T"]);
+  expect(lines(clashing(f, { ...t, status: "rec", locked: true }), "Nat")).toEqual(["#T conflicts with your #F"]);
+  // Two of mine against one of theirs: one row. An amendment of theirs says nothing its parent has not.
+  const mine2 = { ...f, id: "M", edits: rewrites("Quiet at one.") };
+  const amendment = { id: "T.a1", parentId: "T", author: "Wren", edits: rewrites("Quiet at seven.") };
+  expect(lines(clashing(f, mine2, t, amendment), "Nat")).toEqual(["#T conflicts with your #F and #M"]);
+  for (const gone of [
+    { ...t, state: "withdrawn" as const },
+    { ...t, status: "no", locked: true },
+    { ...t, author: "Nat" },
+  ])
+    expect(lines(clashing(f, gone), "Nat")).toEqual([]);
+  // Mine decided: nothing left for me to do. A competing version I declared is no news to me.
+  expect(lines(clashing({ ...f, status: "rec", locked: true }, t), "Nat")).toEqual([]);
+  expect(lines(clashing({ ...f, alternatives: ["T"] }, t), "Nat")).toEqual([]);
+  expect(rowsOf(clashing(f, t), { name: "Nat", role: "adviser" })).toEqual([]);
+});
+
+const edits = (quiet?: string, pets?: string) =>
+  ({ d: [...(quiet ? [[2, 3, [quiet]]] : []), ...(pets ? [[4, 5, [pets]]] : [])] }) as unknown as SnapProposal["edits"];
+const told = (...proposals: Partial<SnapProposal>[]) => {
+  const set = clashing(...proposals);
+  return rowsOf(set, nat).map((w) => waitingLine(set, nat, w));
+};
+
+test("an amendment of mine adds nothing where what it amends already conflicts", () => {
+  const t = { id: "T", author: "Wren", edits: edits("Quiet at eight.") };
+  const f = { id: "F", author: "Nat", edits: edits("Quiet at nine.") };
+  const mine = { id: "F.a1", parentId: "F", author: "Nat", edits: edits("Quiet at seven.") };
+  expect(told(f, mine, t)).toEqual(["#T conflicts with your #F"]);
+  // On another's proposal that conflicts, the conflict is its author's to hear of; one my amendment brings itself is mine.
+  const x = { id: "X", author: "Sam", edits: edits("Quiet at nine.") };
+  const onX = { id: "X.a1", parentId: "X", author: "Nat", edits: edits("Quiet at seven.") };
+  expect(told(x, onX, t)).toEqual([]);
+  const pets = { ...x, edits: edits(undefined, "No pets.") };
+  expect(told(pets, { ...onX, edits: edits("Quiet at seven.", "No pets.") }, t)).toEqual(["#T conflicts with your #X.a1"]);
+});
+
+test("an amendment of another's says only the conflicts what it amends does not", () => {
+  const f = { id: "F", author: "Nat", edits: edits("Quiet at nine.") };
+  const g = { id: "G", author: "Nat", edits: edits(undefined, "No pets.") };
+  const t = { id: "T", author: "Wren", edits: edits("Quiet at eight.") };
+  const child = { id: "T.a1", parentId: "T", author: "Wren", edits: edits("Quiet at eight.", "Two pets.") };
+  expect(told(f, g, t, child)).toEqual(["#T conflicts with your #F", "#T.a1 conflicts with your #G"]);
+});
+
+test("report text waits for the chair, on the decision that stands and puts the proposal in the package", () => {
+  const rec = (id: string) => ({ status: "rec", locked: true, statusHistory: [{ id, status: "rec" }] }) as Partial<SnapProposal>;
+  const set = clashing(
+    { id: "B", ...rec("1") },
+    { id: "C" },
+    { id: "D", ...rec("4") },
+    { id: "E", ...rec("5"), state: "withdrawn" },
+    { id: "B.a1", ...rec("6"), parentId: "B" },
+    { id: "F", status: "no", locked: true, statusHistory: [{ id: "7", status: "no" }] } as Partial<SnapProposal>,
+  );
+  // D's text was written for a decision that no longer stands.
+  const reportText = [
+    ["B", 1],
+    ["C", 2],
+    ["D", 3],
+    ["E", 5],
+    ["B.a1", 6],
+    ["F", 7],
+  ].map(([proposal, decision]) => ({ proposal: proposal as string, decision: decision as number }));
+  expect(reportTextWaiting(set, reportText)).toEqual(["B"]);
+  expect(reportTextWaiting(set)).toEqual([]);
+  expect(reportTextWaiting({ ...set, config: { ...set.config, template: [] } }, reportText)).toEqual([]);
+  const rows = (role: string) =>
+    waitingRows(set, { name: "Chris", role }, { people: [], ideas: [], seen: nothing, today: "2026-12-24", reportText }).filter(
+      (w) => w.kind === "report-text",
+    );
+  expect(rows("chair").map((w) => waitingLine(set, { name: "Chris" }, w))).toEqual(["Report text for #B is waiting for you"]);
+  expect(rows("member")).toEqual([]);
+});
+
+test("its writer hears that report text was declined, until Done or the decision no longer stands", () => {
+  const rec = (id: string) => ({ status: "rec", locked: true, statusHistory: [{ id, status: "rec" }] }) as Partial<SnapProposal>;
+  const set = clashing({ id: "B", ...rec("1") }, { id: "D", ...rec("4") }, { id: "E", ...rec("5"), state: "withdrawn" });
+  // D's was written for a decision that no longer stands.
+  const reportTextDeclined = [
+    { proposal: "B", decision: 1, id: 11 },
+    { proposal: "B", decision: 1, id: 12 },
+    { proposal: "D", decision: 3, id: 13 },
+    { proposal: "E", decision: 5, id: 14 },
+  ];
+  const rows = (role: string, left: number[] = []) =>
+    waitingRows(
+      set,
+      { ...nat, role },
+      { people: [], ideas: [], seen: nothing, today: "2026-12-24", reportTextDeclined, left: () => left },
+    ).filter((w) => w.kind === "report-declined");
+  // One row a proposal, whatever their role, and Done keeps each submission it covered.
+  for (const role of ["member", "alternate", "chair"])
+    expect(rows(role)).toEqual([{ kind: "report-declined", proposal: "B", ids: [11, 12] }]);
+  expect(waitingLine(set, nat, rows("member")[0]!)).toBe("Your report text for #B was declined");
+  expect(rows("member", [11])).toEqual([{ kind: "report-declined", proposal: "B", ids: [12] }]);
+  expect(rows("member", [11, 12])).toEqual([]);
 });

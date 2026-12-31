@@ -12,10 +12,11 @@ import {
   type EditionExtras,
   type PublishEditionInput,
 } from "./edition";
-import { editionDocx, editionOutput } from "./editionOutput";
+import { editionDocx, editionOutput, editionPlaces } from "./editionOutput";
+import { redactEdition } from "./redact";
 import { splitlines } from "./merge/merge";
 import { changeLines, diffEditions, heldByDate } from "./report";
-import type { EditionDoc, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
+import type { EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
 
 const s = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets.find(
   (x) => x.id === "birthday-party",
@@ -573,6 +574,59 @@ describe("review fixes", () => {
     expect(recordChanges(snap("Old"), snap("New"), typed)).toEqual(["#A — New: report details changed"]);
   });
 
+  it("lists a Depends on line that changed, not where the proposals it names have since got to", () => {
+    const named = (standing: "undecided" | "recommended", line: string) => {
+      const b = standing === "recommended" ? {} : ({ status: "draft", locked: false, statusHistory: [] } as Partial<SnapProposal>);
+      return published([proposal("A", 1, ["X"], { condition: line }), proposal("B", 2, ["X"], b)]);
+    };
+    const before = named("undecided", "needs #B (the fee)");
+    const after = named("recommended", "needs #B (the fee)");
+    expect([before, after].map((e) => e.proposals[0]!.condition)).toEqual([
+      "needs #B (still to decide) (the fee)",
+      "needs #B (recommended) (the fee)",
+    ]);
+    expect(diffEditions(before, after).changed.map((c) => c.id)).not.toContain("A");
+    // What the author typed, a bracket after the number included, is the item's own.
+    const reworded = diffEditions(before, named("recommended", "needs #B (the cap)"));
+    expect(reworded.changed).toContainEqual({ id: "A", reasons: ["Depends on line changed"] });
+    expect(changeLines(reworded)).toContain("#A — Item A: Depends on line changed");
+    // A bracket after a number that names no proposal is nobody's standing: it is typed text like any other.
+    const unknown = diffEditions(named("undecided", "#99 (old draft)"), named("undecided", "#99 (new draft)"));
+    expect(unknown.changed).toContainEqual({ id: "A", reasons: ["Depends on line changed"] });
+    // Kept beside the printed line only where they differ, and through redaction: the changelog of a redacted site compares it too.
+    expect(named("undecided", "#99 (old draft)").proposals[0]).not.toHaveProperty("conditionTyped");
+    expect(redactEdition(before).proposals[0]).toMatchObject({
+      condition: "needs #B (still to decide) (the fee)",
+      conditionTyped: "needs #B (the fee)",
+    });
+  });
+
+  it("tells the publisher when a named proposal's standing has moved the line they read", () => {
+    const snap = (state: "open" | "withdrawn"): Snapshot => ({
+      v: 2,
+      generatedAt: "2026-12-26",
+      visibility: "public",
+      revision: 1,
+      minorityReport: { allowed: true, minSigners: 1 },
+      organization: { name: "Org" },
+      easterEggs: false,
+      sets: [
+        {
+          ...s,
+          proposals: [
+            proposal("A", 1, ["Words."], { condition: "needs #B" }),
+            proposal("B", 2, ["Other."], { state, status: "draft", locked: false, statusHistory: [] }),
+          ],
+          config: { ...s.config, template: [], report_order: ["A"] },
+        },
+      ],
+    });
+    expect(recordChanges(snap("open"), snap("withdrawn"), request)).toContain(
+      "#A — Item A: its Depends on line now reads “needs #B (withdrawn)”",
+    );
+    expect(recordChanges(snap("open"), snap("open"), request)).toEqual(["No report changes"]);
+  });
+
   it("reads the reviewed record on the day it was reviewed, so a hold that ends in between is named", () => {
     const held = proposal("H", 2, ["Later."], {
       status: "draft",
@@ -706,5 +760,83 @@ describe("an edition belongs to its year (SPEC §18)", () => {
   it("names a year as its proposals do, else by its address", () => {
     const set = { ...inYear("2028"), proposals: [{ ...s.proposals[0]!, cycle: "2026/27" }] };
     expect(["2026-27", "2025", ""].map((year) => editionYearLabel(set, year))).toEqual(["2026/27", "2025", ""]);
+  });
+});
+
+describe("where each block of an item stands (SPEC §18)", () => {
+  const text = "# Rules\n\n## Article I\n\n### 1. Shed\n\nOne.\n\n### 2. Gate\n\nTwo.\n";
+  const set = { documents: [{ ...doc, base: { ...doc.base, text } }] };
+  const item = (id: string, number: number, edits: Array<[number, number, string[]]>) =>
+    proposal(id, number, [], { edits: { [doc.id]: edits } } as Partial<SnapProposal>);
+  const of = (e: EditionDoc, id: string) => editionOutput(e, "report", false).split(`#${id} — Item ${id}\n`)[1]!.split(". #")[0]!;
+
+  it("heads each block with its place, and says under the block what else changes its section", () => {
+    const e = published(
+      [
+        item("A", 1, [
+          [6, 7, ["Uno."]],
+          [10, 11, ["Dos."]],
+        ]),
+        item("B", 2, [[10, 11, ["Deux."]]]),
+      ],
+      {},
+      set,
+    );
+    const out = of(e, "A");
+    const title = e.documents[0]!.title;
+    expect(out).toContain(`\n${title} · Art. I §1\n\nCurrent wording:\nOne.`);
+    expect(out).toContain(`\n${title} · Art. I §2\n\nAlso changes this section: #B.\n\nCurrent wording:\nTwo.`);
+    // Once, at its block: not under the item's title too.
+    expect(out.split("Also changes this section")).toHaveLength(2);
+  });
+
+  it("says so under a new section too, when another item changes the section quoted before it", () => {
+    const added = item("A", 1, [[11, 11, ["", "### 3. Path", "", "Three."]]]);
+    const e = published([added, item("B", 2, [[10, 11, ["Deux."]]])], {}, set);
+    const out = of(e, "A");
+    expect(out).toContain("Also changes this section: #B.\n\nCurrent wording before it:\nTwo.");
+    expect(out).not.toContain("Unchanged context");
+    // The item's own line names the place, since "this section" would not say the quoted one.
+    expect(e.proposals[0]!.also).toBe("Also changed by: #B at Art. I §2.");
+    const alone = editionOutput(published([added], {}, set), "report", false);
+    expect(alone).toContain("Unchanged context:\nTwo.");
+    expect(alone).not.toContain("Also changes");
+  });
+
+  it("cites an item's places under its title as the screens do, a later document named once", () => {
+    const two = [
+      { ...doc, id: "a", title: "Court Bylaws", base: { ...doc.base, text } },
+      { ...doc, id: "b", title: "Court Policies", base: { ...doc.base, sha: "policies", text } },
+    ];
+    const edits = {
+      a: [],
+      b: [
+        [6, 7, ["Uno."]],
+        [10, 11, ["Dos."]],
+      ],
+    };
+    const e = {
+      documents: two.map((d) => ({ id: d.id, title: d.title, sha: d.base.sha })),
+      baseTexts: Object.fromEntries(two.map((d) => [d.base.sha, text])),
+    } as unknown as EditionDoc;
+    const item = { edits: { a: [[6, 7, ["Un."]]], b: edits.b } } as unknown as FrozenProposal;
+    expect(editionPlaces(e, item)).toBe("Art. I §1; Policies Art. I §1; Art. I §2");
+  });
+
+  it("freezes where each proposal a Depends on line names stood, and says which two conflict", () => {
+    const both = [proposal("A", 1, ["X"], { condition: "needs #B" }), proposal("B", 2, ["Y"])];
+    const e = published(both);
+    expect(e.proposals[0]!.condition).toBe("needs #B (recommended)");
+    expect(editionOutput(e, "report", false)).toContain("Depends on: needs #B (recommended)\n");
+    expect(e.interactions!.join("\n")).toMatch(/^#A conflicts with #B(: |$)/);
+  });
+
+  it("calls the line about another proposal by the screen's words, and leaves an unnamed organization out of the Word header", () => {
+    const e = published([proposal("A", 1, ["X"], { condition: "needs #B" })]);
+    expect(editionOutput(e, "notice", false)).toContain("Depends on: needs #B");
+    expect(editionOutput(e, "report", false)).not.toContain("Condition:");
+    const word = new TextDecoder().decode(editionDocx({ ...e, organization: "" }, "report"));
+    expect(word).not.toContain(` · ${e.name}<`);
+    expect(word).toContain(`>${e.name}<`);
   });
 });

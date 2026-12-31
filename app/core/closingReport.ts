@@ -5,7 +5,10 @@ import { closedWording } from "./proposalView";
 import { packageList, packageWordingProblem, proposalEntry, type PackageEntry } from "./report";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
-export type DecidedEntry = PackageEntry & { /** What became of it at the close, in words. */ outcome: string };
+export type DecidedEntry = PackageEntry & {
+  /** What became of it at the close, in words. */ outcome: string;
+  /** By document id: the text its wording was decided on. */ bases?: Record<string, string>;
+};
 
 /** The set with every recommendation still in its package, those whose wording the adopted text now holds included. */
 export function decidedSet(set: SetSnapshot): SetSnapshot {
@@ -53,6 +56,10 @@ export function decidedEntries(set: SetSnapshot, outcomeOf: (p: SnapProposal) =>
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   return packageList(decidedSet(set)).map(({ id }) => {
     const p = byId.get(id)!;
-    return { ...decidedEntry(set, p), outcome: outcomeOf(p) };
+    return {
+      ...decidedEntry(set, p),
+      outcome: outcomeOf(p),
+      bases: Object.fromEntries(closedWording(set, p).map((w) => [w.docId, w.base])),
+    };
   });
 }

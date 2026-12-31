@@ -150,6 +150,7 @@ const FROZEN_PROPOSAL_FIELDS = {
   passedFirst: true,
   minorityReport: true,
   condition: true,
+  conditionTyped: true,
   revision: true,
   blanks: true,
   body: true,
@@ -262,7 +263,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
         !isObj(p) ||
         typeof p["id"] !== "string" ||
         !PROPOSAL_ID.test(p["id"]) ||
-        [p["also"], p["chose"]].some((line) => line !== undefined && typeof line !== "string") ||
+        [p["also"], p["chose"], p["conditionTyped"]].some((line) => line !== undefined && typeof line !== "string") ||
         Object.keys(p).some((field) => !Object.hasOwn(FROZEN_PROPOSAL_FIELDS, field)) ||
         (p["passedFirst"] !== undefined && oneLine(p["passedFirst"], 200) === undefined) ||
         !recorded(p["statusHistory"]) ||
@@ -867,13 +868,22 @@ async function readRevisions(request: Request, params: URLSearchParams, deps: Re
   const number = Number(params.get("number"));
   if (!SET_ID.test(set) || !Number.isSafeInteger(number) || number <= 0) return refuse(400, "bad-request");
   return serve(request, deps, allowed, `revisions/${set}/${number}`, () =>
-    readFiled<{ rev: number; editor_name: string; created_at: string; reason: string; same: number; was: string | null }>(
+    readFiled<{
+      rev: number;
+      editor_name: string;
+      created_at: string;
+      reason: string;
+      same: number;
+      was: string | null;
+      was_line: string | null;
+    }>(
       deps,
       deps.db
         .prepare(
           `SELECT r.rev, r.editor_name, r.created_at, r.reason,
       r.rev > p.filed_rev AND r.changes_json = prior.changes_json AND r.blanks_json = prior.blanks_json AS same,
-      CASE WHEN r.rev > p.filed_rev AND r.title <> prior.title THEN prior.title END AS was FROM proposal_revisions r
+      CASE WHEN r.rev > p.filed_rev AND r.title <> prior.title THEN prior.title END AS was,
+      CASE WHEN r.reason = 'condition' THEN COALESCE(prior.condition_text, '') END AS was_line FROM proposal_revisions r
       JOIN proposals p ON p.set_id = r.set_id AND p.id = r.proposal_id
       LEFT JOIN proposal_revisions prior ON prior.set_id = r.set_id AND prior.proposal_id = r.proposal_id AND prior.rev = r.rev - 1
       WHERE p.set_id = ? AND p.number = ? AND r.rev >= p.filed_rev AND r.rev <= p.current_rev ORDER BY r.rev`,
@@ -890,6 +900,7 @@ async function readRevisions(request: Request, params: URLSearchParams, deps: Re
               reason: row.reason,
               ...(row.same === 1 && { same: true }),
               ...(row.was !== null && { was: row.was }),
+              ...(row.was_line !== null && { wasLine: row.was_line }),
             })),
     ),
   );

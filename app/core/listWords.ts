@@ -5,21 +5,27 @@ import { isNoChange } from "./minority";
 import { decidedAgainst, isWithdrawn, underDecidedAgainst } from "./select";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
+/** Whether an earlier decision, since reconsidered, recommended it. */
+const wasRecommended = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.statusHistory.some((e) => e.reconsiders === undefined && set.config.statuses.find((s) => s.id === e.status)?.in_package === true);
+
 /** Why one that can no longer be selected left the selection, as said of one and of several. */
 function whyLeft(set: SetSnapshot, p: SnapProposal): [string, string] {
   if (isWithdrawn(p)) return ["it was withdrawn", "they were withdrawn"];
   if (p.folded) return [`it was folded into #${p.parentId}`, `they were folded into #${p.parentId}`];
   if (p.state === "closed") return ["it is closed", "they are closed"];
-  if (decidedAgainst(set, p))
-    return p.parentId
-      ? ["it was decided against", "they were decided against"]
-      : ["it is no longer recommended", "they are no longer recommended"];
+  if (decidedAgainst(set, p)) {
+    if (p.parentId) return ["it was decided against", "they were decided against"];
+    return wasRecommended(set, p)
+      ? ["it is no longer recommended", "they are no longer recommended"]
+      : ["it was not recommended", "they were not recommended"];
+  }
   if (underDecidedAgainst(set, p)) return ["the proposal it amends was decided against", "the proposals they amend were decided against"];
   if (isNoChange(p)) return ["it asks for no change", "they ask for no change"];
   return ["the proposal it amends was withdrawn", "the proposals they amend were withdrawn"];
 }
 
-/** "#Q left the selection: it is no longer recommended.", one sentence for each reason. */
+/** "#Q left the selection: it was not recommended.", one sentence for each reason. */
 export function leftSelectionWords(set: SetSnapshot, ids: readonly string[]): string {
   const byReason = new Map<string, { many: string; ids: string[] }>();
   for (const id of ids) {

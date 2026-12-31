@@ -333,7 +333,7 @@ function eventLine(
     target_event_id: "Applies to event",
     question: "Question",
     held_to: "Held over to",
-    ballot: "Ballot or source",
+    ballot: "Decided at or by",
     note: "Note",
   })) {
     const value = key === "note" ? inline(shownCarried(field(event, key), numbered)) : prose(event, key);
@@ -351,7 +351,7 @@ function revisionMetadata(out: string[], row: BackupRow, previous?: BackupRow): 
     } else if (previous) out.push("Proposal sections cleared.");
   }
   for (const [key, label] of [
-    ["condition_text", "Adoption condition"],
+    ["condition_text", "Depends on"],
     ["origin_text", "Origin"],
     ["report_number", "Report number"],
   ] as const) {

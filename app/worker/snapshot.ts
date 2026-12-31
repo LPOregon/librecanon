@@ -37,7 +37,7 @@ export const WORDING_REV =
   "(SELECT MAX(wording.rev) FROM proposal_revisions wording LEFT JOIN proposal_revisions prior ON prior.set_id = wording.set_id AND prior.proposal_id = wording.proposal_id AND prior.rev = wording.rev - 1 WHERE wording.set_id = p.set_id AND wording.proposal_id = p.id AND (wording.rev = p.filed_rev OR (wording.rev > p.filed_rev AND wording.reason IN ('edit', 'fold', 'agree') AND (wording.changes_json <> prior.changes_json OR wording.blanks_json <> prior.blanks_json))))";
 /** The newest revision that did more than relate competing versions or put the title right: every one after it reads the same (SPEC §5). */
 const WORDING_FROM =
-  "(SELECT MAX(r4.rev) FROM proposal_revisions r4 WHERE r4.set_id = p.set_id AND r4.proposal_id = p.id AND r4.rev <= p.current_rev AND r4.reason NOT IN ('relate', 'title'))";
+  "(SELECT MAX(r4.rev) FROM proposal_revisions r4 WHERE r4.set_id = p.set_id AND r4.proposal_id = p.id AND r4.rev <= p.current_rev AND r4.reason NOT IN ('relate', 'title', 'condition'))";
 export const REVISED_AT =
   "(SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree'))";
 

@@ -3,7 +3,19 @@
 import { boundWording, droppedByReopening, isDecided, placedAnew, recordedBy, standingDecision } from "./decision";
 import { applyEdits, effectiveText, misfit, ownParent } from "./edit/draft";
 import { fmtDate } from "./format";
-import { articlesTouched, citeParts, mergeDocument, shortCite, subUnitOf, type Touched } from "./compute";
+import {
+  articlesTouched,
+  citeParts,
+  mergeDocument,
+  procedureFor,
+  ruleRank,
+  ruleScope,
+  shortCite,
+  subUnitOf,
+  type Touched,
+} from "./compute";
+import { changesSeveral } from "./alsoHere";
+import { shortTitleOf } from "./docLabel";
 import { unitWords } from "./edit/sections";
 import { touchesHunk } from "./edit/selection";
 import { editsOf, type Edit } from "./merge/difflib";
@@ -313,20 +325,76 @@ function doing(base: string[], edits: Edit[], words: ReturnType<typeof unitWords
   return paragraphs.size ? `strikes ${these}` : "rewrites this heading";
 }
 
-/** What `other` does where it cannot pass with `id`, in every document and place they collide. */
-export function clashWords(set: SetSnapshot, id: string, other: string): string {
-  const theirs = set.proposals.find((q) => q.id === other);
-  const said = set.documents.flatMap((d) => {
+/** Each place where `other` cannot pass with `id`: where it is, cited, and what `other` does there. */
+function collisions(set: SetSnapshot, id: string, other: string): { at: string; does: string }[] {
+  const [mine, theirs] = [id, other].map((x) => set.proposals.find((q) => q.id === x));
+  return set.documents.flatMap((d) => {
     const base = splitlines(d.base.text);
-    const words = unitWords(set.config.documents.find((c) => c.id === d.id)?.structure);
+    const def = set.config.documents.find((c) => c.id === d.id);
+    const words = unitWords(def?.structure);
     return mergeDocument(set, d.id, [id, other]).segments.flatMap((s) => {
       if (s.kind !== "conflict") return [];
       const [start, end] = s.base;
-      const here = ((theirs?.edits[d.id] ?? []) as unknown as Edit[]).filter((e) => touchesHunk(e, { start, end }));
-      return here.length ? [doing(base, here, words)] : [];
+      const touching = (p: SnapProposal | undefined) =>
+        ((p?.edits[d.id] ?? []) as unknown as Edit[]).filter((e) => touchesHunk(e, { start, end }));
+      const here = touching(theirs);
+      if (!here.length) return [];
+      // The narrower of the two sides: where one strikes a whole article, the other's section is the place they meet.
+      const [at] = [touching(mine), here]
+        .map((edits) => [...new Set(articlesTouched(base, edits, subUnitOf(def?.structure)).map(placeCite))].filter(Boolean))
+        .filter((cites) => cites.length)
+        .sort((a, b) => a.length - b.length);
+      return [{ at: at?.join(", ") ?? "", does: doing(base, here, words) }];
     });
   });
-  return [...new Set(said)].join(" and ");
+}
+
+/** What `other` does where it cannot pass with `id`, in every document and place they collide. */
+export function clashWords(set: SetSnapshot, id: string, other: string): string {
+  return [...new Set(collisions(set, id, other).map((c) => c.does))].join(" and ");
+}
+
+/**
+ * What follows "Conflicts with #x" (SPEC §5): ", which rewrites this paragraph". Where `id` changes several places, "this" would not say
+ * which, so each is named: " at Policy 1.2, which rewrites the paragraph". "" when there is nothing to add.
+ */
+export function clashTail(set: SetSnapshot, id: string, other: string): string {
+  const p = set.proposals.find((q) => q.id === id);
+  if (!p || !changesSeveral(set, p)) {
+    const does = clashWords(set, id, other);
+    return does ? `, which ${does}` : "";
+  }
+  const byPlace = new Map<string, Set<string>>();
+  for (const { at, does } of collisions(set, id, other))
+    byPlace.set(at, (byPlace.get(at) ?? new Set()).add(does.replace(/\b(?:this|these)\b/, "the")));
+  return [...byPlace].map(([at, does]) => `${at && ` at ${at}`}, which ${[...does].join(" and ")}`).join(", and");
+}
+
+/** The rule one document's changes are adopted by. `title`: the document's short one; `places`: the articles the rule answers for. */
+export type DocumentRule = { docId: string; title: string; places: string[]; label: string; detail?: string; exceptional: boolean };
+
+/**
+ * Each changed document with its own adopting rule, strictest first (SPEC §8 "Procedure summary"). More than one rule applies where the
+ * entries differ in `label` or `detail`.
+ */
+export function documentRules(set: SetSnapshot, changes: readonly { docId: string; base: string[]; edits: Edit[] }[]): DocumentRule[] {
+  const titles = shortTitleOf(set.config.documents);
+  return changes
+    .filter((c) => c.edits.length > 0)
+    .map(({ docId, base, edits }): DocumentRule => {
+      const unit = subUnitOf(set.config.documents.find((d) => d.id === docId)?.structure);
+      const { label, detail, exceptional } = procedureFor(set, docId, articlesTouched(base, edits, unit));
+      return {
+        docId,
+        title: titles.get(docId) ?? docId,
+        places: ruleScope(set, docId, base, edits),
+        label,
+        ...(detail && { detail }),
+        exceptional: !!exceptional,
+      };
+    })
+    .filter((r) => r.label)
+    .sort((a, b) => ruleRank(set, a.label) - ruleRank(set, b.label));
 }
 
 /** Where a proposal changes the text: each heading unit it touches, and each point it adds at (two new units there have no heading in common). */

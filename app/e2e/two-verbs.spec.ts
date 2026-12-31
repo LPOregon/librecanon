@@ -36,7 +36,7 @@ test("3 proposed versions lists each with its redline and says which compete", a
 test("Hide takes a proposal's marks out until Show all puts them back", async ({ page }) => {
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  await note(page, "7").getByRole("button", { name: "Hide" }).click();
+  await note(page, "7").getByRole("button", { name: "Hide in the text" }).click();
   await expect(marks(page, "7")).toHaveCount(0);
   await expect(note(page, "7")).toContainText("Hidden");
   await page.getByRole("button", { name: "1 hidden. Show all" }).click();
@@ -101,7 +101,7 @@ test("on a phone Show all takes a line of its own, so the sentence around it sta
   await mockWrites(page);
   await signIn(page, { name: "Jeanne Sato", roles: { "birthday-party": "chair" } });
   await toText(page, "?note=7");
-  await (await noteRow(note(page, "7"), "Hide")).click();
+  await (await noteRow(note(page, "7"), "Hide in the text")).click();
   const showAll = page.getByRole("button", { name: "1 hidden. Show all" });
   const gap = await showAll.evaluate((button) => {
     const after = document.createRange();

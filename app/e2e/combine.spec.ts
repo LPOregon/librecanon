@@ -333,11 +333,10 @@ test("rail groups the selection first and keeps focus when a row moves", async (
   await expect(box).toBeFocused();
 });
 
-test("rail filter shows above 12 proposals and filters only the unselected rows", async ({ page }) => {
+test("rail filter shows above 12 proposals and filters the selected rows too", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2");
   await rail(page).getByRole("searchbox", { name: "Filter proposals" }).fill("#4.2");
-  await expect(rail(page).getByRole("checkbox")).toHaveCount(2);
-  await expect(rail(page).getByRole("checkbox", { name: "Select #2", exact: true })).toBeChecked();
+  await expect(rail(page).getByRole("checkbox")).toHaveCount(1);
   await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeVisible();
   await page.goto("/#/lp-national/combine?sel=4");
   await expect(rail(page).getByRole("searchbox")).toHaveCount(0);
@@ -346,7 +345,7 @@ test("rail filter shows above 12 proposals and filters only the unselected rows"
 test("a link naming a withdrawn proposal drops it and says so", async ({ page }) => {
   await patch(page, (json) => Object.assign(proposal(json, "9"), { state: "withdrawn" }));
   await page.goto("/#/birthday-party/combine?sel=2,9");
-  await expect(page.getByText("#9 was withdrawn.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("#9 left the selection: it was withdrawn.").filter({ visible: true })).toBeVisible();
   await expect(page).toHaveURL(/sel=2$/);
   await expect(rail(page).getByRole("checkbox", { name: "Select #9", exact: true })).toBeDisabled();
 });
@@ -393,7 +392,9 @@ test("the view control switches Redline, Clean and Changes only", async ({ page 
   await expect(page.getByRole("radio", { name: "Changes only" })).toBeChecked();
   await expect(page.locator(".doc h2").first()).toBeVisible();
   await expect(page.locator(".doc h2", { hasText: "Article I – Name" })).toHaveCount(0);
-  await expect(rail(page).getByText(/^For the changes to Art\. /)).toBeVisible();
+  const rule = rail(page).locator(".rail-rule");
+  await rule.locator("summary").click();
+  await expect(rule.getByText(/^For the changes to Art\. /)).toBeVisible();
   await page.getByRole("radio", { name: "Redline" }).check({ force: true });
   await expect(page.locator(".doc ins").first()).toBeVisible();
   await page.getByRole("radio", { name: "Clean" }).check({ force: true });
@@ -696,7 +697,7 @@ test("withdrawn ancestor excludes descendants", async ({ page }) => {
     proposal(json, "4.0").state = "withdrawn";
   });
   await page.goto("/#/birthday-party/combine?sel=4.2");
-  await expect(page.getByText("#4.2 has a withdrawn ancestor.").filter({ visible: true })).toBeVisible();
+  await expect(page.getByText("#4.2 left the selection: the proposal it amends was withdrawn.").filter({ visible: true })).toBeVisible();
   await expect(rail(page).getByRole("checkbox", { name: "Select #4.2", exact: true })).toBeDisabled();
 });
 
@@ -792,17 +793,18 @@ test("the empty state loads the recommended package", async ({ page }) => {
   await expect(page).toHaveURL(/sel=2,3$/);
   await expect(page.getByText("Nothing selected yet.")).toHaveCount(0);
   await expect(rail(page).getByRole("checkbox", { checked: true })).toHaveCount(2);
-  await expect(page.getByText("#4.2 has a withdrawn ancestor.")).toHaveCount(0);
+  await expect(page.getByText(/#4\.2 left the selection/)).toHaveCount(0);
 });
 
 test("the rail leads with the vote rule under Vote needed to adopt", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=2");
-  const foot = rail(page);
-  await expect(foot.getByText("Vote needed to adopt")).toBeVisible();
-  const lines = foot.locator(".rail-foot > p");
+  const rule = rail(page).locator(".rail-rule");
+  await expect(rule.getByText("Vote needed to adopt")).toBeVisible();
+  await expect(rule.locator("summary .chip")).toHaveText("Ordinary procedure");
+  await rule.locator("summary").click();
+  const lines = rule.locator(":scope > p");
   await expect(lines.nth(0)).toHaveText(/^For the changes to Art\. [IVXLC]+/);
   await expect(lines.nth(1)).toContainText("Two-thirds vote at two successive annual conventions");
-  await expect(lines.nth(2).locator(".chip")).toHaveText("Ordinary procedure");
 });
 
 test("contents focus an unchanged heading below the toolbar, on desktop and on a phone", async ({ page }) => {

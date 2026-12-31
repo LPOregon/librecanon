@@ -152,7 +152,7 @@ CREATE TABLE proposal_revisions (
   rev INTEGER NOT NULL,
   editor_fingerprint TEXT,
   editor_name TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree', 'relate', 'title')),
+  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree', 'relate', 'title', 'condition')),
   title TEXT NOT NULL,
   sections_json TEXT NOT NULL CHECK (json_valid(sections_json)),
   blanks_json TEXT NOT NULL CHECK (json_valid(blanks_json)),
@@ -316,10 +316,15 @@ CREATE TABLE report_rationales (
   acceptor_fingerprint TEXT CHECK (acceptor_fingerprint IS NULL OR (length(acceptor_fingerprint) = 64 AND acceptor_fingerprint NOT GLOB '*[^0-9a-f]*')),
   acceptor_name TEXT,
   accepted_at TEXT,
+  decliner_fingerprint TEXT CHECK (decliner_fingerprint IS NULL OR (length(decliner_fingerprint) = 64 AND decliner_fingerprint NOT GLOB '*[^0-9a-f]*')),
+  decliner_name TEXT,
+  declined_at TEXT,
   FOREIGN KEY (set_id, proposal_id) REFERENCES proposals (set_id, id),
   FOREIGN KEY (set_id, proposal_id, bound_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev),
   CHECK (previous_accepted_id IS NULL OR previous_accepted_id < id),
-  CHECK ((acceptor_name IS NULL) = (accepted_at IS NULL) AND (acceptor_fingerprint IS NULL OR acceptor_name IS NOT NULL))
+  CHECK ((acceptor_name IS NULL) = (accepted_at IS NULL) AND (acceptor_fingerprint IS NULL OR acceptor_name IS NOT NULL)),
+  CHECK ((decliner_name IS NULL) = (declined_at IS NULL) AND (decliner_fingerprint IS NULL OR decliner_name IS NOT NULL)),
+  CHECK (accepted_at IS NULL OR declined_at IS NULL)
 ) STRICT;
 
 CREATE INDEX report_rationales_by_proposal ON report_rationales (set_id, proposal_id);

@@ -145,7 +145,10 @@
   };
   /** Leaves the current item, folding in an amendment adopted on it. False when it has to be looked at first, or another tab went on meanwhile. */
   async function leave(): Promise<boolean> {
-    if (off || unsent()) return false;
+    if (off) return false;
+    // What was said of the item being left goes with it; "Last recorded" above still says what was done.
+    toast("");
+    if (unsent()) return false;
     const id = m.cur;
     if (id === null || refused === id || !foldPending(set, id) || !step) return true;
     leaving = true;
@@ -289,7 +292,8 @@
       {/if}
     </p>
     {#if waiting}
-      <p class="meta">
+      <!-- A line of its own: beside the title it cut the title to a few words. -->
+      <p class="meta state">
         {waiting}
         {waiting === 1 ? "suggestion on this is" : "suggestions on this are"} not answered.
       </p>
@@ -321,7 +325,8 @@
         <p class="meta state">#{item.id} is {item.state === "withdrawn" ? "withdrawn" : "closed"}.</p>
       {/if}
     {/if}
-    {#if atEnd}<p class="meta state">{atEnd}</p>{/if}
+    <!-- Shares the buttons' line: a line of its own made the open form taller. -->
+    {#if atEnd}<p class="meta">{atEnd}</p>{/if}
     {#if $writeRecovery !== null && !step?.awaitingRecord()}<RecoveryBar />{/if}
     <div class="toolbar">
       {#if item}
@@ -450,6 +455,31 @@
   .state {
     flex: 1 0 100%;
   }
+  @media (width >= 48rem) {
+    /* The count is asked on one line, each name beside its box: in three tall columns the bar took a third of the window. */
+    .meeting-bar :global(.step.is-bar .trio) {
+      display: flex;
+      align-items: start;
+      gap: var(--s-3);
+    }
+    .meeting-bar :global(.step.is-bar .trio .field) {
+      grid-template-columns: auto 9ch;
+      align-items: center;
+    }
+    .meeting-bar :global(.step.is-bar .trio input) {
+      width: 100%;
+      min-width: 0;
+    }
+    .meeting-bar :global(.step.is-bar .trio .error) {
+      grid-column: 1 / -1;
+    }
+    .meeting-bar :global(.step.is-bar form:has(.trio) > .toolbar) {
+      padding-top: 0;
+    }
+    .meeting-bar :global(.step.is-bar form:has(.trio) > p.meta) {
+      padding-top: var(--s-3);
+    }
+  }
   /* A link's place in the sentence, a button's height for the finger. */
   .meeting-bar .mate {
     padding-inline: var(--s-1);
@@ -483,5 +513,11 @@
   }
   .agenda [aria-current] {
     font-weight: 600;
+  }
+  /* The list leaves more than half the window to the text. */
+  @media (width >= 48rem) {
+    .agenda {
+      max-height: calc(40dvh - var(--control-h) - 2 * var(--s-3));
+    }
   }
 </style>

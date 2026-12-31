@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import type { Nodes } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { drawable, isExternalHref, isSafeHref, tooDeep, tooCostly, typedBullets, withoutRawHtml } from "./markdown";
+import { asComment, drawable, isExternalHref, isSafeHref, tooDeep, tooCostly, typedBullets, withoutRawHtml } from "./markdown";
 
 it("rejects normalized network paths and unsafe schemes", () => {
   for (const href of ["//evil.example", String.raw`/\evil.example`, String.raw`\\evil.example`, "  /\t/evil.example "]) {
@@ -244,4 +244,23 @@ it("counts emphasis marks in one paragraph, rule lines aside", () => {
     `a\n${"*".repeat(1001)}`,
   ])
     expect(tooCostly(few), JSON.stringify(few.slice(0, 20))).toBe(false);
+});
+
+it("keeps a comment's single line breaks, and links the ids it names outside links and code", () => {
+  const drawn = (text: string) =>
+    asComment(drawable(fromMarkdown(text)), new Set(["H", "P.a1"]), (id) => `#/s/p/${id}`).children[0] as Nodes;
+  const flat = (node: Nodes): string =>
+    node.type === "break"
+      ? "|"
+      : node.type === "link"
+        ? `[${node.children.map(flat).join("")}](${node.url})`
+        : "children" in node
+          ? node.children.map(flat).join("")
+          : "value" in node
+            ? node.value
+            : "";
+  expect(flat(drawn("Needs #H.\nSee #P.a1, not #Z.\n*and\n#H*"))).toBe(
+    "Needs [#H](#/s/p/H).|See [#P.a1](#/s/p/P.a1), not #Z.|and|[#H](#/s/p/H)",
+  );
+  expect(flat(drawn("`#H` [see #H](/x) https://example.org/#H"))).toBe("#H [see #H](/x) [https://example.org/#H](https://example.org/#H)");
 });

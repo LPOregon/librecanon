@@ -64,7 +64,7 @@ test("the selection bar says what left the selection, until the selection is cha
   await patch(page, (json) => Object.assign(proposal(json, "6"), { status: "not-recommended", locked: true }));
   await page.goto(`${LIST}?sel=2,6`);
   const bar = page.getByRole("region", { name: "Selection" });
-  await expect(bar).toContainText("#6 left the selection: it is no longer recommended.");
+  await expect(bar).toContainText("#6 left the selection: it was not recommended.");
   await expect(bar).toContainText("1 selected");
   await bar.getByRole("button", { name: "Clear" }).click();
   await expect(page.getByText("left the selection")).toHaveCount(0);

@@ -1,15 +1,27 @@
 <script lang="ts">
   import { fromMarkdown } from "mdast-util-from-markdown";
   import type { Nodes, Parent } from "mdast";
-  import { drawable, isExternalHref, isSafeHref, tooCostly, tooDeep, typedBullets } from "../core/markdown";
+  import { asComment, drawable, isExternalHref, isSafeHref, tooCostly, tooDeep, typedBullets } from "../core/markdown";
+  import { hashFor } from "../core/route";
+  import type { SetSnapshot } from "../core/snapshot";
 
   // Single Markdown owner (§10, §20): no {@html} anywhere. Raw-HTML nodes and
   // unsafe-scheme links render as inert text; images render alt text only
   // (no external fetch). Unknown nodes render their children.
   // `minHeading`: the shallowest heading level to render, so text placed under a page's own h2 keeps the heading order (h1 becomes h3).
-  let { text, minHeading = 1 }: { text: string; minHeading?: number } = $props();
+  // `comment`: the set, where this is a member's comment: its line breaks are kept and `#<id>` links to that proposal.
+  let {
+    text,
+    minHeading = 1,
+    comment,
+  }: { text: string; minHeading?: number; comment?: Pick<SetSnapshot, "id" | "proposals"> | undefined } = $props();
   // A text the parser would take seconds over is not parsed at all.
-  const tree = $derived(tooDeep(text) || tooCostly(text) ? undefined : drawable(fromMarkdown(typedBullets(text))));
+  const parsed = $derived(tooDeep(text) || tooCostly(text) ? undefined : drawable(fromMarkdown(typedBullets(text))));
+  const tree = $derived(
+    parsed && comment
+      ? asComment(parsed, new Set(comment.proposals.map((p) => p.id)), (id) => hashFor({ kind: "proposal", set: comment.id, id }))
+      : parsed,
+  );
 </script>
 
 {#snippet kids(parentNode: Parent)}

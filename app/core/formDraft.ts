@@ -1,9 +1,9 @@
-// The words typed in "Change title" or "Add outcome" and not saved yet (SPEC §20): one form at a time, in this tab's session storage, so a
+// The words typed in "Change title", "Change the Depends on line" or "Add outcome" and not saved yet (SPEC §20): one form at a time, in this tab's session storage, so a
 // refusal, a lost answer, a reload and a sign-in keep them. They belong to the account that typed them and are never read by another.
 // A save, Cancel, sign-out (core/session.ts) and closing the tab clear them.
 export const FORM_DRAFT = "librecanon:form-draft";
 
-export type FormKey = { owner: string | undefined; set: string; number: number; form: "title" | "outcome" };
+export type FormKey = { owner: string | undefined; set: string; number: number; form: "title" | "condition" | "outcome" };
 type Kept = FormKey & { words: string };
 
 const read = (): Partial<Kept> | null => {

@@ -243,3 +243,97 @@ it("offers the chair Start meeting beside the chips, and marks the item before t
   expect(rowOf(marked, "6")).toContain("Before the committee now");
   expect(marked.match(/Before the committee now/g)).toHaveLength(1);
 });
+
+it("finds a word that is only in the Depends on line", () => {
+  const depends: Patch = (at) => (at("6").condition = "Its three changes pass or fail together.");
+  expect(rowOf(list({ query: "pass or fail" }, depends), "6")).not.toBe("");
+  expect(text(list({ query: "pass or fail" }))).toContain("0 of 18 proposals match");
+});
+
+it("filters by a whole document when there are several, still grouped by article", () => {
+  vi.stubGlobal("localStorage", { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
+  const draw = (section: string) => {
+    listViews.set({ [set.id]: { ...LIST_VIEW, section } });
+    const html = withoutComments(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body);
+    listViews.set({});
+    return html.replace(/\s+/g, " ");
+  };
+  const [config, doc] = [set.config.documents[0]!, set.documents[0]!];
+  set.config.documents.push({ ...config, id: "rules", title: "Operating Policies" });
+  set.documents.push({ ...doc, id: "rules" });
+  // #6 changes the second document only, in two places.
+  const moved = set.proposals.find((p) => p.id === "6")!;
+  const edits = moved.edits[doc.id]!;
+  const headings = doc.base.text.split("\n").flatMap((l, i) => (l.startsWith("## ") ? [i] : []));
+  moved.edits = { rules: [...edits, [headings.at(-1)! + 1, headings.at(-1)! + 1, ["One more sentence."]]] };
+  // A place in a document after the first is named with it.
+  expect(text(rowOf(draw(""), "6"))).toContain("Operating Policies Art. ");
+  const whole = draw("rules|");
+  expect([...whole.matchAll(/id="proposal-row-([^"]+)"/g)].map((m) => m[1])).toEqual(["6"]);
+  expect(text(whole)).toContain("narrowed to All of Operating Policies.");
+  // Still grouped by article: the heading is the first article it touches there.
+  expect(text(whole)).toMatch(/Operating Policies · Article [IVXL]+ · /);
+});
+
+const counts = (html: string) => Object.fromEntries(chips(html).map((c) => [c!.replace(/ \d+$/, ""), Number(/\d+$/.exec(c!)![0])]));
+
+it("has a Held over chip only while something is held, and Awaiting, Held over and Decided add up to All", () => {
+  expect(counts(list({}))["Held over"]).toBeUndefined();
+  const patch: Patch = (at) => {
+    hold(at("6"));
+    decide(at("2"), "recommended");
+  };
+  const n = counts(list({}, patch));
+  expect(n["Held over"]).toBe(1);
+  expect(n["Awaiting decision"]! + n["Held over"]! + n["Decided"]!).toBe(n["All"]);
+  const held = list({ filter: "@held" }, patch);
+  expect([...held.matchAll(/id="proposal-row-([^"]+)"/g)].map((m) => m[1])).toEqual(["6"]);
+});
+
+it("says one total under Withdrawn", () => {
+  const html = text(list({ filter: "withdrawn" }, (at) => (at("6").state = "withdrawn")));
+  expect(html).toContain("Withdrawn only");
+  expect(html).not.toContain("in all, amendments counted");
+});
+
+it("prints the whole list from the toolbar whatever is ticked, with a button of its own for the ticked ones", () => {
+  vi.stubGlobal("localStorage", { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
+  const html = withoutComments(render(Proposals, { props: { set, sel: { ids: ["2", "6"], blanks: {} } } }).body);
+  const buttons = [...html.matchAll(/<button[^>]*>([^<]*)<\/button>/g)].map((m) => m[1]!.trim()).filter((b) => b.startsWith("Print"));
+  expect(buttons).toEqual(["Print", "Print 2 selected"]);
+  expect(html.match(/<article/g)!.length).toBeGreaterThan(2);
+  expect(text(html)).toContain("Reading packet: every proposal in this list");
+});
+
+it('makes the plural of the document\'s own heading word, "policies" not "policys"', () => {
+  vi.stubGlobal("localStorage", { length: 0, key: () => null, getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const set = (JSON.parse(data) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
+  set.config.documents[0]!.structure = { level1: "Policy", level2: "Clause" } as never;
+  const html = text(withoutComments(render(Proposals, { props: { set, sel: { ids: [], blanks: {} } } }).body));
+  expect(html).toContain("All policies");
+  expect(html).not.toContain("policys");
+});
+
+it("says who suggested one filed for somebody else, in its row and in print, and finds it by that name", () => {
+  const filed: Patch = (at) => (at("6").origin = "Suggested by Harper Quill");
+  const html = list({}, filed);
+  expect(text(rowOf(html, "6"))).toContain("Suggested by Harper Quill");
+  expect(text(html.slice(html.indexOf("<article")))).toContain("· Suggested by Harper Quill ·");
+  expect(rowOf(list({ query: "harper quill" }, filed), "6")).not.toBe("");
+  const other: Patch = (at) => (at("6").origin = "A letter from a member");
+  expect(rowOf(list({}, other), "6")).not.toContain("A letter from a member");
+});
+
+it("says each other's own standing and place where this one changes several (F1-5)", () => {
+  const shared: Patch = (at) => {
+    const [docId, edits] = Object.entries(at("6").edits)[0]!;
+    // #2 changes one of the two places #6 now changes.
+    at("2").edits = { [docId]: [edits[0]!] };
+    at("6").edits = { [docId]: [[0, 1, ["# A new title"]], edits[0]!].sort((a, b) => (a[0] as number) - (b[0] as number)) as never };
+  };
+  const row = text(rowOf(list({}, shared), "6"));
+  expect(row).toMatch(/Also changed by: #2 \(still to decide\) at Art\. /);
+  expect(row).not.toContain("Also on this passage");
+});

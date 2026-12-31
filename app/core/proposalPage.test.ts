@@ -110,6 +110,9 @@ it("says why an open form can no longer be sent", () => {
   expect(formBarred("title", set, p({ state: "withdrawn" }), chair)).toMatch(/no longer open/);
   expect(formBarred("title", set, p({ minorityReport: { for: "A" } }), chair)).toMatch(/minority report/);
   expect(formBarred("title", set, p(), null)).toBe("Only the chair can change the title.");
+  expect(formBarred("condition", set, p({ locked: true }), chair)).toBe("The Depends on line can be changed once the vote is closed.");
+  expect(formBarred("condition", set, p(), chair)).toBe("It is not decided any more, so its author changes the line.");
+  expect(formBarred("condition", set, p({ locked: true }), null)).toBe("Only the chair can change the Depends on line.");
   expect(formBarred("outcome", set, p(), chair)).toBe("Only an admin can record what became of it.");
   expect(formBarred("outcome", set, p(), { name: "Marta", admin: true, roles: {} } as never)).toMatch(/not closed/);
 });

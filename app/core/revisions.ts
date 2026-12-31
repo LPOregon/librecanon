@@ -2,8 +2,9 @@
 // opened · revision 4", in the reports and in the editions; so the ones that left the wording alone are listed too. Pure.
 import { fmtLocalDate } from "./format";
 
-/** A row of `GET /api/proposal-wording?revisions=1`, oldest first. `same`: its wording is the one before; `was`: the title before a new one. */
-export type Revision = { rev: number; reason: string; by: string; date: string; same?: true; was?: string };
+/** A row of `GET /api/proposal-wording?revisions=1`, oldest first. `same`: its wording is the one before; `was`: the title before a new one;
+ *  `wasLine`: the Depends on line before the chair changed it, "" for none. */
+export type Revision = { rev: number; reason: string; by: string; date: string; same?: true; was?: string; wasLine?: string };
 
 const HOW: Record<string, string> = {
   fold: "an adopted amendment folded in",
@@ -12,7 +13,8 @@ const HOW: Record<string, string> = {
 };
 
 /** What a revision after the first changed. `parent`: the proposal an amendment changes. */
-function changed({ reason, same, was }: Revision, parent?: string): string {
+function changed({ reason, same, was, wasLine }: Revision, parent?: string): string {
+  if (reason === "condition") return `Depends on line ${wasLine ? `changed by the chair: was “${wasLine}”` : "added by the chair"}`;
   if (reason === "rebase") return `restated on ${parent ? `#${parent}` : "the adopted text"}`;
   if (reason === "title" || (reason === "edit" && same)) {
     if (was === undefined && reason === "edit") return "reasons or other details changed";

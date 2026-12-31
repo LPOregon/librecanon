@@ -447,6 +447,9 @@ describe("restore", { timeout: 60_000 }, () => {
         acceptor_fingerprint: "c".repeat(64),
         acceptor_name: "Chris Chair",
         accepted_at: "2026-11-19T00:00:00Z",
+        decliner_fingerprint: null,
+        decliner_name: null,
+        declined_at: null,
         ...over,
       });
       const history = (c: Archive) => {
@@ -462,6 +465,16 @@ describe("restore", { timeout: 60_000 }, () => {
             accepted_at: null,
           }),
           row({ id: 3, text: "Stale draft.", acceptor_fingerprint: null, acceptor_name: null, accepted_at: null }),
+          row({
+            id: 4,
+            text: "PRIVATE declined draft.",
+            acceptor_fingerprint: null,
+            acceptor_name: null,
+            accepted_at: null,
+            decliner_fingerprint: "c".repeat(64),
+            decliner_name: "Chris Chair",
+            declined_at: "2026-11-19T00:00:00Z",
+          }),
         );
       };
       it("round-trips pending, accepted and stale history through the admin archive, and only the accepted text reaches the snapshot", async () => {
@@ -534,6 +547,19 @@ describe("restore", { timeout: 60_000 }, () => {
           "an acceptance with no time",
           (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 1 }), { accepted_at: null })),
           /reportRationales\[1\]: acceptor and acceptance time go together/,
+        ],
+        [
+          "a decline with no time",
+          (c: Archive) => (history(c), Object.assign(find(c, "reportRationales", { id: 4 }), { declined_at: null })),
+          /reportRationales\[4\]: decliner and decline time go together/,
+        ],
+        [
+          "a text both accepted and declined",
+          (c: Archive) => (
+            history(c),
+            Object.assign(find(c, "reportRationales", { id: 1 }), { decliner_name: "Chris Chair", declined_at: "2026-11-20T00:00:00Z" })
+          ),
+          /reportRationales\[1\]: accepted and declined cannot both be/,
         ],
         [
           "blank text",

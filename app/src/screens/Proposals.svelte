@@ -15,7 +15,9 @@
   import { mayComment, mayPropose, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
   import { unsentList } from "../../core/unsentList";
-  import { setUnitWords } from "../../core/edit/sections";
+  import { pluralWord, setUnitWords } from "../../core/edit/sections";
+  import { placesLine } from "../../core/docLabel";
+  import { SUGGESTED_BY } from "../../core/passageIdeas";
   import { loadSuggestionActivity, SuggestionActivityDenied } from "../../core/passageClient";
   import ProposalActivity from "./ProposalActivity.svelte";
   import UpdateAll from "./UpdateAll.svelte";
@@ -24,7 +26,7 @@
   import ReportOrder from "./ReportOrder.svelte";
   import { conflictMap, conflictsWith, standingOf } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
-  import { articlesTouched, articleToken, procedureFor, shortCite, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
+  import { articlesTouched, articleToken, procedureFor, statusChipOf, subUnitOf, type Touched } from "../../core/compute";
   import { asksAdoption, isDecided, placementOf, standingDecision, voteOpen } from "../../core/decision";
   import { nextMeeting, nextMeetingText } from "../../core/nextMeeting";
   import { carriedOverWords, closedChip, closedHeading, closedRowWords } from "../../core/closedYear";
@@ -40,6 +42,7 @@
     AWAITING_DECISION,
     AWAITING_PICKUP,
     DECIDED,
+    HELD,
     LIST_VIEW,
     listViews,
     MINE,
@@ -144,7 +147,7 @@
   const view = $derived($listViews[set.id] ?? LIST_VIEW);
   // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
   const filter = $derived(
-    ["all", "withdrawn", AWAITING_DECISION, DECIDED, NEXT_CALL, UPDATED].includes(view.filter) ||
+    ["all", "withdrawn", AWAITING_DECISION, DECIDED, HELD, NEXT_CALL, UPDATED].includes(view.filter) ||
       (view.filter === MINE && !!$session) || // signed out, nothing is anyone's
       (view.filter === AWAITING_PICKUP && mayComment($session, set.id) && !privateDenied)
       ? view.filter
@@ -248,7 +251,18 @@
         .replace(/^(\S+ \S+) +[–—-] +/, "$1 · ") ?? token
     );
   };
+  // A filter key is one article ("doc|IV") or, where the set has several documents, a whole one ("doc|").
+  const several = $derived(set.config.documents.length > 1);
+  const withDocuments = (keys: string[]): string[] => [
+    ...new Set(keys.flatMap((k) => (several && k.includes("|") ? [k.slice(0, k.indexOf("|") + 1), k] : [k]))),
+  ];
+  const inSection = (p: SnapProposal, key: string): boolean => withDocuments(keysOf(p)).includes(key);
+  const docTitle = (key: string): string => {
+    const id = key.split("|")[0]!;
+    return set.config.documents.find((d) => d.id === id)?.title ?? id;
+  };
   const sectionLabel = (key: string): string => {
+    if (key.endsWith("|")) return `All of ${docTitle(key)}`;
     if (key === "—") return "No text changes";
     if (key === "@next") return "Next meeting";
     if (key === "@later") return "Held over to a later day";
@@ -256,11 +270,12 @@
     const title = set.config.documents.find((d) => d.id === key.split("|")[0])?.title;
     return set.config.documents.length > 1 && title ? `${title} · ${headOf(key)}` : headOf(key);
   };
-  // Every article of every document, in document order, whether or not anything is proposed for it.
+  // Every article of every document, in document order, whether or not anything is proposed for it, each document headed by its own entry.
   const sections = $derived.by(() => {
-    const keys = set.documents.flatMap((doc) =>
-      (linesByDoc.get(doc.id) ?? []).filter((l) => l.startsWith("## ")).map((l) => `${doc.id}|${articleToken(l)}`),
-    );
+    const keys = set.documents.flatMap((doc) => [
+      ...(several ? [`${doc.id}|`] : []),
+      ...(linesByDoc.get(doc.id) ?? []).filter((l) => l.startsWith("## ")).map((l) => `${doc.id}|${articleToken(l)}`),
+    ]);
     return [...new Set([...keys, ...inView.flatMap(keysOf)])]; // a key outside the headings (no text changes) closes the list
   });
 
@@ -278,12 +293,16 @@
     for (let hops = 0; q && hops <= inView.length; hops++, q = ownParent(set, q)) if (q.id === root.id) return true; // the hop bound ends a parent loop
     return false;
   };
+  // Who a proposal filed for someone else came from (SPEC §9). A redacted instance serves none (§20).
+  const suggestedBy = (p: SnapProposal): string => (p.origin?.startsWith(SUGGESTED_BY) ? p.origin : "");
   // Every word typed is found somewhere in the proposal, in any order.
   const matches = (p: SnapProposal): boolean => {
     const text = [
       p.id,
       p.title,
       p.author,
+      suggestedBy(p),
+      p.condition ?? "",
       ...p.body.map((part) => part.text),
       ...Object.values(p.edits).flatMap((edits) => edits.map(([, , rep]) => rep.join("\n"))),
     ]
@@ -293,7 +312,8 @@
   };
   // The search and the article choice narrow the list and its header; the chips ignore the search (`counted`, B21).
   const searched = $derived(exactId ? inView.filter((p) => inTree(p, exactId)) : inView.filter(matches));
-  const scoped = $derived(section === "" ? searched : searched.filter((p) => keysOf(p).includes(section)));
+  const underSection = (from: SnapProposal[]) => (section === "" ? from : from.filter((p) => inSection(p, section)));
+  const scoped = $derived(underSection(searched));
   const awaitingPickup = $derived(
     new Set(
       privateActivity && privateActivity.who === $session && privateActivity.setId === set.id
@@ -301,11 +321,10 @@
         : [],
     ),
   );
-  // What Reports counts as still to decide: nothing held over, nothing under an item already settled.
-  const awaiting = $derived.by(() => {
-    const s = standingOf(set, undefined, $snapshot ?? undefined);
-    return new Set([...s.undecided, ...s.amendments]);
-  });
+  // What Reports counts as still to decide (nothing held over, nothing under an item already settled) and what it lists as held over.
+  const standing = $derived(standingOf(set, undefined, $snapshot ?? undefined));
+  const awaiting = $derived(new Set([...standing.undecided, ...standing.amendments]));
+  const held = $derived(new Set(standing.held.map((h) => h.p)));
   const filtered = (f: string, from = scoped) =>
     f === AWAITING_DECISION
       ? from.filter((p) => awaiting.has(p))
@@ -316,12 +335,14 @@
           ? from.filter((p) => !isWithdrawn(p) && p.author === $session?.name)
           : f === DECIDED
             ? from.filter((p) => p.state === "open" && isDecided(set, p))
-            : f === NEXT_CALL
-              ? meeting.items.filter((p) => from.includes(p)) // in the agenda's order
-              : f === UPDATED
-                ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
-                : visibleProposals(from, f);
-  // shortcut: plurals add "s" and a/an goes by the first letter, fine for article, section, plank, rule; irregular nouns need a real inflector.
+            : f === HELD
+              ? from.filter((p) => held.has(p))
+              : f === NEXT_CALL
+                ? meeting.items.filter((p) => from.includes(p)) // in the agenda's order
+                : f === UPDATED
+                  ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
+                  : visibleProposals(from, f);
+  // shortcut: a/an goes by the first letter, fine for article, section, plank, rule and policy.
   // Where undecided proposals go next (SPEC §8): the same date the proposal page shows, absent once it has passed.
   const convention = $derived(goToLine(set.config));
   const me = $derived($session);
@@ -330,7 +351,7 @@
   const unsent = $derived((void draftsRead, unsentList(set, Object.keys(localStorage), me?.activityOwner)));
   const words = $derived(setUnitWords(set.config.documents)); // the documents' own heading words
   // Chips keep their counts while a search narrows the list; the chosen article still applies.
-  const counted = $derived(section === "" ? inView : inView.filter((p) => keysOf(p).includes(section)));
+  const counted = $derived(underSection(inView));
   const countOf = (f: string): number => filtered(f, counted).length;
   const CHIPS = [
     [AWAITING_DECISION, "Awaiting decision"],
@@ -338,6 +359,7 @@
     [MINE, "Mine"],
     [NEXT_CALL, "Next meeting"],
     [DECIDED, "Decided"],
+    [HELD, "Held over"],
     [UPDATED, "Updated"],
     ["withdrawn", "Withdrawn"],
   ] as const;
@@ -359,7 +381,7 @@
   // Proposals per article under the current status and search, counted once rather than per option.
   const perSection = $derived.by(() => {
     const counts = new Map<string, number>();
-    for (const p of filtered(filter, searched)) for (const key of keysOf(p)) counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const p of filtered(filter, searched)) for (const key of withDocuments(keysOf(p))) counts.set(key, (counts.get(key) ?? 0) + 1);
     return counts;
   });
   // The article's own name with its document when there are several, without the heading's title: "Bylaws · Article IV".
@@ -375,8 +397,12 @@
     const parts = needle
       ? [`${shown.length} of ${countable.length} ${rowsWord} ${shown.length === 1 ? "matches" : "match"} “${view.query.trim()}”`]
       : [plural(top, "proposal"), ...(shown.length > top ? [plural(shown.length - top, "amendment")] : [])];
-    // A filter that is still on says so, with the "All" chip's count, so "0 proposals" never contradicts "All 26".
-    if (filter !== "all") parts.push(needle ? `${filterName} only` : `${filterName} only (${countOf("all")} in all, amendments counted)`);
+    // A filter that is still on says so, with the "All" chip's count, so "0 proposals" never contradicts "All 26". Not for the withdrawn,
+    // which "All" leaves out: the "Showing" line under this one counts them in.
+    if (filter !== "all")
+      parts.push(
+        needle || filter === "withdrawn" ? `${filterName} only` : `${filterName} only (${countOf("all")} in all, amendments counted)`,
+      );
     // Counted over the rows listed, so each figure agrees with what the filter leaves on screen.
     for (const s of set.config.statuses) {
       if (!s.in_package || !s.applies_to.includes("proposal")) continue;
@@ -393,10 +419,10 @@
     void $activityChanged;
     return updatedSince(readActivity(owner, set.id, p.number), p);
   };
-  const updatedCount = $derived(scoped.filter(isUpdated).length);
 
   const shown = $derived(filtered(filter));
   const later = $derived(filter === NEXT_CALL ? laterOf(scoped) : []);
+  const updatedCount = $derived([...shown, ...later.map((x) => x.p)].filter(isUpdated).length);
   // Under Decided nothing nests: an amendment sits under the date of its own decision, not its proposal's.
   const shownIds = $derived(new Set(filter === DECIDED ? [] : shown.map((p) => p.id)));
 
@@ -445,7 +471,9 @@
     for (const p of shown) {
       if (p.parentId && shownIds.has(p.parentId)) continue;
       // Decided reads as the committee's meetings: by the date of the decision that stands, newest first.
-      const key = filter === DECIDED ? `@${standingDecision(set, p)?.date ?? ""}` : section || keysOf(p)[0]!;
+      // Under a whole document a row is still grouped by article: the first one it touches there.
+      const article = section === "" || section.endsWith("|") ? keysOf(p).find((k) => k.startsWith(section))! : section;
+      const key = filter === DECIDED ? `@${standingDecision(set, p)?.date ?? ""}` : article;
       if (!members.has(key)) {
         members.set(key, []);
         order.push(key);
@@ -589,14 +617,22 @@
 
   const checked = $derived(new Set(ids));
   const unlisted = $derived(ids.filter((id) => !shown.some((p) => p.id === id) && !later.some((x) => x.p.id === id)).length);
-  // Print is the reading packet: the ticked proposals if any are ticked, else the whole list as filtered and grouped on screen (so Decided prints by date); ticked ones print by section in document order.
+  // Print is the reading packet. The toolbar's button (and the browser's own) prints the whole list as filtered and grouped on screen (so
+  // Decided prints by date), whatever is ticked; the selection bar's prints the ticked ones, by section in document order.
+  let printSelected = $state(false);
+  const picked = $derived(printSelected && ids.length > 0);
+  function print(selected: boolean) {
+    flushSync(() => {
+      printSelected = selected;
+    });
+    window.print();
+  }
   const packet = $derived.by(() => {
-    if (ids.length === 0) return groups.map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
+    if (!picked) return groups.map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
     const byKey = new Map<string, SnapProposal[]>();
     for (const p of set.proposals) if (checked.has(p.id)) byKey.set(keysOf(p)[0]!, [...(byKey.get(keysOf(p)[0]!) ?? []), p]);
     return [...byKey].sort(([a], [b]) => sections.indexOf(a) - sections.indexOf(b)).map(([key, items]) => ({ key, items }));
   });
-  const packetCount = $derived(packet.reduce((n, g) => n + g.items.length, 0));
   /** "13 proposals and 2 amendments": the same units as the headline, since an amendment is printed with its own wording. */
   const packetWords = $derived.by(() => {
     const items = packet.flatMap((g) => g.items);
@@ -604,6 +640,11 @@
     return amendments
       ? `${plural(items.length - amendments, "proposal")} and ${plural(amendments, "amendment")}`
       : plural(items.length, "proposal");
+  });
+  // Heads a printed selection in place of the screen's counts, which are of the list.
+  const selectedWords = $derived.by(() => {
+    const all = visibleProposals(cycleProposals(set, set.config.cycle), "all");
+    return `${ids.length} of ${all.length} ${all.some((p) => p.parentId) ? "proposals and amendments" : "proposals"}, selected`;
   });
   let printedAt = $state(new Date());
   $effect(() =>
@@ -631,7 +672,7 @@
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
   {@const { def, entry, placement } = statusChipOf(set, p)}
   {@const withdrawn = isWithdrawn(p)}
-  {@const touchedText = docs.flatMap((d) => d.touched.map((t) => shortCite(t))).join("; ")}
+  {@const touchedText = placesLine(set.config.documents, docs)}
   {@const mark = behindMark(set, p)}
   <!-- Its words are in its parent: the chip says so, and nothing else about where it stands (SPEC §5). -->
   {@const takenBy = inParent(set, p)}
@@ -712,6 +753,7 @@
       {#if itemNumbers.has(p.id)}<span class="item">Report item {itemNumbers.get(p.id)}</span>{/if}
       {#if location}<span class="item">{unbroken(location)}</span>{/if}
       <span class="item">{p.author}</span>
+      {#if suggestedBy(p)}<span class="item">{suggestedBy(p)}</span>{/if}
       {#if p.state === "closed"}
         {@const closed = closedWith(set, p)}
         <span class="item">{closedRowWords(set, p)}</span>
@@ -738,11 +780,15 @@
         </span>
       {/if}
       {#if mates.length > 0}
-        {@const shared = sharedStanding(mates)}
+        <!-- Where this one changes several places, each other says which it shares, and no one standing is said for all. -->
+        {@const placed = mates.some((m) => m.at)}
+        {@const shared = placed ? null : sharedStanding(mates)}
         <span class="item">
-          Also on this passage: {#each mates as m, i (m.p.id)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${m.p.id}`}>
+          {placed ? "Also changed by" : "Also on this passage"}: {#each mates as m, i (m.p.id)}{i > 0 ? (placed ? "; " : ", ") : ""}<a
+              href={`#/${set.id}/p/${m.p.id}`}
+            >
               #{m.p.id}
-            </a>{#if !shared}{" "}({m.words}){/if}{/each}{#if shared}{" "}({shared}){/if}
+            </a>{#if !shared}{" "}({m.words}){/if}{#if m.at}{" "}at {unbroken(m.at)}{/if}{/each}{#if shared}{" "}({shared}){/if}
         </span>
       {/if}
       {#if proc.exceptional && isChair}
@@ -765,22 +811,24 @@
     flushSync(() => {
       printedAt = new Date();
     })}
+  onafterprint={() => (printSelected = false)}
 />
 
 <main class="packet">
   <Toast bind:this={toaster} />
   <div class="head">
     <h1>{set.config.name}</h1>
-    <p class="meta">
+    <p class="meta" class:no-print={picked}>
       {unbroken(summary)}{#if updatedCount > 0}<span class="no-print">{DOT}{updatedCount} updated since your last visit</span>{/if}
     </p>
+    {#if picked}<p class="meta print-only">{selectedWords}</p>{/if}
     {#if $session && $session.roles[set.id] === undefined && !past}
       <p class="meta">You have no role in this committee: you can read, not propose.</p>
     {/if}
     {#if convention && !past}<p class="meta">{convention}</p>{/if}
     <p class="meta print-only">
-      Reading packet: {ids.length > 0 ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its
-      wording and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
+      Reading packet: {picked ? `the ${packetWords} you selected` : `every proposal in this list (${packetWords})`}, each with its wording
+      and reasons · Printed {fmtLocalDate(printedAt.toISOString())}
     </p>
     <!-- One line where there is room, so a refresh that names a longer title moves no row; a phone wraps it (the style below). -->
     {#if latest}<p class="meta latest no-print">
@@ -802,7 +850,7 @@
         {#each unsent as d, i (d.key)}{i > 0 ? ", " : ""}<a href={hashFor(d.route)}>{d.label}</a>{/each}.
       </p>{/if}
     <!-- A past year is headed by what became of it (SPEC §19). -->
-    {#if past}<h2 class="closed-head">{closedHeading(set, cycle)}</h2>{/if}
+    {#if past}<h2 class="closed-head" class:no-print={picked}>{closedHeading(set, cycle)}</h2>{/if}
   </div>
 
   <div class="toolbar no-print">
@@ -867,7 +915,7 @@
         compact
         onChoose={(key) => show({ section: key })}
         options={[
-          { value: "", label: `All ${words.top}s`, pinned: true },
+          { value: "", label: `All ${pluralWord(words.top)}`, pinned: true },
           ...sections.map((key) => ({
             value: key,
             label: sectionLabel(key),
@@ -898,12 +946,7 @@
         >
           Suggest a change
         </a>{/if}
-      {#if packetCount > 0}<button type="button" class="btn is-plain" onclick={() => window.print()}>
-          <!-- As wide as its longest label, so ticking a box does not rewrap the toolbar and shift the list. -->
-          <span class="print-label" data-widest="Print {countable.length} selected">
-            Print{ids.length > 0 ? ` ${ids.length} selected` : ""}
-          </span>
-        </button>{/if}
+      {#if groups.length > 0}<button type="button" class="btn is-plain" onclick={() => print(false)}>Print</button>{/if}
     </div>
     {#if !past}<UpdateAll {set} scope="all" />{/if}
   </div>
@@ -929,8 +972,8 @@
     <div class="empty">
       {#if inView.length === 0}
         <p class="lead">Nothing has been proposed {cycle === set.config.cycle ? "yet" : `in ${cycle}`}.</p>
-      {:else if section !== "" && !inView.some((p) => keysOf(p).includes(section))}
-        <p class="lead">Nothing is proposed for {sectionShort(section)}.</p>
+      {:else if section !== "" && !inView.some((p) => inSection(p, section))}
+        <p class="lead">Nothing is proposed for {section.endsWith("|") ? docTitle(section) : sectionShort(section)}.</p>
         <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
       {:else}
         <p class="lead">No proposals match these filters.</p>
@@ -991,9 +1034,8 @@
           <h3>#{p.id} — {p.title}</h3>
           {#if p.condition}<p><DependsLine {set} line={p.condition} /></p>{/if}
           <p>
-            {p.author} · {set.config.statuses.find((x) => x.id === p.status)?.label ?? p.status}{p.parentId
-              ? ` · amends #${p.parentId}`
-              : ""}
+            {p.author}{suggestedBy(p) ? ` · ${suggestedBy(p)}` : ""} · {set.config.statuses.find((x) => x.id === p.status)?.label ??
+              p.status}{p.parentId ? ` · amends #${p.parentId}` : ""}
           </p>
           {#each Object.entries(p.edits).filter(([, edits]) => edits.length > 0) as [docId, edits] (docId)}
             {#if set.config.documents.length > 1}<h4>{set.config.documents.find((d) => d.id === docId)?.title ?? docId}</h4>{/if}
@@ -1035,6 +1077,7 @@
       <button type="button" class="btn is-plain" onclick={clearSelection}>Clear</button>
       <!-- With the last one gone and only the note left, there is nothing to combine. -->
       {#if ids.length > 0 || !left}
+        <button type="button" class="btn is-plain print-picked" onclick={() => print(true)}>Print {ids.length} selected</button>
         <a class="btn is-primary" href={combineHref}>{ids.length === 1 ? "Read in context" : `Combine ${ids.length} proposals`}</a>
       {/if}
       <span class="left" role="status">{left}</span>
@@ -1069,17 +1112,6 @@
   }
   .head {
     margin-bottom: var(--s-6);
-  }
-  .print-label {
-    display: inline-flex;
-    flex-direction: column;
-    align-items: flex-start;
-  }
-  .print-label::after {
-    content: attr(data-widest);
-    height: 0;
-    overflow: hidden;
-    visibility: hidden;
   }
   .head > .meta {
     margin: var(--s-2) 0 0;
@@ -1144,11 +1176,24 @@
       line-height: 1.4;
     }
   }
+  /* A dot between two facts and never at the end or the start of a line: each stands in the gap before its fact, and the first fact of a
+     line has its dot outside the row, where it is clipped away. The other edges leave room for focus rings. */
   .row > .meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    column-gap: var(--s-1);
+    column-gap: var(--s-3);
+    clip-path: inset(-1em -1em -1em calc(-1 * var(--s-1)));
+  }
+  .row > .meta > .item {
+    position: relative;
+  }
+  .row > .meta > .item::before {
+    content: "·";
+    position: absolute;
+    right: 100%;
+    width: var(--s-3);
+    text-align: center;
   }
   /* A recorded note can be one very long word. */
   .item {
@@ -1165,6 +1210,14 @@
   span.check-cell {
     cursor: auto;
   }
+  /* On a phone the bar's two actions share what Clear leaves and wrap their words: a longer label adds no row, so ticking moves nothing. */
+  @media (width < 40rem) {
+    .tray .print-picked,
+    .tray .is-primary {
+      flex: 1 1 0;
+      text-align: center;
+    }
+  }
   .tray.has-note {
     flex-wrap: wrap;
   }
@@ -1175,15 +1228,6 @@
   .tray .left:empty {
     position: absolute;
   }
-  /* The dot ends the item before it, so a wrapped line never starts with one. */
-  .item:has(~ .item:not(.narrow))::after {
-    content: "·";
-    margin-inline-start: var(--s-1);
-  }
-  /* A conflict note that only holds its room keeps the dot's room too, unseen, so ticking a box moves no row. */
-  .item:has(+ .is-reserved)::after {
-    visibility: hidden;
-  }
   /* Below 40rem of list width `.marks` is hidden by ui.css, so its facts are repeated here as words. */
   .narrow {
     display: none;
@@ -1191,15 +1235,6 @@
   @container (width < 40rem) {
     .narrow {
       display: block;
-    }
-    .item:has(~ .item)::after {
-      content: "·";
-      margin-inline-start: var(--s-1);
-    }
-  }
-  @container (width >= 40rem) {
-    .item:has(+ .narrow + .is-reserved)::after {
-      visibility: hidden;
     }
   }
   .latest {

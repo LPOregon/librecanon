@@ -352,5 +352,5 @@ test("a clash is said before agreed wording is saved", async ({ page }) => {
   await signIn(page, CHAIR);
   await open(page);
   await dialogOf(page).getByLabel("Your wording").first().fill("What the committee agreed.");
-  await expect(dialogOf(page).getByText(/this competes with .*#2/)).toBeVisible();
+  await expect(dialogOf(page).getByText(/this conflicts with .*#2/)).toBeVisible();
 });

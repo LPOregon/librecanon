@@ -74,18 +74,11 @@ test("the article filter shows its whole value and the status chips wrap", async
 });
 
 test("a strip that still scrolls sideways fades at the edge", async ({ page }) => {
-  await page.setViewportSize({ width: 768, height: 1024 }); // phones wrap the document names instead
-  await patch(page, (json) => {
-    const set = json.sets.find((s: { id: string }) => s.id === "birthday-party");
-    const [config, doc] = [set.config.documents[0], set.documents[0]];
-    const titles = ["Standing Rules of the Convention", "Judicial Committee Rules of Procedure", "Platform and Statement of Principles"];
-    titles.forEach((title, i) => {
-      set.config.documents.push({ ...config, id: `extra${i}`, title });
-      set.documents.push({ ...doc, id: `extra${i}` });
-    });
-  });
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/#/birthday-party/text");
-  const row = page.locator(".scroll-x").first();
+  await page.getByRole("button", { name: "Help", exact: true }).click();
+  // The names of the help pages: the document switch wraps its names on a phone, and is in the contents panel on anything wider.
+  const row = page.getByRole("navigation", { name: "Help pages" }).locator(".scroll-x");
   await expect(row).toBeVisible();
   expect(await row.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
   expect(await row.evaluate((n) => getComputedStyle(n).maskImage)).not.toBe("none");

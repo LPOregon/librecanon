@@ -5,6 +5,8 @@ import { chooseSection, mockWrites, patch, proposal, recordAction, signIn } from
 // The author of #4.2.
 const AUTHOR = { name: "Wren Ashby", roles: { "birthday-party": "member" } };
 const LINE = "Only if #4.0 passes.";
+// As it is drawn: after each proposal the line names, where that one stands.
+const STOOD = "Only if #4.0 (still to decide) passes.";
 const LONG = "x".repeat(200);
 
 async function newProposal(page: Page) {
@@ -25,7 +27,7 @@ const depends = (page: Page, line: string) =>
 
 test("the line shows with its link on every screen that lists the proposal, and on the one it names", async ({ page }) => {
   await depends(page, LINE);
-  const said = `Depends on: ${LINE}`;
+  const said = `Depends on: ${STOOD}`;
   const linked = async (where: ReturnType<Page["locator"]>) => {
     await expect(where).toBeVisible();
     await expect(where.getByRole("link", { name: "#4.0", exact: true })).toHaveAttribute("href", "#/birthday-party/p/4.0");
@@ -38,12 +40,12 @@ test("the line shows with its link on every screen that lists the proposal, and 
   await page.goto("/#/birthday-party/combine?sel=4.2");
   await linked(page.getByRole("complementary", { name: "Selection" }).getByText(said));
   await page.goto("/#/birthday-party/reports");
-  await linked(page.locator("#report").getByText(`Condition: ${LINE}`));
+  await linked(page.locator("#report").getByText(said));
   await page.getByRole("group", { name: "Document" }).getByText("Notice", { exact: true }).click();
-  await linked(page.locator("#notice").getByText(`Condition: ${LINE}`));
+  await linked(page.locator("#notice").getByText(said));
 
   await page.goto("/#/birthday-party/p/4.0");
-  const reverse = page.getByText(`#4.2 depends on this: ${LINE}`);
+  const reverse = page.locator(".head").getByText(`Named in #4.2’s Depends on line: ${STOOD}`);
   await expect(reverse.getByRole("link", { name: "#4.2", exact: true })).toHaveAttribute("href", "#/birthday-party/p/4.2");
 });
 
@@ -88,10 +90,10 @@ test("an edit adds the line, and emptying it takes it off the proposal and the o
     await page.reload();
     return sent[before]!.body;
   };
-  const reverse = page.getByText(`#4.2 depends on this: ${LINE}`);
+  const reverse = page.locator(".head").getByText(`Named in #4.2’s Depends on line: ${STOOD}`);
 
   expect((await save(LINE))["condition"]).toBe(LINE);
-  await expect(page.locator(".head").getByText(`Depends on: ${LINE}`)).toBeVisible();
+  await expect(page.locator(".head").getByText(`Depends on: ${STOOD}`)).toBeVisible();
   await page.goto("/#/birthday-party/p/4.0");
   await expect(reverse).toBeVisible();
 

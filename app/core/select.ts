@@ -159,11 +159,6 @@ export function closeSelection(byId: Map<string, SnapProposal>, ids: string[]): 
   return ordered.filter((id) => !explicit.has(id) || !ordered.some((other) => isAncestor(byId, id, other)));
 }
 
-/** URL-sync notice: a link naming withdrawn proposals names them; a clean link clears the notice. */
-export function withdrawnNoteFor(dropped: string[]): string[] {
-  return [...dropped];
-}
-
 /** The selection narrowed to `ids`: blanks only for kept ids, `order` only while both its ids stay. */
 export function restrictTo(sel: Selection, ids: string[]): Selection {
   const blanks = Object.fromEntries(Object.entries(sel.blanks).filter(([id]) => ids.includes(id)));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { afterLine, bodyRange, placesOf, setUnitWords, strikeRange, unitWords } from "./sections";
+import { afterLine, bodyRange, placesOf, pluralWord, setUnitWords, strikeRange, unitWords } from "./sections";
 
 const L = [
   "---",
@@ -80,4 +80,19 @@ describe("strikeRange", () => {
     expect(strikeRange(lines, 0)).toEqual([0, 8]);
     expect(strikeRange(lines, 8)).toEqual([8, 10]);
   });
+});
+
+it("makes the plural of a document's own heading word", () => {
+  expect(["policy", "article", "section", "plank", "rule", "class", "clause", "branch", "key", "Policy"].map(pluralWord)).toEqual([
+    "policies",
+    "articles",
+    "sections",
+    "planks",
+    "rules",
+    "classes",
+    "clauses",
+    "branches",
+    "keys",
+    "Policies",
+  ]);
 });

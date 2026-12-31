@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import type { Snapshot, SnapProposal, StatusEntry } from "../../core/snapshot";
 import { session } from "../../core/session";
+import { packageEntries } from "../../core/report";
 import Reports from "./Reports.svelte";
 import { withoutComments, withoutTags } from "../../test/html";
 
@@ -26,6 +27,7 @@ function report(
   minorityExtra: Partial<SnapProposal> = {},
   extra: (of: (id: string) => SnapProposal) => void = () => {},
   canPublish = false,
+  onSet: (set: Snapshot["sets"][number]) => void = () => {},
 ): { html: string } {
   const snapshot = JSON.parse(data) as Snapshot;
   const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
@@ -49,6 +51,7 @@ function report(
   decide("3", "not-recommended", 1, 8, "Covered elsewhere.");
   extra(of);
   of("3a").stateHistory = [{ id: "h", event: "held-over", by: "Chair", date: "2026-03-03", to: "2999-01-14", note: "Being redrafted." }];
+  onSet(set);
   const html = withoutComments(render(Reports, { props: { set, snapshot, canPublish } }).body);
   return { html };
 }
@@ -219,5 +222,87 @@ describe("the live Report's own lines", () => {
     const { html } = report(undefined, {}, (of) => (of("2").behind = { onto: "adopted", result: "rebased" }));
     const standing = region(html, 'aria-label="Where things stand"');
     expect(standing).toMatch(/cannot be published yet:[\s\S]*?href="#\/birthday-party\/p\/2"/);
+  });
+});
+
+describe("where things stand", () => {
+  const standing = (html: string) => text(region(html, 'aria-label="Where things stand"'));
+
+  it("counts what was not recommended, and names what is held over before what is still to decide", () => {
+    expect(standing(report().html)).toMatch(
+      /1 Recommended, 2 not recommended, 1 held over \( #3a until 14 Jan 2999\), \d+ still to decide\./,
+    );
+  });
+
+  /** #4.0 was recommended, then reopened with nothing recorded since. */
+  const reopen = (status: string) => (of: (id: string) => SnapProposal) => {
+    const p = of("4.0");
+    p.statusHistory = [
+      decided(p, status, 5, 0),
+      { id: "again", status: p.status, date: "2026-03-04", by: "Chair", reconsiders: "4.0-d", note: "To take up #4.0.a1." },
+    ];
+  };
+
+  it("lists a reopened item apart from one never decided, and does not say nothing blocks publishing", () => {
+    const { html } = report(undefined, {}, reopen("recommended"), true);
+    expect(standing(html)).toMatch(/1 item agreed earlier is open again: #4\.0 ?\./);
+    expect(standing(html)).not.toContain("Nothing blocks publishing");
+    expect(text(region(html, 'aria-label="Reopened, not decided again"'))).toContain(
+      "was Recommended on 3 Mar 2026, reopened (To take up #4.0.a1), not decided again",
+    );
+    const never = text(region(html, 'aria-label="Proposals with no recorded decision"'));
+    expect(never).not.toContain("#4.0 ");
+  });
+
+  it("lists a reopened one that was not agreed without counting it as agreed", () => {
+    const { html } = report(undefined, {}, reopen("not-recommended"), true);
+    expect(standing(html)).not.toContain("agreed earlier");
+    expect(text(region(html, 'aria-label="Reopened, not decided again"'))).toContain("was Not recommended");
+  });
+});
+
+describe("the lines a reader follows", () => {
+  it("prints a condition as Depends on, in the Report", () => {
+    const { html } = report(undefined, {}, (of) => (of("2").condition = "Only if #3 passes."));
+    expect(text(html)).toContain("Depends on: Only if");
+    expect(text(html)).not.toContain("Condition:");
+  });
+
+  it("puts the designation first in the editions list, once", () => {
+    const listed = (slug: string, name: string) => ({
+      slug,
+      name,
+      designation: "draft" as const,
+      date: "2026-11-24",
+      publishedBy: "Chair",
+    });
+    const { html } = report(undefined, {}, undefined, false, (set) => {
+      set.editions = [listed("2027-draft-2", "Town hall packet"), listed("2027-draft-1", "Draft 1")];
+    });
+    // The rows alone: the compare menus beside them carry the same labels.
+    const rows = [...region(html, 'aria-label="Published editions"').matchAll(/<li[^>]*>(.*?)<\/li>/gs)].map((m) => text(m[1]!).trim());
+    expect(rows).toEqual(["Draft 2 · Town hall packet · published 24 Nov 2026", "Draft 1 · published 24 Nov 2026"]);
+  });
+});
+
+describe("an item of the live Report", () => {
+  const item = (html: string) => html.slice(html.indexOf("<article"), html.indexOf("</article>"));
+
+  it("prints the rule that adopts it, as the Notice does", () => {
+    let rule = "";
+    const { html } = report(undefined, {}, undefined, false, (set) => (rule = packageEntries(set)[0]!.procedure!.label));
+    expect(rule).not.toBe("");
+    expect(text(item(html))).toContain(rule);
+  });
+
+  it("names an amendment to it that is not decided, and the count above leads there", () => {
+    const { html } = report(undefined, {}, undefined, false, (set) => {
+      const two = set.proposals.find((p) => p.id === "2")!;
+      const edits = { [set.documents[0]!.id]: [[4, 5, ["The term is six years."]] as [number, number, string[]]] };
+      set.proposals.push({ ...two, id: "2.a1", number: 90, parentId: "2", edits, status: "pending", locked: false, statusHistory: [] });
+    });
+    expect(text(item(html))).toMatch(/An amendment is not yet decided: #2\.a1 ?\./);
+    expect(item(html)).toContain('id="amendment-waiting-2"');
+    expect(region(html, 'aria-label="Where things stand"')).toMatch(/<a [^>]*>1 amendment<\/a>/);
   });
 });

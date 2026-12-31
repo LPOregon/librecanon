@@ -5,7 +5,7 @@ import { MAX_INSTRUCTIONS, type ReviewConfig } from "../core/review";
 import { adminGuard, lost, problems } from "./admin";
 import { auditRows } from "./auditLog";
 import { privately, refuse, type ReadDeps } from "./read";
-import { commit, created, guard, memberOf, type Ctx, type Member } from "./writeKit";
+import { commit, created, guard, HIDDEN, memberOf, type Ctx, type Member } from "./writeKit";
 
 export type ReviewEndpoint = { baseUrl: string; key: string };
 
@@ -125,7 +125,10 @@ export async function saveReviewSettings(ctx: Ctx): Promise<Response> {
   if (instructions !== undefined) {
     if (
       instructions !== null &&
-      (typeof instructions !== "string" || instructions.length > MAX_INSTRUCTIONS || instructions.includes("\u0000"))
+      (typeof instructions !== "string" ||
+        instructions.length > MAX_INSTRUCTIONS ||
+        instructions.includes("\u0000") ||
+        HIDDEN.test(instructions))
     )
       return wrong("instructions");
     set("instructions", instructions === null || instructions.trim() === "" ? null : instructions);

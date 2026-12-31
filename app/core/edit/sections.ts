@@ -69,6 +69,10 @@ export function setUnitWords(docs: readonly Pick<DocDef, "structure">[]): { top:
   return { top: pick("top", "article"), sub: pick("sub", "section") };
 }
 
+/** The plural of a document's own heading word: "policy" gives "policies", "class" gives "classes". */
+export const pluralWord = (word: string): string =>
+  /[^aeiou]y$/i.test(word) ? `${word.slice(0, -1)}ies` : /(?:s|x|z|ch|sh)$/i.test(word) ? `${word}es` : `${word}s`;
+
 export const capitalize = (w: string): string => w.charAt(0).toUpperCase() + w.slice(1);
 
 /** A heading and everything under it: up to the next heading of the same or a higher rank, so its own subheadings go with it. */

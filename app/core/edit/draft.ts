@@ -10,7 +10,7 @@ import { adoptedRange } from "./workbench";
 
 export type DraftChange = { doc: string; baseSha: string; text: string };
 
-export const PROPOSAL_LIMITS = { title: 120, sections: 10, heading: 80, section: 10_000, textBytes: 1_000_000 } as const;
+export const PROPOSAL_LIMITS = { title: 120, condition: 200, sections: 10, heading: 80, section: 10_000, textBytes: 1_000_000 } as const;
 
 /** The app supports two levels of amendment: the Worker refuses a third (`third-degree`) and the editor says why. `MAX_CHAIN` is only a data-size limit. */
 export const MAX_AMENDMENT_DEPTH = 2;
@@ -59,20 +59,21 @@ export const editedOn = (set: SetSnapshot, p: SnapProposal, doc: string): SnapPr
 export const retypable = (p: SnapProposal): boolean =>
   !!p.behind?.written && Object.entries(p.edits).every(([doc, edits]) => edits.length > 0 || !!p.behind!.written![doc]);
 
-/** The revision a draft typed on `p` is kept and sent under: the oldest that reads as it does now, so relating competing versions leaves it be (SPEC §5). */
+/** The revision a draft typed on `p` is kept and sent under: the oldest that reads as it does now, so relating competing versions, a new title from the
+ *  chair and their change of the Depends on line leave it be (SPEC §5). */
 export const wordedAt = (p: Pick<SnapProposal, "revision" | "wordingFrom">): number => p.wordingFrom ?? p.revision;
-/** `p` reads as it did at `rev`: nothing but competing versions were related since. */
+/** `p` reads as it did at `rev`: only competing versions, its title or its Depends on line were changed since, by the chair. */
 export const stillWorded = (p: Pick<SnapProposal, "revision" | "wordingFrom"> | undefined, rev: number): boolean =>
   p !== undefined && rev >= wordedAt(p) && rev <= p.revision;
 
 /** Said when a save was refused only for that: it goes through once more. */
 export const relatedMeanwhile = (id: string): string =>
-  `Competing versions of #${id} were changed meanwhile. Your words are kept: send them again.`;
+  `#${id} was changed meanwhile, but not its wording. Your words are kept: send them again.`;
 
 type Kept = Pick<SnapProposal, "state" | "wordingRevision" | "condition" | "body">;
 /**
  * Whether nobody has written in `now` since it was `then`: it was placed on a newer text, related to others or given a title by the chair,
- * and no more. A title, reason or Depends on line typed meanwhile still belongs on it (SPEC §9 Behind?).
+ * and no more. The chair's change of the Depends on line counts as writing: a typed one is then held against it. A title, reason or Depends on line typed meanwhile still belongs on it (SPEC §9 Behind?).
  */
 export const onlyPlaced = (then: Kept, now: Kept | undefined): boolean =>
   now !== undefined &&

@@ -236,7 +236,7 @@ test("only a revision that changed the wording says so; an update, a title and t
   expect(said({ wordingRevision: 3 })).toEqual(["wording changed"]);
   expect(said({ restatedAt: "2026-12-12" })).toEqual(["restated on the new text"]);
   expect(said({ revisedAt: "2026-12-13", restatedAt: "2026-12-12" })).toEqual(["reasons changed"]);
-  expect(said({ wordingFrom: 2 })).toEqual(["title or competing versions changed"]);
+  expect(said({ wordingFrom: 2 })).toEqual(["title, Depends on line or competing versions changed"]);
 });
 
 test("the marks of a set share one value, read as before while only the first is kept", () => {

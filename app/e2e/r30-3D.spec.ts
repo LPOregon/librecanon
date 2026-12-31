@@ -196,7 +196,7 @@ test("suggested wording stands under its paragraph, never between a heading and 
 
 test("the document's name and the way to the other one stay on screen down the page", async ({ page }) => {
   await page.goto("/#/lp-national/text");
-  const head = page.getByRole("navigation", { name: "Contents" }).getByRole("group", { name: "Text shown" });
+  const head = page.getByRole("navigation", { name: "Contents" }).getByRole("group", { name: "Document" });
   await expect(head).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 4000));
   await expect(head.getByRole("button", { name: "Libertarian Party Bylaws" })).toBeInViewport();

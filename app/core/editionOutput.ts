@@ -9,21 +9,32 @@ import {
   recordedBy,
   restatedWords,
 } from "./decision";
-import { splitlines } from "./merge/merge";
+import { splitlines, type Edit } from "./merge/merge";
 import { hashFor } from "./route";
-import { subUnitOf } from "./compute";
+import { articlesTouched, subUnitOf, type Touched } from "./compute";
+import { placesLine, shortTitleOf } from "./docLabel";
+import { unitWords } from "./edit/sections";
 import { isNoChange, NO_CHANGE_ASK, signerLine } from "./minority";
 import { formalStatement } from "./notice";
-import { packageParts, reportPassages, type ReportPassage } from "./report";
+import { alsoLine, packageParts, reportPassages, type ReportPassage } from "./report";
 import { fmtDate } from "./format";
 import { markdownToDocx, type DocxRun } from "./docx";
 import { withoutRawHtml } from "./markdown";
 import { plainLine, startsBlock, textBlocks } from "./outline";
 import { ANONYMOUS } from "./redact";
-import { shownCarried } from "./proposalView";
-import { blankWords, BREAK, changedSentences, lineParts, plainBlanks, type BlankDef, type DiffPart } from "./redline";
+import { placeCite, shownCarried } from "./proposalView";
+import { blankWords, BREAK, changedSentences, insertionContext, lineParts, plainBlanks, type BlankDef, type DiffPart } from "./redline";
 import type { EditionExtras } from "./edition";
-import type { AcceptedRationale, Correction, CutItem, EditionDoc, FrozenProposal, SnapProposal } from "./snapshot";
+import type {
+  AcceptedRationale,
+  Correction,
+  CutItem,
+  DocStructure,
+  EditionDoc,
+  FrozenProposal,
+  SetSnapshot,
+  SnapProposal,
+} from "./snapshot";
 
 /** The line under an item that points to its minority reports: "Minority report: #3", "Minority reports: #3, #4". */
 export const minorityPointer = (ids: readonly string[]): string =>
@@ -326,25 +337,148 @@ export const editionBlankCandidates = (blanks: FrozenProposal["blanks"]) =>
   Object.entries(blanks).map(([key, blank]) => `${blankWords(key, blank)}: ${blank.candidates.join(", ")}`);
 export const editionDocumentTitle = (e: EditionDoc, id: string) => e.documents.find((d) => d.id === id)?.title ?? id;
 
-/** The frozen passages, each lone insertion with the paragraph it follows, from the edition's adopted text and edits. */
-export function editionPassages(e: EditionDoc, p: FrozenProposal): ReportPassage[] {
-  const contexts = new Map(
-    e.documents.map(({ id, sha }) => {
-      const base = splitlines(e.baseTexts[sha] ?? "");
-      // An edit that changes nothing made no passage.
-      const edits = (p.edits[id] ?? []).filter(
-        ([start, end, lines]) => base.slice(start, end).join("\n") !== lines.join("\n") || end - start !== lines.length,
-      );
-      const lone = reportPassages(base, edits).filter((g) => !g.current.length);
-      const frozen = (p.passages ?? []).filter((x) => x.doc === id && !x.current.length);
-      // A count that differs means the pairing can't be trusted.
-      return [id, lone.length === frozen.length ? lone.map((g) => g.context) : []] as const;
+/** A document as an item's passages stand in it: its short title, the lines they change and how its headings are named. */
+export type PlaceSource = (doc: string) => { title: string; base: string[]; structure?: DocStructure | string | undefined } | undefined;
+
+/**
+ * A passage and where it stands: the heading of its block, the line for the other items that change its section, and, where one of them
+ * changes what it quotes beside an insertion, the name that text goes by in place of "Unchanged context".
+ */
+export type PlacedPassage = ReportPassage & { place?: string; also?: string; contextLabel?: string };
+
+/** Without the edits that change nothing: they make no passage. */
+const written = (base: string[], edits: Edit[]): Edit[] =>
+  edits.filter(([start, end, lines]) => base.slice(start, end).join("\n") !== lines.join("\n") || end - start !== lines.length);
+const provisionKeys = (doc: string, at: Touched[]): string[] => at.map((t) => `${doc}|${t.article}|${t.section}`);
+/** A block's heading: its document, then the places its passage changes, cited as the screens cite them. "" where none can be cited. */
+function placeHeading(title: string, at: Touched[]): string {
+  const cites = at.map(placeCite).filter(Boolean).join(", ");
+  return cites && `${title} · ${cites}`;
+}
+/** The paragraph a passage's lone insertion is read beside, as an edit that only names it. */
+const quotedBy = (base: string[], edits: Edit[], passage: { edits: number[]; context?: string[] }): Edit | undefined => {
+  const near = passage.context && insertionContext(base, edits[passage.edits[0]!]![0]);
+  return near ? [near[0], near[1], []] : undefined;
+};
+
+/** `alsoLine`, counting too the sections a lone insertion quotes beside it: another item's change to one is news to its reader. */
+export function blockAlsoLine(set: SetSnapshot, p: SnapProposal, options?: { rivals?: boolean }): string | undefined {
+  const edits = Object.fromEntries(
+    Object.entries(p.edits).map(([doc, own]) => {
+      const base = splitlines(set.documents.find((d) => d.id === doc)?.base.text ?? "");
+      const kept = written(base, own as Edit[]);
+      const quoted = reportPassages(base, kept).flatMap((g) => {
+        const near = quotedBy(base, kept, g);
+        return near ? [near] : [];
+      });
+      return [doc, [...(own as Edit[]), ...quoted]];
     }),
   );
-  return (p.passages ?? []).map((passage) => {
-    const insertionContext = passage.current.length ? undefined : contexts.get(passage.doc)?.shift();
-    return insertionContext ? { ...passage, insertionContext } : passage;
+  return alsoLine(set, { ...p, edits }, options);
+}
+
+/**
+ * Places each passage of an item and moves `also` to the blocks it is about; what no block takes is returned for the item. A document whose
+ * passages cannot be paired with its edits keeps its name for a heading. `others` gives the edits of an item `also` names.
+ */
+export function placePassages(
+  passages: ReportPassage[],
+  edits: SnapProposal["edits"],
+  source: PlaceSource,
+  also: string | undefined,
+  others: (id: string) => SnapProposal["edits"] | undefined,
+): { passages: PlacedPassage[]; also: string | undefined } {
+  const spots = new Map(
+    [...new Set(passages.map((x) => x.doc))].flatMap((doc) => {
+      const found = source(doc);
+      if (!found) return [];
+      const { title, base, structure } = found;
+      const unit = subUnitOf(structure);
+      const own = written(base, (edits[doc] ?? []) as Edit[]);
+      const groups = reportPassages(base, own);
+      if (groups.length !== passages.filter((x) => x.doc === doc).length) return [];
+      const list = groups.map((g) => {
+        const at = articlesTouched(
+          base,
+          g.edits.map((i) => own[i]!),
+          unit,
+        );
+        const quoted = quotedBy(base, own, g);
+        return {
+          structure,
+          place: placeHeading(title, at),
+          keys: provisionKeys(doc, at),
+          quoted: quoted && {
+            lines: g.context!,
+            before: quoted[0] < own[g.edits[0]!]![0],
+            keys: provisionKeys(doc, articlesTouched(base, [quoted], unit)),
+          },
+        };
+      });
+      return [[doc, list] as const];
+    }),
+  );
+  // The ids `alsoLine` lists, in either of its two forms.
+  const ids = [...(also ?? "").matchAll(/[:;,] #([\w.-]+?)(?=[,;]| at |\.$)/g)].map((m) => m[1]!);
+  const changedBy = new Map(
+    ids.map((id) => [
+      id,
+      new Set(
+        Object.entries(others(id) ?? {}).flatMap(([doc, list]) => {
+          const found = source(doc);
+          return found ? provisionKeys(doc, articlesTouched(found.base, list as Edit[], subUnitOf(found.structure))) : [];
+        }),
+      ),
+    ]),
+  );
+  const changes = (id: string, keys: string[]) => keys.some((key) => changedBy.get(id)!.has(key));
+  const unplaced = new Set(ids);
+  const next = new Map<string, number>();
+  const placed = passages.map((passage): PlacedPassage => {
+    const i = next.get(passage.doc) ?? 0;
+    next.set(passage.doc, i + 1);
+    const spot = spots.get(passage.doc)?.[i];
+    if (!spot) return passage;
+    const { place, keys, quoted, structure } = spot;
+    const here = ids.filter((id) => changes(id, keys) || (quoted && changes(id, quoted.keys)));
+    for (const id of here) unplaced.delete(id);
+    // "this article" only where what is shared is no section: a key ends bare where no section was touched.
+    const { top, sub } = unitWords(structure);
+    const unit = [...keys, ...(quoted?.keys ?? [])].filter((key) => here.some((id) => changes(id, [key]))).every((key) => key.endsWith("|"))
+      ? top
+      : sub;
+    return {
+      ...passage,
+      ...(!passage.current.length && quoted && { insertionContext: quoted.lines }),
+      ...(place && { place }),
+      ...(here.length > 0 && { also: `Also changes this ${unit}: ${here.map((id) => `#${id}`).join(", ")}.` }),
+      ...(quoted &&
+        here.some((id) => changes(id, quoted.keys)) && { contextLabel: `Current wording ${quoted.before ? "before" : "after"} it` }),
+    };
   });
+  // One that no block took keeps the whole line with the item.
+  return { passages: placed, also: ids.length && !unplaced.size ? undefined : also };
+}
+
+/** A frozen item's passages placed from the edition's own texts, and what is left of its "Also changes" line. */
+export function editionPlaced(e: EditionDoc, p: FrozenProposal): { passages: PlacedPassage[]; also: string | undefined } {
+  const source: PlaceSource = (id) => {
+    const d = e.documents.find((x) => x.id === id);
+    return d && { title: shortTitleOf(e.documents).get(id)!, base: splitlines(e.baseTexts[d.sha] ?? ""), structure: d.structure };
+  };
+  return placePassages(p.passages ?? [], p.edits, source, p.also, (id) => e.proposals.find((x) => x.id === id)?.edits);
+}
+const editionPassages = (e: EditionDoc, p: FrozenProposal): PlacedPassage[] => editionPlaced(e, p).passages;
+
+/** The places a frozen item changes, for the line under its title: the same line as the screens' (`placesLine`). */
+export function editionPlaces(e: EditionDoc, p: FrozenProposal): string {
+  return placesLine(
+    e.documents,
+    e.documents.map((d) => ({
+      docId: d.id,
+      touched: articlesTouched(splitlines(e.baseTexts[d.sha] ?? ""), (p.edits[d.id] ?? []) as Edit[], subUnitOf(d.structure)),
+    })),
+  );
 }
 
 /**
@@ -376,13 +510,22 @@ function editionBoundPassages(
     if (text === undefined) throw new Error("Published wording base is unavailable");
     const base = splitlines(text);
     const unit = subUnitOf(e.documents.find((d) => d.id === doc)?.structure);
-    return reportPassages(base, bound.edits).map((g) => ({
-      doc,
-      current: g.current,
-      proposed: g.proposed,
-      statement: g.edits.map((i) => formalStatement(base, bound.edits[i]!, editionDocumentTitle(e, doc), unit)).join(" "),
-      ...(g.context && { insertionContext: g.context }),
-    }));
+    return reportPassages(base, bound.edits).map((g): PlacedPassage => {
+      const at = articlesTouched(
+        base,
+        g.edits.map((i) => bound.edits[i]!),
+        unit,
+      );
+      const place = placeHeading(shortTitleOf(e.documents).get(doc) ?? doc, at);
+      return {
+        ...(place && { place }),
+        doc,
+        current: g.current,
+        proposed: g.proposed,
+        statement: g.edits.map((i) => formalStatement(base, bound.edits[i]!, editionDocumentTitle(e, doc), unit)).join(" "),
+        ...(g.context && { insertionContext: g.context }),
+      };
+    });
   });
 }
 
@@ -550,7 +693,7 @@ function editionChunks(
   const items = editionItems(e, view);
   const primary = items.filter((p) => !p.minorityReport);
   const minority = items.filter((p) => p.minorityReport);
-  function addPassage(passage: ReportPassage, blanks: Record<string, BlankDef> = {}) {
+  function addPassage(passage: PlacedPassage, blanks: Record<string, BlankDef> = {}) {
     const words = (line: string) => plainBlanks(line, () => undefined, blanks);
     const block = (list: string[]) =>
       list
@@ -559,11 +702,12 @@ function editionChunks(
           list.findLastIndex((l) => l.trim()) + 1,
         )
         .map(words);
-    lines.push(heading(editionDocumentTitle(e, passage.doc), 4));
+    lines.push(heading(passage.place ?? editionDocumentTitle(e, passage.doc), 4));
+    if (passage.also) lines.push(passage.also);
     if (view === "notice") lines.push(words(passage.statement));
     lines.push(
       passage.insertionContext
-        ? { label: "Unchanged context:", text: block(passage.insertionContext) }
+        ? { label: `${passage.contextLabel ?? "Unchanged context"}:`, text: block(passage.insertionContext) }
         : passage.current.some((line) => line.trim())
           ? { label: "Current wording:", text: block(passage.current) }
           : { label: NOTHING_REPLACED, text: [] },
@@ -588,11 +732,12 @@ function editionChunks(
     if (placed && !inHeading) lines.push(placed);
     if (p.origin) lines.push(`Origin: ${shownCarried(p.origin)}`);
     if (p.passedFirst) lines.push(`Passed first in ${p.passedFirst}: up for ratification as it stands.`);
-    if (p.locations?.length) lines.push(p.locations.join(" · "));
+    if (p.locations?.length) lines.push(editionPlaces(e, p));
     if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));
-    if (p.condition) lines.push(typed(`Condition: ${p.condition}`));
+    if (p.condition) lines.push(typed(`Depends on: ${p.condition}`));
     if (p.alternatives?.length) lines.push(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`);
-    if (p.also) lines.push(p.also);
+    const { passages, also } = editionPlaced(e, p);
+    if (also) lines.push(also);
     if (p.chose) lines.push(typed(p.chose));
     const answers = view === "notice" ? "" : editionAnswersLine(e, p);
     if (answers) lines.push(answers);
@@ -623,7 +768,7 @@ function editionChunks(
       }
       for (const vote of p.placementHistory ?? []) lines.push(...editionPlacementLines(vote, editionPlacementLabelOf(p, vote)));
     }
-    for (const passage of editionPassages(e, p)) addPassage(passage, p.blanks);
+    for (const passage of passages) addPassage(passage, p.blanks);
     lines.push(...editionBlankCandidates(p.blanks ?? {}));
   }
   const parts = packageParts(primary, (p) => p.statusLabel ?? p.status);
@@ -672,7 +817,7 @@ export function editionDocx(
     return [withoutRawHtml(chunk.replace(/^\n+|\n+$/g, ""))];
   });
   return markdownToDocx(blocks, {
-    header: [...new Set([e.organization, e.name])].join(" · "),
+    header: [...new Set([e.organization, e.name].filter(Boolean))].join(" · "),
     footer: [editionDesignation(e), editionWarning(e, view)].filter(Boolean).join(" · "),
     at: new Date(),
   });

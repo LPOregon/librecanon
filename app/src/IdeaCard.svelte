@@ -7,7 +7,7 @@
   import { markIdeasRead } from "../core/proposalActivity";
   import { hashFor } from "../core/route";
   import { session } from "../core/session";
-  import { writeRecovery } from "../core/state";
+  import { snapshot, writeRecovery } from "../core/state";
   import Markdown from "./Markdown.svelte";
   import RecoveryBar from "./RecoveryBar.svelte";
 
@@ -65,6 +65,7 @@
 
   const wording = $derived((!!idea.changes?.length || !!idea.worded) && !idea.filed);
   const own = $derived(!!record?.mine);
+  const set = $derived($snapshot?.sets.find((s) => s.id === setId));
   /** A comment's title is its first line: open, the whole comment says it once. */
   const repeats = $derived(open && !!record?.idea?.question.replace(/\s+/g, " ").trim().startsWith(idea.title));
 
@@ -85,7 +86,7 @@
     </span>
     {#if !repeats}<span class="note-title">{foldedTitle(idea.title)}</span>{/if}<span class="meta">
       {idea.replyCount ? `${DOT}${idea.replyCount} ${idea.replyCount === 1 ? "reply" : "replies"}` : ""}{idea.resolvedAt
-        ? !idea.filed && (wording || !idea.replyCount) && record?.idea?.resolvedBy === idea.author
+        ? wording && record?.idea?.resolvedBy === idea.author
           ? `${DOT}Taken back`
           : `${DOT}Resolved`
         : ""}
@@ -97,7 +98,7 @@
   {#if open}
     {#if record}
       {#if record.idea?.quote}<blockquote>{record.idea.quote}</blockquote>{/if}
-      {#if record.idea?.question}<Markdown text={record.idea.question} />{/if}
+      {#if record.idea?.question}<Markdown text={record.idea.question} comment={set} />{/if}
       {#each record.idea?.draft.sections.filter((s) => s.text.trim()) ?? [] as part}
         <p class="label">{part.heading}</p>
         <Markdown text={part.text} />
@@ -105,7 +106,7 @@
       {#each record.replies as r (r.replyId)}
         <article class="comment">
           <header><span class="name">{r.author}</span> <time datetime={r.at} title={fmtDateTime(r.at)}>{fmtRelative(r.at)}</time></header>
-          <Markdown text={r.body} />
+          <Markdown text={r.body} comment={set} />
         </article>
       {/each}
     {:else if failed}<p class="notice" role="alert">Couldn’t load this comment. Close it and open it again.</p>
@@ -119,7 +120,7 @@
       {/if}
       {#if record?.canResolve}
         <button type="button" class="btn is-plain" disabled={$writeRecovery !== null} onclick={() => void resolve()}>
-          {idea.resolvedAt ? "Reopen" : own && !idea.filed && (wording || !record.replies.length) ? "Take back" : "Mark resolved"}
+          {idea.resolvedAt ? "Reopen" : own && wording ? "Take back" : "Mark resolved"}
         </button>
       {/if}
       <a class="btn is-plain" href={hashFor({ kind: "idea", set: setId, ideaId: idea.ideaId })}>Reply on the full record</a>

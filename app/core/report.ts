@@ -8,7 +8,7 @@ import { notForDecision, reportsAllowed, shortOfSigners, toDecide } from "./meet
 import { waitingForSigners } from "./minority";
 import { fmtDate } from "./format";
 import { formalStatement, renumberingStatement } from "./notice";
-import { heldNow, inParent } from "./proposalView";
+import { heldNow, inParent, amendmentsToDecide } from "./proposalView";
 import { competingIds, decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
@@ -188,8 +188,19 @@ export function notRecommended(
 /** Under an item of the report (SPEC §18): the other recommended proposals that change the same provision. `rivals: false` where the item names its competing versions itself. */
 export function alsoLine(set: SetSnapshot, p: SnapProposal, { rivals = true } = {}): string | undefined {
   const { unit, others } = alsoHere(set, p);
-  const ids = others.filter((o) => o.standing === "recommended" && (rivals || !o.competes)).map((o) => `#${o.p.id}`);
-  return ids.length ? `Also changes this ${unit}: ${ids.join(", ")}.` : undefined;
+  const listed = others.filter((o) => o.standing === "recommended" && (rivals || !o.competes));
+  if (!listed.length) return undefined;
+  // Where `p` changes more than one place, "this" would not say which: each is listed with the places it shares.
+  return listed.some((o) => o.at)
+    ? `Also changed by: ${listed.map((o) => `#${o.p.id}${o.at ? ` at ${o.at}` : ""}`).join("; ")}.`
+    : `Also changes this ${unit}: ${listed.map((o) => `#${o.p.id}`).join(", ")}.`;
+}
+
+/** Under an item's decision (SPEC §18): the amendments to it still to decide, which may yet change its wording. */
+export function waitingAmendmentsLine(set: SetSnapshot, p: SnapProposal): string | undefined {
+  const ids = amendmentsToDecide(set, p).map((a) => `#${a.id}`);
+  if (!ids.length) return undefined;
+  return `${ids.length > 1 ? "Amendments are" : "An amendment is"} not yet decided: ${ids.join(", ")}.`;
 }
 
 /** The line under a decision for the vote that heard its item only if there is time: it starts with that vote's own count. */
@@ -613,8 +624,9 @@ export function diffEditions(older: EditionDoc & EditionExtras, newer: EditionDo
     if (!before || !after) return [];
     const reasons: string[] = [];
     if (before.reportNumber !== after.reportNumber) reasons.push("renumbered");
-    if (before.status !== after.status || before.statusLabel !== after.statusLabel || before.condition !== after.condition)
-      reasons.push("status or condition changed");
+    if (before.status !== after.status || before.statusLabel !== after.statusLabel) reasons.push("status changed");
+    // As typed: where a proposal the line names now stands is no change to this item.
+    if ((before.conditionTyped ?? before.condition) !== (after.conditionTyped ?? after.condition)) reasons.push("Depends on line changed");
     const wording = (p: typeof before, edition: EditionDoc) =>
       p.passages
         ? p.passages.map((passage) => [passage, edition.documents.find((d) => d.id === passage.doc)?.title])

@@ -83,3 +83,26 @@ it("cites the provisions a proposal changes", () => {
   const s = set(p("G", 6));
   expect(locationsOf(s, s.proposals[0]!)).toEqual(["Rule 1 Rule 1.1"]);
 });
+
+it("names the shared places once a proposal changes more than one", () => {
+  const two = p("G", 6, {
+    edits: {
+      rules: [
+        [6, 7, ["Changed."]],
+        [10, 11, ["Two pets."]],
+      ],
+    },
+  });
+  const s = set(two, p("M", 6), p("N", 10, open));
+  const at = (id: string) =>
+    alsoHere(
+      s,
+      s.proposals.find((x) => x.id === id)!,
+    ).others.map((o) => [o.p.id, o.at]);
+  expect(at("G")).toEqual([
+    ["M", "Rule 1.1"],
+    ["N", "Rule 1.2"],
+  ]);
+  // One place of its own: "this" says which.
+  expect(at("M")).toEqual([["G", undefined]]);
+});

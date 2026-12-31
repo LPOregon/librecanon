@@ -225,6 +225,9 @@ export const TABLES: Record<string, Table> = {
       acceptor_fingerprint: "t?",
       acceptor_name: "t?",
       accepted_at: "t?",
+      decliner_fingerprint: "t?",
+      decliner_name: "t?",
+      declined_at: "t?",
     },
   },
   editions: {
@@ -515,11 +518,15 @@ export function checkBackupRationale(
   if (!text(r["heading"], 80) || str(r, "heading").includes("\n")) bad(`${where}: heading is not one line`);
   if (!text(r["text"], 10_000)) bad(`${where}: text is blank or too long`);
   named(`${where}: submitter_name`, r["submitter_name"], bad);
-  for (const k of ["submitter_fingerprint", "acceptor_fingerprint"])
+  for (const k of ["submitter_fingerprint", "acceptor_fingerprint", "decliner_fingerprint"])
     if (r[k] !== null && !HEX64.test(str(r, k))) bad(`${where}: ${k} is not 64 hex digits`);
   if ((r["acceptor_name"] === null) !== (r["accepted_at"] === null) || (r["acceptor_fingerprint"] !== null && r["acceptor_name"] === null))
     bad(`${where}: acceptor and acceptance time go together`);
   if (r["acceptor_name"] !== null) named(`${where}: acceptor_name`, r["acceptor_name"], bad);
+  if ((r["decliner_name"] === null) !== (r["declined_at"] === null) || (r["decliner_fingerprint"] !== null && r["decliner_name"] === null))
+    bad(`${where}: decliner and decline time go together`);
+  if (r["decliner_name"] !== null) named(`${where}: decliner_name`, r["decliner_name"], bad);
+  if (r["accepted_at"] !== null && r["declined_at"] !== null) bad(`${where}: accepted and declined cannot both be`);
   const prev = r["previous_accepted_id"];
   if (prev !== null) {
     if (

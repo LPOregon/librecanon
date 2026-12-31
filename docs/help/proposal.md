@@ -44,7 +44,7 @@ When something needs putting right:
 
 Each of these, and **Close the vote**, asks for a reason, which stays in the history. **Correct the record** also asks where the right count is written down.
 
-Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote**, **Record as agreed wording**, **Change title**, **Add outcome**, **Declare as minority report**, **Withdraw**, and **Restore**; if there is only one, it is a button of its own. For the author of an undecided proposal, **Edit** is in view and **Amend** is under **More**. On a phone or a narrow window, one main button stays at the foot of the screen and the rest are behind **⋯**.
+Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote**, **Record as agreed wording**, **Change title**, **Change the Depends on line** (the chair, once it is decided), **Add outcome**, **Declare as minority report**, **Withdraw**, and **Restore**; if there is only one, it is a button of its own. For the author of an undecided proposal, **Edit** is in view and **Amend** is under **More**. On a phone or a narrow window, one main button stays at the foot of the screen and the rest are behind **⋯**.
 
 **Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow. It appears only when there is another status to choose.
 
@@ -61,7 +61,11 @@ A proposal with a **blank** shows a list in its wording: choose a value to read 
 
 ## Changing a proposal, and commenting on it
 
-- **Change the wording**, in the proposal's note on Text, is for everyone with a role. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open. While the vote on an amendment to it is open, the author can change the title and explanation but not the wording: a change typed on Text goes in as an amendment.
+A line under **Discussion** such as “1 comment on Art. IV §5, the passage this changes” leads to comments made on the adopted text. Only people on the committee see it.
+
+If your open proposal gives no reason, **Add a reason** opens the editor at **Why?**.
+
+- **Change the wording**, in the proposal's note on Text, is for everyone with a role. It reads **Suggest wording** for someone who can only suggest. For the author it changes the proposal; for anyone else it sends a suggestion, or files an amendment once the vote is open. The button you finish with says which. **Edit** here is for the author only, while the proposal is open. While the vote on an amendment to it is open, the author can change the title and explanation but not the wording: a change typed on Text goes in as an amendment.
 - **A suggestion** can also be sent with **Suggest wording** here. It files nothing by itself: the author accepts or declines it. If no one on the committee is its author (the author has left, or it was imported), the chair answers instead. If it is declined, a member or the chair can still ask the committee to decide, which files it as an amendment.
 - **An amendment** has its own wording and its own decision. It shows *amends #N* and joins the proposal's wording only if it is adopted and folded in. **Amend** here files one in the full editor.
 - **Cited in 3 other places**, under the wording, lists the provisions that refer to the one this proposal changes. It does not say they need a change, and no such line means only that the app found no written reference.
@@ -86,7 +90,7 @@ A held-over item is one the committee put off to a later date without deciding i
 ## The Report explanation
 
 Before an edition can be published, each recommended proposal needs text under every heading the committee's template requires.
-After the vote, the author or the chair can still write the reasons, and the chair accepts that text as written.
+After the vote, the author or the chair can still write the reasons, and the chair accepts that text as written or declines it. A declined text stays listed with who declined it and when; its writer is told under **Waiting for you**. There is no undo; the proposal's author and the chair can send another. The box opens holding what the Report prints under that heading now. What is sent from it replaces that text, so add a note after the reason rather than typing over it. If you already have a text waiting for the chair, the box holds that instead, and sending again replaces it.
 That text explains the recommendation; it never changes the wording that was voted on.
 
 ## What stays on the record

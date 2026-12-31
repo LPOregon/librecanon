@@ -50,11 +50,16 @@ export function passageLines(current: string, start: number, excerpt: string): [
 /** Whether the passage a comment was made on still reads the same. */
 export const passageStands = (current: string, start: number, excerpt: string): boolean => passageLines(current, start, excerpt) !== null;
 /** A comment made on an earlier text whose passage still reads the same is one on the current text, at the lines it has now (SPEC §9). */
-export function placedOnText(idea: IdeaSummary, docId: string, sha: string, current: string): IdeaSummary {
+export function placedOnText<T extends Pick<IdeaSummary, "anchor" | "earlierExcerpt">>(
+  idea: T,
+  docId: string,
+  sha: string,
+  current: string,
+): T {
   const { anchor, earlierExcerpt, ...rest } = idea;
   if (anchor.sha === sha || anchor.docId !== docId || earlierExcerpt === undefined) return idea;
   const at = passageLines(current, anchor.start, earlierExcerpt);
-  return at ? { ...rest, anchor: { docId, sha, start: at[0], end: at[1] } } : idea;
+  return at ? ({ ...rest, anchor: { docId, sha, start: at[0], end: at[1] } } as unknown as T) : idea;
 }
 type PassageDraft = {
   title: string;
@@ -119,7 +124,7 @@ export type WordingSuggestion = {
   reviewedBy: string | null;
   reviewedAt: string | null;
   appliedRev: number | null;
-  /** Accepted, and the wording changed again after: the newest revision that did it. */
+  /** Accepted, and the words it put in were taken out after: the first revision that did it. */
   rewordedRev?: number;
   offeredId: string | null;
   /** Written on a document its target does not change, whose text has changed since; absent otherwise. */
@@ -145,6 +150,8 @@ export type PassageRecord = {
   canDismiss: boolean;
   /** May file this idea as a proposal: its author, or the set's chair (SPEC §9). */
   canFile: boolean;
+  /** Filing would put the proposal under the reader's own name: its writer cannot propose. */
+  filedUnderFiler?: true;
   canResolve: boolean;
   /** The reader wrote this idea: by account, since two people may share a name. */
   mine?: true;
@@ -154,7 +161,7 @@ export type PassageRecord = {
   replies: IdeaReply[];
   suggestions: WordingSuggestion[];
 };
-/** Whether a suggestion was written on the wording that stands: only related alternatives (`relate` revisions) may have come since (SPEC §5). */
+/** Whether a suggestion was written on the wording that stands: only `relate`, `title` and `condition` revisions may have come since (SPEC §5). */
 export const onWording = (
   record: Pick<PassageRecord, "wordingFrom" | "revision">,
   s: Pick<WordingSuggestion, "sourceRev" | "moved">,
@@ -186,6 +193,15 @@ export const fileable = (
   idea: Pick<IdeaDetail, "draft" | "resolvedAt" | "filed">,
   shaOf: (docId: string) => string | undefined,
 ): boolean => record.canFile && !idea.filed && !idea.resolvedAt && idea.draft.changes.length > 0 && !outdatedIdea(idea, shaOf);
+/** The light read (`brief=1`): where the open comments on a document are, and nothing they say. A whole `PassageList` is one too. */
+export type PassageAnchors = {
+  dataVersion: number;
+  ideas: Pick<IdeaSummary, "anchor" | "earlierExcerpt" | "resolvedAt" | "filed" | "changes" | "worded">[];
+};
+/** A decision with report text waiting for the chair to accept (SPEC §5), by proposal id and `status_events.id`; the chair alone is told. */
+export type ReportTextWaiting = { proposal: string; decision: number };
+/** The reader's own report text the chair declined: the reader alone is told. `id`: the submission. */
+export type ReportTextDeclined = ReportTextWaiting & { id: number };
 /** `earlierTexts`: the texts open wording in the list was written on that are no longer the adopted one, by hash; absent when none. */
 export type PassageList = { dataVersion: number; ideas: IdeaSummary[]; earlierTexts?: Record<string, string> };
 

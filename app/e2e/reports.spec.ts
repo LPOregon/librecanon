@@ -57,7 +57,7 @@ test("the interim report links to pending proposals and live prints keep the edi
   );
   await expect(page.getByRole("button", { name: "Download full record (.zip)" })).toHaveAttribute(
     "title",
-    /^Download the report with its comments\b/,
+    /^Download the report with the comments on every proposal\b/,
   );
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("heading", { name: /: Reports$/ })).toBeHidden();
@@ -87,7 +87,7 @@ test("the Report closes with the proposals the committee did not recommend, with
   await page.goto("/#/birthday-party/reports");
   const closing = page.getByRole("region", { name: "Not recommended" });
   await expect(closing.getByRole("listitem")).toHaveCount(1);
-  await expect(closing).toContainText(/^Not recommended\s*#3 — .+\s+·\s+3\s+Mar\s+2026\s+·\s+1 yes, 9 no, 0 abstain$/);
+  await expect(closing).toContainText(/^Not recommended\s*#3 — .+\s+·\s+3\s+Mar\s+2026\s+·\s+1\s+yes,\s+9\s+no,\s+0\s+abstain$/);
 });
 
 test("the closing Not recommended list shows even when nothing is in the package", async ({ page }) => {
@@ -864,10 +864,10 @@ test("an edition lists each item removed from the report with the recommendation
   await page.goto("/#/birthday-party/reports/2027-draft-1");
   await expect(page.getByRole("heading", { name: "Removed from the report" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "#7 — Move the seat" })).toBeVisible();
-  await expect(page.getByText(/Standing decision · Recommended · 9 yes, 3 no, 1 abstain/)).toBeVisible();
+  await expect(page.getByText(/Standing decision · Recommended · 9\s+yes,\s+3\s+no,\s+1\s+abstain/)).toBeVisible();
   await expect(
     page.getByText(
-      /Removed from the report\s+·\s+carried, 1 yes, 2 no, 0 abstain\s+·\s+count corrected, first recorded 2 yes, 1 no, 0 abstain/,
+      /Removed from the report\s+·\s+carried, 1\s+yes,\s+2\s+no,\s+0\s+abstain\s+·\s+count corrected, first recorded 2\s+yes,\s+1\s+no,\s+0\s+abstain/,
     ),
   ).toBeVisible();
   await expect(page.getByText("Roll call as first recorded: Ann: yes, Bo: yes, Cy: no")).toBeVisible();
@@ -875,20 +875,20 @@ test("an edition lists each item removed from the report with the recommendation
   // A packaged item: the corrected count leads, the first one is kept, and the cut on the replaced decision no longer applies.
   await expect(
     page.getByText(
-      /Reconsidered decision\s+·\s+Recommended\s+·\s+6 yes, 3 no, 0 abstain\s+·\s+count corrected, first recorded 7 yes, 2 no, 0 abstain/,
+      /Reconsidered decision\s+·\s+Recommended\s+·\s+6\s+yes,\s+3\s+no,\s+0\s+abstain\s+·\s+count corrected, first recorded 7\s+yes,\s+2\s+no,\s+0\s+abstain/,
     ),
   ).toBeVisible();
   await expect(
     page.getByText(
-      /Count corrected from 7 yes, 2 no, 0 abstain to 6 yes, 3 no, 0 abstain\s+·\s+Miscopied\s+·\s+source Minutes\s+·\s+[^·]+\s+·\s+recorded by Chair\s+·\s+this count stands/,
+      /Count corrected from 7\s+yes,\s+2\s+no,\s+0\s+abstain to 6\s+yes,\s+3\s+no,\s+0\s+abstain\s+·\s+Miscopied\s+·\s+source Minutes\s+·\s+[^·]+\s+·\s+recorded by Chair\s+·\s+this count stands/,
     ),
   ).toBeVisible();
   await expect(
     page.getByText(
-      /Placement vote on a reconsidered decision of 1\s+Mar\s+2026 \(6 yes, 3 no, 0 abstain\), no longer applies\s+·\s+Removed from the report\s+·\s+carried, 3 yes/,
+      /Placement vote on a reconsidered decision of 1\s+Mar\s+2026 \(6\s+yes,\s+3\s+no,\s+0\s+abstain\), no longer applies\s+·\s+Removed from the report\s+·\s+carried, 3\s+yes/,
     ),
   ).toBeVisible();
-  await expect(page.getByText(/^Only if there is time\s+·\s+carried, 4 yes, 1 no, 0 abstain/)).toBeVisible();
+  await expect(page.getByText(/^Only if there is time\s+·\s+carried, 4\s+yes,\s+1\s+no,\s+0\s+abstain/)).toBeVisible();
   await expect(page.getByText("With its amendments #7.1 Keep the seat")).toBeVisible();
 });
 
@@ -910,7 +910,7 @@ test("the Report says where things stand to every reader: counts in the set's ow
   });
   await page.goto("/#/birthday-party/reports");
   await expect(standing(page)).toHaveText([
-    "Where things stand: 2 Recommended, 1 To ratify, 14 still to decide (2 with the vote open), 1 held over (#6 until 3 Jan 2099).",
+    "Where things stand: 2 Recommended, 1 To ratify, 1 held over (#6 until 3 Jan 2099), 14 still to decide (2 with the vote open).",
     "Nothing blocks publishing what is in the report so far.",
   ]);
   await expect(page.getByRole("region", { name: "Before you publish" })).toHaveCount(0);
@@ -969,7 +969,7 @@ test("with nothing undecided, the Report says so, and says it differently while 
   held = true;
   await page.reload();
   await expect(standing(page).first()).toHaveText(
-    "Where things stand: 1 Recommended, nothing else to decide, 1 held over (#6 until 3 Jan 2099).",
+    "Where things stand: 1 Recommended, 1 held over (#6 until 3 Jan 2099), nothing else to decide.",
   );
   empty = true;
   await page.reload();

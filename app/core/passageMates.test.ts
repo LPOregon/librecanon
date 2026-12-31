@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { meetingMates, passageMates, sharedStanding, type Mate } from "./passageMates";
+import { conditionWords, dependsStanding, meetingMates, passageMates, sharedStanding, standingWords, type Mate } from "./passageMates";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 const text = "## Rule 1\n\n### 1.1 Quiet hours\n\nQuiet for sixty minutes.\n";
@@ -69,4 +69,33 @@ it("says a standing once only where two or more mates share one that names no ot
   expect(sharedStanding(mates("still to decide", "recommended", "still to decide"))).toBeNull();
   expect(sharedStanding(mates("competing version of #Z", "competing version of #Z"))).toBeNull();
   expect(sharedStanding([])).toBeNull();
+});
+
+it("says after each proposal a line names where it stands", () => {
+  const named = {
+    ...set,
+    config: { ...set.config, statuses: [...set.config.statuses, { id: "no", label: "Not recommended", decided: true }] },
+    proposals: [
+      p("N", 1, "a", { status: "rec", locked: true }),
+      p("P", 2, "b", { status: "no", locked: true }),
+      p("H", 3, "c"),
+      p("S", 4, "d", { state: "withdrawn" }),
+      p("V", 5, "e", { locked: true }),
+      p("H.a1", 6, "f", { parentId: "H", state: "closed", folded: true }),
+      p("T", 7, "g", { state: "closed" }),
+    ],
+  } as unknown as SetSnapshot;
+  expect(named.proposals.map((q) => standingWords(named, q))).toEqual([
+    "recommended",
+    "not recommended",
+    "still to decide",
+    "withdrawn",
+    "vote open",
+    "folded into #H",
+    "closed",
+  ]);
+  expect(conditionWords(named, "Only if #N and #P pass. See #H, #zz.")).toBe(
+    "Only if #N (recommended) and #P (not recommended) pass. See #H (still to decide), #zz.",
+  );
+  expect(dependsStanding(named, "If #S")).toEqual([{ text: "If " }, { text: "#S", id: "S", standing: "withdrawn" }]);
 });

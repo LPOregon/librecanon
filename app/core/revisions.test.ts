@@ -34,6 +34,20 @@ it("lists every revision under its own number, saying what each one changed", ()
   expect(revisionRows(list)[5]!.meta).toMatch(/^Dev · /);
 });
 
+it("says what the Depends on line was before the chair changed it", () => {
+  const rows = revisionRows([
+    at(1, "create"),
+    at(2, "condition", { same: true, wasLine: "" }),
+    at(3, "condition", { same: true, wasLine: "Only if #2 passes" }),
+  ]);
+  expect(rows.map((r) => r.head)).toEqual([
+    "Revision 1 · filed",
+    "Revision 2 · Depends on line added by the chair",
+    "Revision 3 · Depends on line changed by the chair: was “Only if #2 passes”",
+  ]);
+  expect(rows.map((r) => r.views)).toEqual([false, false, false]);
+});
+
 it("offers a comparison only where the wording changed", () => {
   expect(revisionRows(list).map((r) => r.views)).toEqual([false, true, false, true, false, false, false, false]);
 });

@@ -38,7 +38,7 @@ export function dependsParts(line: string, ids: ReadonlySet<string>): DependsPar
   const parts: DependsPart[] = [];
   let from = 0;
   for (const m of line.matchAll(/#([A-Za-z0-9][A-Za-z0-9.-]*)/g)) {
-    let id = m[1]!;
+    let id = m[1]!.slice(0, 200); // no id is longer, and the loop below is quadratic
     // Trailing punctuation, and a sentence that starts with no space after its full stop.
     while (!ids.has(id) && /[.-](?:[A-Z][a-z]+)?$/.test(id)) id = id.replace(/[.-](?:[A-Z][a-z]+)?$/, "");
     if (!ids.has(id)) continue;

@@ -132,7 +132,7 @@
   {
     "file": "screens/PassageIdea.svelte",
     "kind": "readers",
-    "text": "{visibility === \"private\" ? \"Only signed-in members of this site can read the filed wording and its author.\" : visibility === \"redacted\" ? \"Anyone can read the filed wording. The author’s name is hidden.\" : \"Anyone can read the filed wording and its author.\"} The title, explanation, competing versions, conditions and blank choices are filed with the wording. The passage comment, its replies and other suggested wording stay within {set.config.name}."
+    "text": "{visibility === \"private\" ? \"Only signed-in members of this site can read the filed wording.\" : visibility === \"redacted\" ? \"Anyone can read the filed wording. The author’s name is hidden.\" : \"Anyone can read the filed wording.\"} {#if visibility !== \"redacted\"}It is filed under {filedUnder}.{/if} The title, explanation, competing versions, conditions and blank choices are filed with the wording. The passage comment, its replies and other suggested wording stay within {set.config.name}."
   },
   {
     "file": "screens/PassageSuggestions.svelte",
@@ -152,7 +152,7 @@
   {
     "file": "screens/ReportRationale.svelte",
     "kind": "readers",
-    "text": "{view?.canAccept ? \"Once sent, it is listed above with your name, and you can accept it for the Report.\" : \"The committee sees it with your name. The chair accepts one as written.\"} To change the voted wording, amend or undo the decision on the proposal instead. {#if redacted} The Report hides names on this site, but a name or email address you type here stays visible.{/if}"
+    "text": "{view?.canAccept ? \"Once sent, it is listed above with your name, and you can use it in the Report.\" : \"The committee sees it with your name. The chair accepts one as written.\"} To change the voted wording, amend or undo the decision on the proposal instead. {#if redacted} The Report hides names on this site, but a name or email address you type here stays visible.{/if}"
   },
   {
     "file": "screens/WriteMinority.svelte",

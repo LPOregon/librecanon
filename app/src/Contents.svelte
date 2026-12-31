@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { capitalize } from "../core/edit/sections";
+  import { capitalize, pluralWord } from "../core/edit/sections";
   import type { TocEntry } from "../core/outline";
 
   let {
@@ -50,7 +50,7 @@
             if (open !== isOpen(a.line)) toggled = new Map(toggled).set(a.line, open);
           }}
         >
-          <summary><span class="visually-hidden">{capitalize(word)}s of {a.text}</span></summary>
+          <summary><span class="visually-hidden">{capitalize(pluralWord(word))} of {a.text}</span></summary>
           <ol>
             {#each a.sections as s (s.line)}
               <li>

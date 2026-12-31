@@ -679,7 +679,7 @@ test("a competing recommendation is named before anything is chosen", async ({ p
   await record(page, ["5", "5-alt"], (json) => adoptedAgainst(json, "5-alt", "recommended"));
   await start(page);
   await expect(what(page)).toContainText("#5");
-  await expect(bar(page)).toContainText("Competes with #5-alt (Recommended): both change the same place in the text.");
+  await expect(bar(page)).toContainText("Conflicts with #5-alt (Recommended): both change the same place in the text.");
 });
 
 test("the current item's own words are drawn where it competes with others", async ({ page }) => {

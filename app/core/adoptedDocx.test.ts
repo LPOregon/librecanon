@@ -26,3 +26,9 @@ it("escapes the text in the Word file and drops what XML cannot hold", () => {
   expect(file).not.toContain("< 5");
   expect(/<w:t[^>]*>Fees[^<]*/.exec(file)![0]).not.toContain("\u0001");
 });
+
+it("makes a list item of a pasted or typed bullet in the Word file, under a line of prose", () => {
+  const file = new TextDecoder().decode(adoptedDocx("T", "The minutes record:\n• who said so\n• that the member did not vote"));
+  expect(file.match(/<w:pStyle w:val="Bullet"\/>/g)).toHaveLength(2);
+  expect(file).not.toContain("so • that");
+});

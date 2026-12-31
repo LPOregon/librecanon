@@ -1,11 +1,15 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fromMarkdown } from "mdast-util-from-markdown";
-import { expect, it } from "vitest";
+import { expect, it, onTestFinished } from "vitest";
 import { readStoredZip as extract } from "../test/read-zip";
+import { decidedEntries } from "./closingReport";
 import { buildInterimRecord, buildInterimReport, recordToDownload, reportMarkdown } from "./interim";
 import { redactSnapshot } from "./redact";
 import type { Snapshot } from "./snapshot";
+import { addComment, addProposal, addSet, setDocument } from "../worker/seedD1";
+import { assembleSnapshot } from "../worker/snapshot";
+import { openTestDb } from "../worker/testdb";
 
 const generatedAt = new Date("2026-11-21T12:05:30Z");
 const origin = "https://committee.example.org";
@@ -696,4 +700,148 @@ it("reads a deployed record again before a download, and makes none from a read 
       () => old,
     ),
   ).toBe(old);
+});
+
+it("prints the comments under every entry of report.md, and none in the Word file (SPEC §18)", async () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const [, , report3, child] = set.proposals;
+  const said = (body: string, by = "Pat Member") => ({ by, createdAt: "2026-11-20", body });
+  report3!.comments = [said("Said on the minority report.")];
+  child!.comments = [said("Said on a proposal not recommended.")];
+  set.proposals.push(
+    {
+      ...child!,
+      id: "5",
+      number: 1000,
+      parentId: undefined,
+      status: "discussing",
+      comments: [said("Said on one held over.")],
+      stateHistory: [{ id: "90", event: "held-over", by: "Chair", date: "2026-11-20", to: "2999-01-14" }],
+    },
+    { ...child!, id: "6", number: 1001, parentId: undefined, comments: [{ ...said(""), withdrawnAt: "2026-11-21T00:00:00Z" }] },
+  );
+  const text = reportMarkdown(snapshot, set, generatedAt);
+  const other = text.split("## Other proposals and amendments\n")[1]!;
+  // Nested under its own entry, so it is read as that entry's.
+  expect(other).toMatch(/- #3\.a1 [^\n]*\n\n {2}Comment by Pat Member — 20 Nov 2026\n\n {6}Said on a proposal not recommended\.\n- #6 /);
+  expect(other).toContain("Comment by Pat Member — 20 Nov 2026 (withdrawn by author)");
+  expect(text.split("## Held over\n")[1]!.split("\n## ")[0]).toContain("      Said on one held over.");
+  // Printed in its own section, not a second time in the closing list.
+  expect(text.split("Said on the minority report.")).toHaveLength(2);
+  const doc = extract(buildInterimReport(snapshot, "birthday-party", generatedAt))["word/document.xml"]!;
+  expect(doc).not.toContain("Said on");
+});
+
+it("prints a hold-over the committee got past, and not one it took back (SPEC §18)", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const first = set.proposals.find((p) => p.id === "1")!;
+  const hold = { event: "held-over" as const, by: "Chair", date: "2026-11-10", note: "Numbers to check" };
+  first.stateHistory = [
+    { ...hold, id: "3", to: "2027-02-04" },
+    { ...hold, id: "4", to: "2027-03-05" },
+    { id: "5", event: "hold-undone", by: "Chair", date: "2026-11-10", undoes: "4" },
+  ];
+  const text = reportMarkdown(snapshot, set, generatedAt);
+  expect(text).toContain("Held over until 4 Feb 2027 before it was decided. Reason: Numbers to check.");
+  expect(text).not.toContain("5 Mar 2027");
+});
+
+// §20: the download is built from what this reader was served, so it cannot say more than the screens do.
+it.each(["private", "redacted", "public"] as const)("prints only comments a %s instance serves its readers", async (visibility) => {
+  const t = await openTestDb();
+  onTestFinished(() => t.dispose());
+  await addSet(t.db);
+  await setDocument(t.db, "birthday-party", "bylaws", "# Bylaws\n\n## Article I\n\nThe name is A.\n");
+  await addProposal(t.db, { id: "A", number: 1, changes: { bylaws: "# Bylaws\n\n## Article I\n\nThe name is B.\n" } });
+  await addComment(t.db, { proposal: "A", body: "An ordinary comment." });
+  await addComment(t.db, { proposal: "A", body: "Words taken back." });
+  await t.db.prepare("UPDATE comments SET withdrawn_at = ? WHERE body = 'Words taken back.'").bind("2026-11-20T00:00:00Z").run();
+  await addComment(t.db, { proposal: "A", body: "A committee-only reply." });
+  await t.db.prepare("UPDATE comments SET committee_only = 1, reply_id = 'r1' WHERE body = 'A committee-only reply.'").run();
+  await t.db.prepare("UPDATE instance_settings SET visibility = ?").bind(visibility).run();
+  const raw = await assembleSnapshot(t.db);
+  const snapshot = visibility === "redacted" ? redactSnapshot(raw) : raw;
+  const text = reportMarkdown(snapshot, snapshot.sets[0]!, generatedAt);
+  expect(text).toContain("An ordinary comment.");
+  expect(text).not.toContain("A committee-only reply.");
+  expect(text.includes("Words taken back.")).toBe(visibility === "private");
+  if (visibility === "redacted") expect(text).not.toContain("Pat Member");
+});
+
+it("labels the Depends on line and the chair's Decided at or by note as the screens do (SPEC §18)", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  set.proposals.find((p) => p.id === "1")!.statusHistory[0]!.ballot = "group chat";
+  const text = reportMarkdown(snapshot, set, generatedAt);
+  expect(text).toContain("Depends on:\n\n    If the companion proposal passes");
+  expect(text).toContain("Decided at or by:\n\n    group chat");
+  expect(text).not.toMatch(/^(Condition|Ballot):/m);
+});
+
+it("has no heading for proposals on an earlier text when there are none, and says where a folded amendment went", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  for (const p of set.proposals) delete p.behind;
+  Object.assign(
+    set.proposals.find((p) => p.id === "3.a1")!,
+    { state: "closed", folded: true },
+  );
+  const text = reportMarkdown(snapshot, set, generatedAt);
+  expect(text).not.toContain("earlier text");
+  expect(text).toMatch(/- #3\.a1 [^\n]*, taken into #3\b/);
+  expect(text).not.toContain("(folded)");
+});
+
+it("heads each block of a live item with its place, the line about another proposal under it", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const [first, second] = set.proposals;
+  delete first!.behind;
+  delete second!.behind;
+  const lines = set.documents[0]!.base.text.split("\n");
+  const article = lines.findIndex((l) => l.startsWith("## "));
+  const at = lines.findIndex((l, i) => i > article && l.trim() !== "" && !l.startsWith("#"));
+  const edits: [number, number, string[]][] = [[at, at + 1, ["New line."]]];
+  first!.edits = { [set.documents[0]!.id]: edits };
+  first!.statusHistory[0]!.wording!.edits = { [set.documents[0]!.id]: { baseSha: set.documents[0]!.base.sha, edits } };
+  second!.edits = structuredClone(first!.edits);
+  second!.statusHistory = structuredClone(first!.statusHistory);
+  const report = reportMarkdown(snapshot, set, generatedAt);
+  const item = report.split("\n### #1 ")[1]!.split("\n### ")[0]!;
+  expect(item).toMatch(/\n#### The Birthday Party[^\n]* · [^\n]+\n\nAlso changes this \w+: #2\.\n/);
+  expect(item.split("Also changes this")).toHaveLength(2);
+});
+
+it("says where each proposal a Depends on line names stands, and that an amendment to an item waits", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const first = set.proposals.find((p) => p.id === "1")!;
+  first.condition = "Only if #2 passes";
+  const child = set.proposals.find((p) => p.id === "3.a1")!;
+  Object.assign(child, { id: "1.a1", parentId: "1", edits: { [set.documents[0]!.id]: [[0, 1, ["Another first line."]]] } });
+  const item = (text: string) => text.split("\n### #1 ")[1]!.split("\n### ")[0]!;
+  const live = item(reportMarkdown(snapshot, set, generatedAt));
+  expect(live).toContain("Depends on:\n\n    Only if #2 (still to decide) passes");
+  expect(live).toMatch(/\nWording as decided: [^\n]*\n\nAn amendment is not yet decided: #1\.a1\.\n/);
+  // Final for its year: nothing in it is still to be decided.
+  const decided = decidedEntries(set, () => "Not reached");
+  expect(reportMarkdown(snapshot, set, generatedAt, { closing: true, decided })).not.toContain("not yet decided");
+});
+
+it("heads a closing report's blocks with their places in the text they were decided on", () => {
+  const snapshot = fixture();
+  const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
+  const first = set.proposals.find((p) => p.id === "1")!;
+  delete first.behind;
+  const lines = set.documents[0]!.base.text.split("\n");
+  const article = lines.findIndex((l) => l.startsWith("## "));
+  const at = lines.findIndex((l, i) => i > article && l.trim() !== "" && !l.startsWith("#"));
+  const edits: [number, number, string[]][] = [[at, at + 1, ["New line."]]];
+  first.edits = { [set.documents[0]!.id]: edits };
+  first.statusHistory[0]!.wording!.edits = { [set.documents[0]!.id]: { baseSha: set.documents[0]!.base.sha, edits } };
+  const decided = decidedEntries(set, () => "Adopted");
+  const report = reportMarkdown(snapshot, set, generatedAt, { closing: true, decided });
+  expect(report).toMatch(/\n#### The Birthday Party[^\n]* · [^\n]+\n/);
 });

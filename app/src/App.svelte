@@ -490,7 +490,7 @@
         {initials}
       </button>
       {#if myRole}<span class="meta role">{"·\u00a0"}{myRole.label}</span>{/if}
-      <Popover id="person-menu">
+      <Popover id="person-menu" beside>
         {@render who()}
         <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
         <button type="button" onclick={leave}>Sign out</button>
@@ -510,7 +510,7 @@
       </button>
     {/if}
     <button type="button" class="btn is-plain" class:theme-end={!set && (storedName || unlisted)} popovertarget="theme-menu">Theme</button>
-    <Popover id="theme-menu">
+    <Popover id="theme-menu" beside>
       {#if storedName}{@render who()}{/if}
       <Seg label="Theme" name="theme" options={themeOptions} bind:value={theme} />
       {#if storedName}<button type="button" onclick={leave}>Sign out</button>{/if}

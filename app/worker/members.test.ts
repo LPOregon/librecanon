@@ -1623,6 +1623,9 @@ describe("re-address and reveal: one person, a new address", () => {
         text: "Because",
         acceptedBy: "Chair Person",
       });
+      // And one the chair declined, so the decliner's column is seeded as the acceptor's is.
+      await addRationale(t.db, { set: "mini", proposal: "p1", decision: event, heading: "Why", text: "Not this" });
+      await t.db.prepare("UPDATE report_rationales SET decliner_name = 'Chair Person', declined_at = 'now' WHERE text = 'Not this'").run();
       await t.db
         .prepare(
           "INSERT INTO passage_suggestions (suggestion_id, set_id, proposal_id, source_rev, doc_id, source_sha, start_line, end_line, excerpt, replacement, author_fingerprint, author_name, created_at) VALUES ('s1', 'mini', 'p1', 1, 'bylaws', 'x', 0, 1, 'a', 'b', ?, 'Pat Member', '2026-11-16')",
@@ -1631,9 +1634,18 @@ describe("re-address and reveal: one person, a new address", () => {
         .run();
       await t.db.prepare("INSERT INTO rankings VALUES ('mini',?,'[]','[]','now'),('mini',?,'[]','[]','now')").bind(old, next).run();
       // Every column but the keyed ones is set to the old fingerprint; the keyed ones carry a former member's rows under the new one.
+      // A fingerprint of who accepted or declined goes only beside the name.
+      const named: Record<string, string> = {
+        "report_rationales.acceptor_fingerprint": " WHERE acceptor_name IS NOT NULL",
+        "report_rationales.decliner_fingerprint": " WHERE decliner_name IS NOT NULL",
+      };
       for (const c of REWRITTEN) {
         const [table, column] = c.split(".") as [string, string];
-        if (!KEYED_ONE.has(c)) await t.db.prepare(`UPDATE ${table} SET ${column} = ?`).bind(old).run();
+        if (!KEYED_ONE.has(c))
+          await t.db
+            .prepare(`UPDATE ${table} SET ${column} = ?${named[c] ?? ""}`)
+            .bind(old)
+            .run();
       }
       await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Pat Member'").bind(old).run();
       await t.db.prepare("UPDATE minority_signers SET fingerprint = ? WHERE name = 'Former Member'").bind(next).run();

@@ -1,6 +1,17 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { agreedBy, agreedLast, amendable, misfitWords, outdatedBy, recordLines, reopenedWhy, stepOf, voteOpening } from "./chairStep";
+import {
+  agreedBy,
+  agreedLast,
+  amendable,
+  misfitWords,
+  outdatedBy,
+  recordLines,
+  reopenedWhy,
+  stepOf,
+  voteOpening,
+  voteReopened,
+} from "./chairStep";
 import { effectiveText } from "./edit/draft";
 import { openAmendments } from "./proposalView";
 import { splitlines } from "./merge/merge";
@@ -272,6 +283,18 @@ test("a vote open since a Reopen offers that reason, and only until the vote is 
   expect(why({ statusHistory: [...history, entry("14", "recommended")] })).toBe("");
   expect(why({ statusHistory: [history[0]!, entry("12", "discussing", { reconsiders: "10", note: "Recorded in error" })] })).toBe("");
   expect(why({})).toBe("");
+});
+
+test("a vote open again after its decision was reopened is told from one never decided", () => {
+  const history = [entry("10", "recommended"), entry("12", "discussing", { reconsiders: "10", note: "To take up #3.a1" })];
+  const open = (patch: Partial<SnapProposal>) => {
+    const set = patched({ "3": { locked: true, status: "discussing", ...patch } });
+    return voteReopened(set, of(set, "3"));
+  };
+  expect(open({ statusHistory: history })).toBe(true);
+  expect(open({ statusHistory: [] })).toBe(false);
+  expect(open({ statusHistory: history, locked: false })).toBe(false);
+  expect(open({ statusHistory: [...history, entry("14", "recommended")], status: "recommended" })).toBe(false);
 });
 
 test("the pending amendments a new wording of their parent puts out of date", () => {

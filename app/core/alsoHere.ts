@@ -4,6 +4,7 @@ import { placedInPackage } from "./decision";
 import { setUnitWords, unitWords } from "./edit/sections";
 import { toDecide } from "./meeting";
 import { splitlines } from "./merge/merge";
+import { placeCite } from "./proposalView";
 import { competingIds, isAncestor } from "./select";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
@@ -25,6 +26,9 @@ function placesOf(set: SetSnapshot, p: SnapProposal): Place[] {
   return places;
 }
 
+/** Whether `p` changes more than one place, so that "this" alone would not say which. */
+export const changesSeveral = (set: SetSnapshot, p: SnapProposal): boolean => placesOf(set, p).length > 1;
+
 /** The provisions `p` changes, cited; each with its document's title when the set has several. An edition freezes these as `locations`. */
 export const locationsOf = (set: SetSnapshot, p: SnapProposal): string[] => [
   ...new Set(
@@ -43,6 +47,8 @@ export type AlsoHere = {
   standing: "recommended" | "undecided";
   /** Declared as competing with this one: choose one of them. */
   competes: boolean;
+  /** The places shared, cited ("Art. III §2, Policy 2.2"): only where `p` changes more than one. */
+  at?: string;
 };
 
 /**
@@ -56,6 +62,7 @@ export function alsoHere(set: SetSnapshot, p: SnapProposal): { unit: string; oth
   const byId = new Map(set.proposals.map((x) => [x.id, x]));
   const rivals = new Set(competingIds(set.proposals, p));
   const shared = new Map<string, Place>();
+  const places = new Map<string, string>();
   const others = set.proposals
     .filter((q) => {
       if (q.id === p.id || q.state !== "open" || q.behind?.result === "empty") return false;
@@ -64,10 +71,17 @@ export function alsoHere(set: SetSnapshot, p: SnapProposal): { unit: string; oth
       const common = placesOf(set, q).filter((x) => mine.has(keyOf(x)));
       if (!common.length || (!placedInPackage(set, q, byId) && !toDecide(set, q))) return false;
       for (const x of common) shared.set(keyOf(x), x);
+      // Cited as `p` has them, in its own order.
+      const keys = new Set(common.map(keyOf));
+      const cites = [...mine].flatMap(([key, x]) => (keys.has(key) ? [placeCite(x.at)] : []));
+      places.set(q.id, [...new Set(cites.filter(Boolean))].join(", "));
       return true;
     })
     .sort((a, b) => a.number - b.number)
-    .map((q): AlsoHere => ({ p: q, standing: placedInPackage(set, q, byId) ? "recommended" : "undecided", competes: rivals.has(q.id) }));
+    .map((q): AlsoHere => {
+      const at = mine.size > 1 && places.get(q.id);
+      return { p: q, standing: placedInPackage(set, q, byId) ? "recommended" : "undecided", competes: rivals.has(q.id), ...(at && { at }) };
+    });
   const words = new Set(
     [...shared.values()].map(({ docId, at }) => {
       const { top, sub } = unitWords(set.config.documents.find((d) => d.id === docId)?.structure);

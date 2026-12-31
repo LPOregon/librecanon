@@ -45,14 +45,16 @@
     editionMasthead,
     editionDocx,
     editionOutput,
-    editionPassages,
+    editionPlaced,
+    editionPlaces,
+    type PlacedPassage,
     editionWarning,
     type EditionView,
     idParts,
     NOTHING_REPLACED,
     pastYearLine,
   } from "../../core/editionOutput";
-  import { changeLines, diffEditions, type ReportPassage } from "../../core/report";
+  import { changeLines, diffEditions } from "../../core/report";
   import { hashFor } from "../../core/route";
   import { publicRead } from "../../core/sample";
   import type { EditionDoc, FrozenProposal, SetConfig, SetSnapshot, Visibility } from "../../core/snapshot";
@@ -89,6 +91,12 @@
   let packetDiffOpen = $state(false);
   let loadedSelection = "";
   let main: HTMLElement | undefined = $state();
+  // The newest edition of the same year, when the one open is not it.
+  const later = $derived.by(() => {
+    const year = editionYear(selected ?? "");
+    const history = editionHistory(set.editions.filter((e) => editionYear(e.slug) === year));
+    return history.findIndex((e) => e.slug === selected) > 0 ? history[0] : undefined;
+  });
   const live = $derived(hashFor({ kind: "reports", set: set.id }));
   const comparison = $derived(current && older ? diffEditions(older, current) : undefined);
   const canShowComposite = $derived(!!current?.composite.included && !!current.compositeTexts);
@@ -225,9 +233,21 @@
   // Escape every CSS string delimiter and line break before putting a published title in a page margin.
   const cssString = (text: string) =>
     '"' + text.replace(/["\\\u0000-\u001f\u007f]/g, (c) => "\\" + c.codePointAt(0)!.toString(16) + " ") + '"';
+  // The running head is one line on paper: a long title ends in an ellipsis, and the whole of it heads the first page.
+  const cut = (text: string, room: number) => {
+    const letters = [...text];
+    return letters.length <= room
+      ? text
+      : `${letters
+          .slice(0, room - 1)
+          .join("")
+          .trimEnd()}…`;
+  };
   $effect(() => {
     if (!current || compare) return;
-    const header = [current.name, editionWarning(current, view)].filter(Boolean).join(" · ");
+    const warning = editionWarning(current, view);
+    // About 115 characters of 9pt stand across the page; the warning is never cut.
+    const header = [cut(current.name, Math.max(24, 112 - warning.length)), warning].filter(Boolean).join(" · ");
     const style = document.createElement("style");
     style.textContent = `@page published-edition {
       @top-left { content: ${cssString(header)}; font-size: 9pt; }
@@ -294,14 +314,15 @@
         {blankWords(t.blank, Object.hasOwn(blanks, t.blank) ? blanks[t.blank] : undefined)}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
-{#snippet passage(doc: Edition, item: ReportPassage, notice: boolean, blanks: Record<string, BlankDef>)}
+{#snippet passage(doc: Edition, item: PlacedPassage, notice: boolean, blanks: Record<string, BlankDef>)}
   {@const words = (l: string) => plainBlanks(plainLine(l), () => undefined, blanks)}
   <div class="edition-passage">
-    <h4>{editionDocumentTitle(doc, item.doc)}</h4>
+    <h4>{unbroken(item.place ?? editionDocumentTitle(doc, item.doc))}</h4>
+    {#if item.also}<p>{@render linked(item.also)}</p>{/if}
     {#if notice}<p>{words(item.statement)}</p>{/if}
     <div class="edition-columns">
       <div>
-        {#if item.insertionContext}<h5>Unchanged context</h5>
+        {#if item.insertionContext}<h5>{item.contextLabel ?? "Unchanged context"}</h5>
           <pre class="insertion-context">{item.insertionContext.map(words).join(" ")}</pre>
         {:else}<h5>Current wording</h5>
           <pre>{item.current.map(words).join("\n") || NOTHING_REPLACED}</pre>{/if}
@@ -325,15 +346,16 @@
 
 {#snippet proposal(doc: Edition, p: FrozenProposal, notice: boolean)}
   {@const answers = editionAnswersLine(doc, p)}
+  {@const placed = editionPlaced(doc, p)}
   <article>
     <h3 tabindex="-1" data-contents={items.indexOf(p)}>{@render linked(editionItemHeading(doc, p))}</h3>
     {#if editionPlacementLabel(p)}<p class="meta">{editionPlacementLabel(p)}</p>{/if}
     {#if p.origin}<p>Origin: {shownCarried(p.origin)}</p>{/if}
-    {#if p.locations?.length}<p class="meta">{unbroken(p.locations.join(" · "))}</p>{/if}
+    {#if p.locations?.length}<p class="meta">{unbroken(editionPlaces(doc, p))}</p>{/if}
     {#if p.procedure}<p>{unbroken([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "))}</p>{/if}
-    {#if p.condition}<p>Condition: {p.condition}</p>{/if}
+    {#if p.condition}<p>Depends on: {p.condition}</p>{/if}
     {#if p.alternatives?.length}<p>{@render linked(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`)}</p>{/if}
-    {#if p.also}<p>{@render linked(p.also)}</p>{/if}
+    {#if placed.also}<p>{@render linked(placed.also)}</p>{/if}
     {#if p.chose}<p>{p.chose}</p>{/if}
     {#if p.minorityReport}
       {#if asksAdoption(p)}
@@ -370,7 +392,7 @@
         {#each editionPlacementLines(vote, editionPlacementLabelOf(p, vote)) as line}<p>{unbroken(line)}</p>{/each}
       {/each}
     {/if}
-    {#each editionPassages(doc, p) as item}{@render passage(doc, item, notice, p.blanks ?? {})}{/each}
+    {#each placed.passages as item}{@render passage(doc, item, notice, p.blanks ?? {})}{/each}
     {#each editionBlankCandidates(p.blanks ?? {}) as line}<p>{line}</p>{/each}
   </article>
 {/snippet}
@@ -489,6 +511,9 @@
       <p>{unbroken(editionMasthead(current))}</p>
     </header>
     {@render pastYear(current)}
+    {#if later}
+      <p class="meta no-print">A later edition exists: <a href={link(later.slug)}>{editionDesignation(later)}</a></p>
+    {/if}
     {#if current.designation === "draft"}<p class="no-print">DRAFT — not for adoption</p>{/if}
     <p class="no-print toolbar">
       <span>Published by {current.publishedBy}</span>

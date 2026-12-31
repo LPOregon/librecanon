@@ -935,6 +935,9 @@ async function requestsOf(
       return post(`relate #${id} to`, "alternatives", { expectedRev: p.revision, alternatives });
     },
     title: () => post("give a new title to", "title", { expectedRev: p.revision, title: `Title ${at}` }),
+    // Every third time it is taken away.
+    condition: () =>
+      post("change what decides", "condition", { expectedRev: p.revision, condition: at % 3 ? `Only if #${at} passes` : "" }),
     outcome: () => {
       const body = { set: SET, number: p.number, event: outcomeTarget(set, p)!.event, note: OUTCOME_NOTES[pick % 5]!, date: DAY };
       return [{ as: who.email, label: `record what became of #${p.id}`, path: "/api/admin/outcome", body }];
@@ -1003,7 +1006,7 @@ const chairs = (pick: number) =>
     await send(m, "chairs", offers, pick);
   });
 
-/** An explanation for the Report, supplied by anyone and accepted by the chair, as the Worker says each may. */
+/** An explanation for the Report, supplied by anyone and accepted or declined by the chair, as the Worker says each may. */
 const rationale = (pick: number) =>
   new Command("rationale", [pick], async (m) => {
     const set = await read();
@@ -1023,8 +1026,10 @@ const rationale = (pick: number) =>
               }),
             );
         if (view.canAccept)
-          for (const x of view.rationales.filter((x) => x.state === "pending"))
+          for (const x of view.rationales.filter((x) => x.state === "pending")) {
             offers.push(onProposal(who, "accept an explanation of", p, "rationale/accept", { ...at, id: Number(x.id) }));
+            offers.push(onProposal(who, "decline an explanation of", p, "rationale/decline", { ...at, id: Number(x.id) }));
+          }
       }
     await send(m, "rationale", offers, pick);
   });

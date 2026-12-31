@@ -26,6 +26,7 @@ import {
   publicationFieldProblems,
   standingOf,
   alsoLine,
+  waitingAmendmentsLine,
   changeLines,
   reasonsBeforeChange,
   reserveLine,
@@ -717,7 +718,7 @@ describe("published packets", () => {
 
   it("retains both printable outputs when a Composite has an incompatible edit", () => {
     const e = published(withProposals(s, [recommended("2", 2, "Change A."), recommended("4", 4, "Change B.")]));
-    expect(e.composite).toEqual({ included: false, reason: expect.stringMatching(/incompatible/) });
+    expect(e.composite).toEqual({ included: false, reason: expect.stringMatching(/conflict with each other/) });
     for (const kind of ["report", "notice"] as const) {
       expect(editionOutput(e, kind, false)).toContain("Change A.");
       expect(editionOutput(e, kind, false)).toContain("Change B.");
@@ -954,6 +955,32 @@ describe("what an item says beside itself", () => {
     expect(alsoLine(rivals, rivals.proposals[0]!, { rivals: false })).toBeUndefined();
     const alone = withProposals(s, [decided("a", 1, "A"), decided("c", 3, "C", "declined")]);
     expect(alsoLine(alone, alone.proposals[0]!)).toBeUndefined();
+  });
+
+  it("names each place shared where the item changes more than one, and the amendments to it still to decide", () => {
+    const text = "# Rules\n\n## Article I\n\n### 1. Shed\n\nOne.\n\n### 2. Gate\n\nTwo.\n";
+    const court = { ...s, documents: [{ ...s.documents[0]!, base: { ...s.documents[0]!.base, text } }] } as SetSnapshot;
+    const at = (edits: Array<[number, number, string[]]>) => ({ edits: { [doc(s)]: edits } }) as Partial<SnapProposal>;
+    const both = decided(
+      "a",
+      1,
+      "",
+      status,
+      at([
+        [6, 7, ["Uno."]],
+        [10, 11, ["Dos."]],
+      ]),
+    );
+    const set = withProposals(court, [both, decided("b", 2, "", status, at([[10, 11, ["Deux."]]]))]);
+    expect(alsoLine(set, set.proposals[0]!)).toBe("Also changed by: #b at Art. I §2.");
+    expect(alsoLine(set, set.proposals[1]!)).toBe("Also changes this section: #a.");
+
+    const amendment = (id: string) => mk(s, id, 3, "", { ...at([[6, 7, [id]]]), parentId: "a", considerationHistory: [] });
+    const one = withProposals(court, [both, amendment("a.a1")]);
+    expect(waitingAmendmentsLine(one, both)).toBe("An amendment is not yet decided: #a.a1.");
+    const two = withProposals(court, [both, amendment("a.a1"), amendment("a.a2")]);
+    expect(waitingAmendmentsLine(two, both)).toBe("Amendments are not yet decided: #a.a1, #a.a2.");
+    expect(waitingAmendmentsLine(set, both)).toBeUndefined();
   });
 
   it("says which recommended proposal a declined one was a competing version of", () => {

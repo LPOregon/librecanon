@@ -10,6 +10,7 @@
     recordLines,
     refitDecided,
     reopenedWhy,
+    voteReopened,
     stepOf,
     voteOpening,
   } from "../core/chairStep";
@@ -32,6 +33,7 @@
   import { countOk, countReason, dateProblem, holdProblem, lastFor, noVotes, voteCount, type LastResult } from "../core/voteForm";
   import { lastResult } from "./meeting";
   import RecoveryBar from "./RecoveryBar.svelte";
+  import { typedTitle } from "./titleBox";
 
   let {
     set,
@@ -359,7 +361,12 @@
     countTouched = tried = false;
     // The whole form, not only its first field, clear of the meeting's bar.
     // In the meeting the bar has just grown over the text: the paragraph under decision is brought back above it.
-    void show(asking ? "[data-clash]" : "input").then(() => (meeting ? meeting.opened?.() : section?.scrollIntoView({ block: "nearest" })));
+    void show(asking ? "[data-clash]" : "input, textarea").then(() => {
+      // A reason carried over is there to keep, or to type over.
+      if (seed.why) section?.querySelector<HTMLTextAreaElement>("[data-why]")?.select();
+      if (meeting) meeting.opened?.();
+      else section?.scrollIntoView({ block: "nearest" });
+    });
   };
   const back = () => {
     const was = form === "result" ? `status:${chosen}` : form;
@@ -419,11 +426,14 @@
         : meeting
           ? ` It is folded into #${parentId} when you go on.`
           : ` The chair still has to fold it into #${parentId}.`;
+    // Taking the amendment up reopened the decision above it: until that is recorded again it is out of the report.
+    const above = ownParent(set, p);
+    const again = above && voteReopened(set, above) ? ` #${above.id} is open again: record its result.` : "";
     const said = `#${id} recorded as ${label}, ${mannerText(how)}.${later}`;
     // Taken now: offered as "Same as the last one" only if this result is saved.
     const owner = $session?.activityOwner;
     const last = owner ? { owner, set: set.id, day: today(), manner, ballot: ballot.trim() } : null;
-    const recorded = await send((post) => post("/api/status", body), folds ? null : said, {
+    const recorded = await send((post) => post("/api/status", body), folds ? null : said + again, {
       decided: "A result is already recorded.",
       "stale-revision": STALE_RESULT,
     });
@@ -435,9 +445,9 @@
     });
     if (!folds || recorded !== "saved") return;
     const became = await foldIn(null);
-    if (["saved", "saved-refresh-failed", "folded"].includes(became)) toast(`${said} #${parentId} now reads as amended.`);
+    if (["saved", "saved-refresh-failed", "folded"].includes(became)) toast(`${said} #${parentId} now reads as amended.${again}`);
     // With no answer it may be folded: the check beside the step says which.
-    else toast(became === "uncertain" ? said : `#${id} recorded as ${label}. It is not folded into #${parentId} yet.`);
+    else toast(became === "uncertain" ? said + again : `#${id} recorded as ${label}. It is not folded into #${parentId} yet.${again}`);
   };
 
   /** Hold over, close the vote, reopen or correct: each says why, and is refused on the field while something is missing. */
@@ -603,14 +613,22 @@
     {/if}
     <label class="field">
       <span>{WHY[which].label}</span>
-      <input
-        type="text"
+      <!-- It grows with its words: a reason carried from Reopen was cut off in one line. Enter sends, as in a field. -->
+      <textarea
+        class="is-title"
+        data-why
+        rows="1"
         maxlength="500"
         autocomplete="off"
         bind:value={why}
         aria-invalid={!!whyError}
         aria-describedby={whyError ? `${uid}-why` : undefined}
-      />
+        onkeydown={(e) => {
+          if (e.key !== "Enter" || e.isComposing) return;
+          e.preventDefault();
+          e.currentTarget.form?.requestSubmit();
+        }}
+        oninput={(e) => (why = typedTitle(e.currentTarget))}></textarea>
       {#if whyError}<span class="error" id="{uid}-why" aria-hidden="true">{whyError}</span>{/if}
     </label>
     {#if which === "correct"}
@@ -652,7 +670,7 @@
 
 {#snippet rivalLine(r: { id: string; label: string; same: boolean }, warn = false)}
   {#if r.same}<p class="meta">#{r.id} ({r.label}) makes the same change here.</p>
-  {:else}<p class={warn ? "notice" : "meta"}>Competes with #{r.id} ({r.label}): both change the same place in the text.</p>{/if}
+  {:else}<p class={warn ? "notice" : "meta"}>Conflicts with #{r.id} ({r.label}): both change the same place in the text.</p>{/if}
 {/snippet}
 
 {#snippet opens(which: "hold" | "close" | "reopen" | "correct", label: string, carried = "")}
@@ -661,7 +679,7 @@
     class="btn"
     class:is-plain={which !== "hold"}
     title={{
-      reopen: "Put the question back to the committee.",
+      reopen: "Cancels the decision. The item leaves the report until a result is recorded again.",
       correct: "Fix a count that was copied wrongly. It decides nothing.",
       hold: "Put it off to a later day without deciding it.",
       close: "Let the author change the wording again, without a decision.",
@@ -931,7 +949,7 @@
       {/if}
       <div class="toolbar">
         {#if step.count}{@render opens("correct", "Correct the record")}{/if}
-        <span class="far">
+        <span class:far={step.fold}>
           {#if step.fold}
             <button type="button" class="btn" disabled={off} onclick={() => void foldIn(`#${p.id} folded into #${p.parentId}.`)}>
               Fold in
@@ -985,7 +1003,7 @@
     flex: 1 0 100%;
   }
   /* The reason takes the room left on its line: a fixed width cut a short reason off. */
-  .is-bar form :global(.field:has(input[type="text"])) {
+  .is-bar form :global(.field:has(input[type="text"], textarea)) {
     flex: 1 1 calc(var(--s-8) * 4);
     max-width: var(--measure);
   }
@@ -1001,8 +1019,8 @@
       padding-top: calc(1.4em + var(--s-1));
     }
   }
-  /* "Correct the record", Fold in and Reopen stand together at the far end, also when they wrap: beside each other, and never under a
-     pointer that was on "Open the vote" when the result arrived. */
+  /* Fold in writes at one press, so it and Reopen stand together at the far end, also when they wrap: never under a pointer that was
+     on "Open the vote" when the result arrived. Without it the rest only open forms, and stand at the start. */
   .toolbar:has(> .far) {
     justify-content: flex-end;
   }

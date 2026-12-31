@@ -426,9 +426,12 @@ const lower = async (bar: Locator) => {
 };
 
 test("a jump on Text lands no line under the bar with the way back", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 }); // wider, the way back stands in the contents panel
   await open(page, "/text");
   const bar = page.locator(".sticky-tools");
-  await page.locator(".toc").getByRole("button", { name: "Article VII – Executive Committee" }).first().click();
+  await page.getByRole("button", { name: "Contents", exact: true }).first().click();
+  const contents = page.getByRole("dialog", { name: "Contents" });
+  await contents.getByRole("button", { name: "Article VII – Executive Committee" }).first().click();
   await expect(bar).toBeVisible();
   await expect.poll(async () => sliced(page.locator("article.doc"), await lower(bar))).toEqual([]);
   // Any target in the text, not only a heading: a paragraph, as a search result or a note brings one.

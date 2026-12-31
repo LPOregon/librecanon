@@ -19,11 +19,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-type Note = { id: string; open?: boolean; ownComments?: ReadonlySet<number>; visibility?: Snapshot["visibility"] };
-function note(patch: (by: (id: string) => SnapProposal, set: SetSnapshot) => void, { id, open = false, ownComments, visibility }: Note) {
+type Note = {
+  id: string;
+  open?: boolean;
+  ownComments?: ReadonlySet<number>;
+  visibility?: Snapshot["visibility"];
+  onChange?: () => void;
+  suggestOnly?: boolean;
+  setId?: string;
+  competes?: string[];
+};
+function note(
+  patch: (by: (id: string) => SnapProposal, set: SetSnapshot) => void,
+  { id, open = false, ownComments, visibility, onChange, suggestOnly, setId = "birthday-party", competes = [] }: Note,
+) {
   const snap = JSON.parse(data) as Snapshot;
   if (visibility) snap.visibility = visibility;
-  const set = snap.sets.find((s) => s.id === "birthday-party")!;
+  const set = snap.sets.find((s) => s.id === setId)!;
   patch((x) => set.proposals.find((p) => p.id === x)!, set);
   snapshot.set(snap);
   const p = set.proposals.find((x) => x.id === id)!;
@@ -36,7 +48,7 @@ function note(patch: (by: (id: string) => SnapProposal, set: SetSnapshot) => voi
         docId: "bylaws",
         open,
         hidden: false,
-        competes: [],
+        competes,
         onToggle: none,
         onHide: none,
         barred: false,
@@ -50,6 +62,8 @@ function note(patch: (by: (id: string) => SnapProposal, set: SetSnapshot) => voi
         onSuggestions: none,
         onWrite: none,
         toast: none,
+        ...(onChange && { onChange }),
+        ...(suggestOnly && { suggestOnly }),
       },
     }).body,
   );
@@ -80,7 +94,7 @@ it("says who else changes the same section, with a link that reads them together
     set.proposals[1]!.edits = { bylaws: [[at + 1, at + 1, ["Another sentence."]]] };
   };
   const { html, words } = note(same, { id: "1", open: true });
-  expect(words).toMatch(/#2 \(still to decide\) also changes this section\. Read them together/);
+  expect(words).toMatch(/#2 \(still to decide\) also changes this section\. See them combined/);
   expect(html).toMatch(/href="#\/birthday-party\/combine\?sel=1,2(&amp;|&)glance=1"/);
   expect(note(same, { id: "1" }).words).not.toContain("also changes this section");
 });
@@ -100,4 +114,35 @@ it("draws a blank in a comment's quote by its label, and offers Withdraw only on
   expect(words).not.toContain("[[");
   expect(words.match(/Withdraw comment/g)).toHaveLength(1);
   expect(note(said, { id: "1", open: true, visibility: "redacted" }).words).not.toContain("Withdraw comment");
+});
+
+it("names a note's second button for what typing will do, and its Hide for what it hides", () => {
+  session.set({ name: "Sam", admin: false, roles: { "birthday-party": "member" }, activityOwner: "a".repeat(64) });
+  const author = note(() => {}, { id: "7", open: true, onChange: none });
+  expect(author.words).toContain("Change the wording");
+  expect(author.words).toContain("Hide in the text");
+  const other = note(() => {}, { id: "7", open: true, onChange: none, suggestOnly: true });
+  expect(other.words).toContain("Suggest wording");
+  expect(other.words).not.toContain("Change the wording");
+});
+
+it("names where each other proposal meets it, and its places in the other document, when it changes several", () => {
+  const { words, html } = note(() => {}, { setId: "lp-national", id: "4", open: true });
+  expect(words).toMatch(/Also changed by: #8 \(still to decide\) at Art\.\s15\s§1, Rule\s8\s§2\. See them combined/);
+  expect(words).toMatch(/Also changes Convention Special Rules of Order .+\./);
+  expect(html).toContain('href="#/lp-national/text/special-rules?note=4"');
+});
+
+it("says Conflicts with, naming the place where there are several", () => {
+  const one = note(() => {}, { id: "5", open: true, competes: ["5-alt"] });
+  expect(one.words).toContain("Conflicts with #5-alt : both change the same place in the text.");
+  const several = note(() => {}, { setId: "lp-national", id: "4", open: true, competes: ["8"] });
+  expect(several.words).toMatch(/Conflicts with #8 .*at /);
+  expect(several.words).not.toContain("change the same place");
+});
+
+it("says who suggested it beside the author, and no other origin", () => {
+  const head = (origin: string) => note((by) => (by("7").origin = origin), { id: "7" }).words;
+  expect(head("Suggested by Jon Bell")).toMatch(/Wren Ashby\s· Suggested by Jon Bell/);
+  expect(head("Carried forward from #2 (2026), not decided")).not.toContain("Carried forward");
 });

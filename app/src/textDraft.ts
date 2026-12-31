@@ -46,11 +46,19 @@ function keep(set: SetSnapshot, d: TextDraft, p?: SnapProposal): void {
   try {
     // What the full editor marked the passage with: without it a reload there would open these words as something else.
     const was = readDraft(keyOf(d), splitlines(d.writtenOn).length, localStorage);
+    // The record's line that one was typed over (the full editor's): without it a change by the chair would go unsaid there.
+    const { dependsWas } = (JSON.parse(localStorage.getItem(keyOf(d)) ?? "null") ?? {}) as { dependsWas?: unknown };
     localStorage.setItem(
       keyOf(d),
       JSON.stringify({
         ground: groundOf(splitlines(d.writtenOn), { start: d.span[0], end: d.span[1] }),
-        ...(was && { with: was.with, strike: was.strike, rename: was.rename, over: was.over, condition: was.condition }),
+        ...(was && { with: was.with, strike: was.strike, rename: was.rename, over: was.over }),
+        // A line the record reads is nobody's typing: kept here, it would be put back once the chair had changed it.
+        ...(was?.condition !== undefined &&
+          was.condition.trim() !== (revised(d, p)?.condition ?? "").trim() && {
+            condition: was.condition,
+            ...(typeof dependsWas === "string" && { dependsWas }),
+          }),
         text: d.text,
         span: d.span,
         ...(d.filingKey && { filingKey: d.filingKey }),

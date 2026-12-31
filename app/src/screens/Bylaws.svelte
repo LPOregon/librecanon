@@ -65,6 +65,7 @@
   import { adoptedNote } from "../../core/documentChanges";
   import { adoptedDocx } from "../../core/adoptedDocx";
   import { changesIn, otherDocument, shortTitleOf } from "../../core/docLabel";
+  import { MediaQuery } from "svelte/reactivity";
   import { countWords } from "../../core/contentsCounts";
   import { newHeadings, withNumbers } from "../../core/newHeadings";
   import { lineOfLink, linkPlace } from "../../core/passageLink";
@@ -408,6 +409,12 @@
     await tick();
     document.querySelector(`[data-unit="${unit}"] .notes [data-proposal-id="${ids[0]}"]`)?.scrollIntoView({ block });
   };
+  /** Where a link to a note lands: its head at the top, since a tall note centred holds the head out of the window. */
+  const toNoteHead = (unit: number, id: string) => {
+    const head = document.querySelector<HTMLElement>(`[data-unit="${unit}"] .notes [data-proposal-id="${id}"] .note-head`);
+    head?.scrollIntoView({ block: "start" });
+    head?.focus({ preventScroll: true });
+  };
   /** The note whose comment field is open (a `noteKey`): one at a time. */
   let writingIn = $state<string | null>(null);
   async function writeIn(unit: number, p: SnapProposal) {
@@ -544,12 +551,12 @@
     if (!unit) return false;
     if (at.comment !== undefined) void openMark(`note:${unit.first}:${at.proposal}:${at.comment}`);
     else
-      void showNotes(unit.first, [at.proposal], "center").then(() => {
+      void showNotes(unit.first, [at.proposal], "nearest").then(() => {
         const card = document.querySelector(`[data-unit="${unit.first}"] .notes [data-proposal-id="${at.proposal}"]`);
         const row = at.amendment === undefined ? null : card?.querySelector<HTMLElement>(`[data-amendment="${at.amendment}"]`);
-        // The row can be far below the note's middle, so focus brings it into view.
+        // The row can be far below the note's head, so focus brings it into view.
         if (row) row.focus();
-        else card?.querySelector<HTMLElement>(".note-head")?.focus({ preventScroll: true });
+        else toNoteHead(unit.first, at.proposal);
       });
     return true;
   };
@@ -791,7 +798,7 @@
               ? `Proposed as amendment #${id}.`
               : how === "idea"
                 ? "Sent to the chair."
-                : `Proposed as #${id}.${rivals.length ? ` It competes with ${listed(rivals)}.` : ""}`,
+                : `Proposed as #${id}.${rivals.length ? ` It conflicts with ${listed(rivals)}.` : ""}`,
     );
     if (start < 0) return;
     // Its card takes the keyboard once the list is read again.
@@ -810,6 +817,18 @@
 
   // Your own open and withdrawn proposals, so one is found again wherever it sits in the text.
   const yours = $derived(set.proposals.filter((p) => isOwn(p, typist) && (p.state === "open" || p.state === "withdrawn")));
+  /** Past five, four show and the rest fold, as in the lists above the text (SPEC §9); a row with Restore stays. Which set's are opened. */
+  let allYours = $state<string>();
+  const foldedYours = (at: number, p?: SnapProposal) => at >= 4 && manyYours && allYours !== set.id && !(p && restorable(set, p));
+  /** Hands the keyboard to a row of "Yours", opening the list where it is folded away. */
+  async function focusYours(id: string) {
+    const row = () => document.querySelector<HTMLElement>(`[data-yours="${id}"]`);
+    if (row()?.closest("[hidden]")) {
+      allYours = set.id;
+      await tick();
+    }
+    row()?.focus({ preventScroll: true });
+  }
   let problem = $state<{ id: string; action: "withdraw" | "restore" | "update"; text: string; unsettled: boolean } | null>(null);
   /** The proposal just withdrawn from its note, and the block the note stood at: Restore takes its place. */
   let taken = $state<{ id: string; text: string; block: number } | null>(null);
@@ -841,7 +860,7 @@
     // The note took the focus with it: what stands in its place has it, in view.
     if (taken) return document.querySelector<HTMLElement>("[data-restore]")?.focus();
     if (here && reach({ proposal: p.id })) return;
-    document.querySelector<HTMLElement>(`[data-yours="${p.id}"]`)?.focus({ preventScroll: true });
+    await focusYours(p.id);
   }
   /** "Update" beside one's own proposal in "Waiting for you": the press its page has. */
   async function bringUp(p: SnapProposal) {
@@ -850,7 +869,7 @@
     if (!landed(out, p, "update")) return;
     toaster?.show(`#${p.id} is on the current text.`);
     await tick();
-    document.querySelector<HTMLElement>(`[data-yours="${p.id}"]`)?.focus({ preventScroll: true });
+    await focusYours(p.id);
   }
   /** Whether the write is on the record; if not, or not known, what to say about it. */
   function landed(out: Awaited<ReturnType<typeof saveWrite>>, p: SnapProposal, action: "withdraw" | "restore" | "update"): boolean {
@@ -868,20 +887,15 @@
   // `note=<id>` in the link; an id this document does not draw is ignored.
   const noteUnit = $derived(note === undefined ? undefined : units.find((u) => notesOf(u).some((p) => p.id === note))?.first);
   // Once per link: typing on that paragraph takes its unit away and back, which must not scroll the page again.
+  // A link is its document and its note: a proposal that changes two has the same note in each.
   let followed: string | undefined;
   $effect(() => {
     const [unit, id] = [noteUnit, note];
+    const link = `${cur.id}:${id}`;
     if (id === undefined) followed = undefined;
-    else if (unit !== undefined && id !== followed) {
-      followed = id;
-      untrack(
-        () =>
-          void showNotes(unit, [id], "center").then(() =>
-            document
-              .querySelector<HTMLElement>(`[data-unit="${unit}"] .notes [data-proposal-id="${id}"] .note-head`)
-              ?.focus({ preventScroll: true }),
-          ),
-      );
+    else if (unit !== undefined && link !== followed) {
+      followed = link;
+      untrack(() => void showNotes(unit, [id], "nearest").then(() => toNoteHead(unit, id)));
     }
   });
 
@@ -1217,6 +1231,7 @@
     ),
   );
   const aboveOwn = $derived(yours.length + mySuggestions.length > 0);
+  const manyYours = $derived(yours.length + mySuggestions.length > 5);
   $effect(() => {
     const who = $session;
     const setId = set.id;
@@ -1443,6 +1458,8 @@
   let reopening = $state<ReturnType<typeof unsentDraftAt>>(null);
   // Where the page was before a Contents jump, so one button can return there (the address bar holds no scroll position).
   let cameFrom = $state<number | null>(null);
+  // Where the contents panel stands beside the text, the way back is in it; a strip over the text cut a line in half.
+  const railShown = new MediaQuery("min-width: 48rem");
   // A meeting that starts or ends moves the reader by itself: the way back from before it means nothing.
   const inMeeting = $derived(!!meeting);
   $effect(() => {
@@ -1565,19 +1582,40 @@
   });
 </script>
 
+{#snippet moreYours()}
+  {@const more = yours.length + mySuggestions.length - 4 - yours.slice(4).filter((p) => restorable(set, p)).length}
+  {#if manyYours && more > 0}
+    {@const open = allYours === set.id}
+    <li class="above-action">
+      <button type="button" class="btn is-plain" aria-expanded={open} onclick={() => (allYours = open ? undefined : set.id)}>
+        {open ? "Show fewer" : `${more} more`}
+      </button>
+    </li>
+  {/if}
+{/snippet}
+
 {#snippet contents(inRail: boolean)}
   <div class="rail-body">
     <!-- The document's name where the eye is once the page has scrolled, and the way to another (DESIGN §8). -->
     <div class="rail-doc">
       {#if edit || set.documents.length < 2}<p>{titleOf(cur.id)}</p>
       {:else if set.documents.length <= 4}
-        <div class="seg" role="group" aria-label="Text shown">
+        <div class="seg" role="group" aria-label={inRail ? "Document" : "Text shown"}>
           {#each set.documents as d (d.id)}
             <button type="button" aria-pressed={d.id === cur.id} title={titleOf(d.id)} onclick={() => showDoc(d.id)}>
               {shortTitles.get(d.id)}
             </button>
           {/each}
         </div>
+      {:else if inRail}
+        <ChoicePicker
+          label="Document"
+          searchLabel="Find a document"
+          value={cur.id}
+          options={set.documents.map((d) => ({ value: d.id, label: titleOf(d.id) }))}
+          nativeForShortList
+          onChoose={showDoc}
+        />
       {:else}
         <select class="input" aria-label="Text shown" value={cur.id} onchange={(e) => showDoc(e.currentTarget.value)}>
           {#each set.documents as d (d.id)}<option value={d.id}>{titleOf(d.id)}</option>{/each}
@@ -1601,6 +1639,11 @@
         />
       {/if}
     </div>
+    {#if inRail && railShown.current && cameFrom !== null && !edit}
+      <div class="way-back">
+        <button type="button" class="btn is-plain" onclick={goBack}>Back to where you were</button>
+      </div>
+    {/if}
   </div>
 {/snippet}
 
@@ -1884,15 +1927,18 @@
     />
   {/if}
   <div class="workspace">
-    {#if !edit && set.documents.length >= 2 && set.documents.length <= 4}
+    <!-- One switch on a screen: where the contents panel stands beside the text, the switch is the one in it. -->
+    {#if !edit && !railShown.current && set.documents.length >= 2 && set.documents.length <= 4}
       <div class="scroll-x doc-switch no-print">
         <div class="seg" role="group" aria-label="Document">
           {#each set.documents as d (d.id)}
-            <button type="button" aria-pressed={d.id === cur.id} onclick={() => showDoc(d.id)}>{titleOf(d.id)}</button>
+            <button type="button" aria-pressed={d.id === cur.id} title={titleOf(d.id)} onclick={() => showDoc(d.id)}>
+              {shortTitles.get(d.id)}
+            </button>
           {/each}
         </div>
       </div>
-    {:else if !edit && set.documents.length > 4}
+    {:else if !edit && !railShown.current && set.documents.length > 4}
       <div class="doc-switch no-print">
         <ChoicePicker
           label="Document"
@@ -1906,7 +1952,7 @@
     {/if}
     <nav class="rail no-print" aria-label="Contents">{@render contents(true)}</nav>
     <div>
-      {#if cameFrom !== null && !edit}
+      {#if cameFrom !== null && !edit && !railShown.current}
         <div class="sticky-tools is-back no-print">
           <button type="button" class="btn is-plain" onclick={goBack}>Back to where you were</button>
         </div>
@@ -2079,9 +2125,10 @@
                 <div role="group" aria-label="Yours">
                   <span class="meta">Yours</span>
                   <ul class="above-rows">
-                    {#each yours as p (p.id)}
+                    {#each yours as p, i (p.id)}
                       {@const elsewhere = otherDocument(set.config.documents, changesIn(p), cur.id)}
-                      <li class="waiting-line">
+                      {#if i === 4}{@render moreYours()}{/if}
+                      <li class="waiting-line" hidden={foldedYours(i, p)}>
                         <span>
                           <a data-yours={p.id} href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a><span
                             class="meta"
@@ -2104,10 +2151,11 @@
                         {/if}
                       </li>
                     {/each}
-                    {#each mySuggestions as s (s.key)}
+                    {#each mySuggestions as s, j (s.key)}
                       {@const on = "ideaId" in s.to ? undefined : set.proposals.find((p) => "proposal" in s.to && p.id === s.to.proposal)}
                       {@const elsewhere = on && otherDocument(set.config.documents, changesIn(on), cur.id)}
-                      <li class="waiting-line">
+                      {#if yours.length + j === 4}{@render moreYours()}{/if}
+                      <li class="waiting-line" hidden={foldedYours(yours.length + j)}>
                         <span>
                           <a
                             href={hashFor(
@@ -2235,6 +2283,7 @@
                   </div>
                   <div class="notes no-print">
                     {#each row.notes as p (p.id)}
+                      {@const how = offIds.has(p.id) ? null : typeOn(set, p, cur.id, wordingRange(p, u), typist)}
                       <ProposalNote
                         {set}
                         {p}
@@ -2263,9 +2312,8 @@
                         waits={(q) => waitsFor(set, q, typist)}
                         onWithdraw={isOwn(p, typist) && withdrawable(set, p) ? () => void setWithdrawn(p, "withdraw", u.last) : undefined}
                         byPage={withdrawsOnPage(p)}
-                        onChange={!offIds.has(p.id) && typeOn(set, p, cur.id, wordingRange(p, u), typist)
-                          ? () => void changeWording(p, ...wordingRange(p, u))
-                          : undefined}
+                        onChange={how ? () => void changeWording(p, ...wordingRange(p, u)) : undefined}
+                        suggestOnly={!!how && !how.save && !how.agree && !how.amend}
                         barred={typist.mayComment &&
                           !typist.mayPropose &&
                           !p.passedFirst &&
@@ -2343,24 +2391,16 @@
   .doc-switch {
     margin-bottom: var(--s-5);
   }
+  /* Under the list, which gives it the room: the entries above do not move when it comes. */
+  .way-back {
+    flex: none;
+    margin-top: var(--s-2);
+  }
   /* A ground of its own: on the page's colour, a line scrolling under the bare button looked cut in half. */
   .sticky-tools.is-back {
     background: var(--surface);
     border-bottom: 0;
     border-radius: var(--r-1);
-  }
-  /* The switch comes before the Contents list in the page, for the keyboard, and stands over the text column beside it. */
-  @media (width >= 48rem) {
-    .workspace:has(> .doc-switch) {
-      grid-template-rows: auto 1fr;
-      row-gap: 0;
-    }
-    .workspace > .doc-switch {
-      grid-area: 1 / 2;
-    }
-    .workspace:has(> .doc-switch) > .rail {
-      grid-area: 1 / 1 / 3 / 2;
-    }
   }
   /* Pinned over the list, which scrolls under it. */
   .rail-doc {

@@ -1,7 +1,9 @@
 import { describe, expect, test } from "vitest";
 import {
   amendmentsLine,
+  clashTail,
   clashWords,
+  documentRules,
   competingChoices,
   decidedTitle,
   eligibleStatuses,
@@ -300,6 +302,65 @@ test("a conflict says what the other proposal does at this place, in the documen
   expect(says(mine, [[1, 5, []]])).toBe("strikes this plank");
   expect(says([[1, 5, []]], [[4, 4, ["Fines are waived."]]])).toBe("adds after this paragraph");
   expect(says([[2, 4, ["Books are cheap."]]], [[3, 3, ["Fines are waived."]]])).toBe("rewrites this paragraph");
+});
+
+test("a conflict names the place once the proposal changes more than one", () => {
+  const set = planks([
+    [
+      "1",
+      [
+        [2, 3, ["Books are cheap."]],
+        [6, 7, ["Parks open at noon."]],
+      ],
+    ],
+    ["2", [[6, 7, ["Parks open at night."]]]],
+    [
+      "3",
+      [
+        [2, 3, ["Books are dear."]],
+        [6, 7, ["Parks never open."]],
+      ],
+    ],
+  ]);
+  expect(clashTail(set, "2", "1")).toBe(", which rewrites this paragraph");
+  expect(clashTail(set, "1", "2")).toBe(" at Rules, “Parks”, which rewrites the paragraph");
+  expect(clashTail(set, "1", "3")).toBe(
+    " at Rules, “Libraries”, which rewrites the paragraph, and at Rules, “Parks”, which rewrites the paragraph",
+  );
+});
+
+test("each changed document has its own adopting rule, the strictest first", () => {
+  const rules = {
+    config: {
+      documents: [
+        { id: "p", title: "Club Policies", structure: { level1: "Part", level2: "Policy" }, default_rule: { label: "Majority" } },
+        {
+          id: "b",
+          title: "Club Bylaws",
+          default_rule: { label: "Two-thirds", detail: "Two-thirds of the votes cast" },
+          amendment_rules: [{ label: "Two-thirds", articles: ["II"] }],
+        },
+      ],
+    },
+  } as unknown as SetSnapshot;
+  const bylaws = { docId: "b", base: splitlines("## Article I – Name\nA.\n\n## Article III – Dues\nB.\n"), edits: [] };
+  const policies = { docId: "p", base: splitlines("## 1. Members\n### 1.2 Records\nKept.\n"), edits: [] };
+  const changed = documentRules(rules, [
+    { ...policies, edits: [[2, 3, ["Kept well."]]] },
+    { ...bylaws, edits: [[4, 5, ["Five."]]] },
+  ]);
+  expect(changed).toEqual([
+    {
+      docId: "b",
+      title: "Bylaws",
+      places: ["Art. III"],
+      label: "Two-thirds",
+      detail: "Two-thirds of the votes cast",
+      exceptional: false,
+    },
+    { docId: "p", title: "Policies", places: ["1. Members"], label: "Majority", exceptional: false },
+  ]);
+  expect(documentRules(rules, [policies, bylaws])).toEqual([]);
 });
 
 test("competing versions are chosen from proposals that change the same place, and those already ticked", () => {

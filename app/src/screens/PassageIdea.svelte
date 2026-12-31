@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { placeOf } from "../../core/compute";
   import { editsOf } from "../../core/merge/difflib";
   import { splitlines } from "../../core/merge/merge";
   import { fmtDateTime, fmtRelative } from "../../core/format";
@@ -52,7 +53,8 @@
   const owed = $derived(missingRequiredHeadings(set.config.template, fileSections));
   const startFiling = (found: IdeaDetail) => {
     filing = found;
-    fileTitle = ""; // the idea is titled from its heading; a proposal is named by the person filing it
+    // Suggested wording comes with its title; a comment's first line, which titles a comment's own wording, is not one.
+    fileTitle = found.title === titleOf(found.question) ? "" : found.draft.title;
     const saved = found.draft.sections;
     fileSections = [
       ...set.config.template
@@ -168,6 +170,10 @@
     };
   });
   const wording = $derived(!!idea?.draft.changes.length && !idea.filed);
+  /** Whose name filing puts on the proposal (SPEC §9), said before it is filed. */
+  const filedUnder = $derived(
+    record?.mine ? "your name" : record?.filedUnderFiler ? `your name, with “Suggested by ${idea?.author}”` : `${idea?.author}’s name`,
+  );
   /** Its wording is on today's text, or placed there, and the reader may file it. */
   const canFileNow = $derived(!!record && !!placed && fileable(record, placed, shaOf));
 
@@ -282,6 +288,17 @@
   {/each}
 {/snippet}
 
+{#snippet resolved(found: IdeaDetail, held: PassageRecord)}
+  {#if found.resolvedBy}
+    <p class="meta">{wording && found.resolvedBy === found.author ? "Taken back" : "Resolved"} by {found.resolvedBy}.</p>
+  {/if}
+  {#if held.canResolve}
+    <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={resolveThread}>
+      {found.resolvedAt ? "Reopen" : held.mine && wording ? "Take back" : "Mark resolved"}
+    </button>
+  {/if}
+{/snippet}
+
 {#snippet filingActions(found: IdeaDetail, held: PassageRecord)}
   {#if found.filed}
     <a class="btn" href={hashFor({ kind: "proposal", set: set.id, id: found.filed.id })}>Open proposal #{found.filed.id}</a>
@@ -315,6 +332,7 @@
         </a>
       </p>
       <h1>{ownWords ? "Comment" : idea.title}</h1>
+      {#if currentAnchor}<p class="meta">{placeOf(set, currentAnchor.docId, currentAnchor.start)}</p>{/if}
       {#if idea.draft.condition}<p class="meta"><DependsLine {set} line={idea.draft.condition} /></p>{/if}
       <p class="meta">
         {idea.author} · <time datetime={idea.at} title={fmtDateTime(idea.at)}>{fmtRelative(idea.at)}</time> · Only people on the committee can
@@ -330,6 +348,8 @@
           <Markdown text={part.text} minHeading={3} />
         {/each}
         {@render filingActions(idea, record)}
+        <!-- A note's own button stands in the note, above its replies; wording with no comment is the note itself. -->
+        {#if !idea.question}{@render resolved(idea, record)}{/if}
       </section>
     {/if}
     <section aria-label="Passage comment">
@@ -338,29 +358,22 @@
         <article class="comment">
           <blockquote><Markdown text={threadQuote(idea)} minHeading={ownWords ? 2 : 3} /></blockquote>
           {#if passageChanged}<p class="help is-state">This passage is from an earlier adopted text.</p>{/if}
-          <Markdown text={idea.question} minHeading={ownWords ? 2 : 3} />
+          <Markdown text={idea.question} minHeading={ownWords ? 2 : 3} comment={set} />
           {#if !idea.draft.changes.length}
             {#each idea.draft.sections.filter((s) => s.text.trim()) as part (part.heading)}
               <p class="label">{part.heading}</p>
               <Markdown text={part.text} minHeading={ownWords ? 2 : 3} />
             {/each}
           {/if}
+          {@render resolved(idea, record)}
         </article>
       {:else}<h2>Replies</h2>{/if}
-      {#if idea.resolvedBy}
-        <p class="meta">
-          {!idea.filed && (wording || !record.replies.length) && idea.resolvedBy === idea.author ? "Taken back" : "Resolved"} by {idea.resolvedBy}.
-        </p>
-      {/if}
-      {#if record.canResolve}
-        <button type="button" class="btn is-plain" disabled={!!$writeRecovery} onclick={resolveThread}>
-          {idea.resolvedAt ? "Reopen" : record.mine && !idea.filed && (wording || !record.replies.length) ? "Take back" : "Mark resolved"}
-        </button>
-      {/if}
       {#each record.replies as item (item.replyId)}
         <article class="comment">
-          <p class="meta">{item.author}</p>
-          <Markdown text={item.body} minHeading={ownWords ? 2 : 3} />
+          <header>
+            <span class="name">{item.author}</span> <time datetime={item.at} title={fmtDateTime(item.at)}>{fmtRelative(item.at)}</time>
+          </header>
+          <Markdown text={item.body} minHeading={ownWords ? 2 : 3} comment={set} />
         </article>
       {/each}
       <form
@@ -423,10 +436,11 @@
       {#if filing}
         <p class="help">
           {visibility === "private"
-            ? "Only signed-in members of this site can read the filed wording and its author."
+            ? "Only signed-in members of this site can read the filed wording."
             : visibility === "redacted"
               ? "Anyone can read the filed wording. The author’s name is hidden."
-              : "Anyone can read the filed wording and its author."}
+              : "Anyone can read the filed wording."}
+          {#if visibility !== "redacted"}It is filed under {filedUnder}.{/if}
           The title, explanation, competing versions, conditions and blank choices are filed with the wording. The passage comment, its replies
           and other suggested wording stay within {set.config.name}.
         </p>

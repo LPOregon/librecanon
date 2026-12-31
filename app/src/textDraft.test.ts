@@ -208,6 +208,23 @@ test("the card keeps a draft's Depends on line, and leaves a draft whose line di
   expect(restore(set, d, { ...parent, condition: "If funded " })).not.toBe("full");
 });
 
+test("the card does not keep a Depends on line that only repeats the record", () => {
+  const d = draft({ mode: "edit" });
+  textDraft.set(d);
+  kept.set(keyOf(d), JSON.stringify({ text: d.text, span: d.span, ground: "x", condition: "If funded" }));
+  change(set, { reason: "Because." }, { ...parent, condition: "If funded" });
+  expect(JSON.parse(kept.get(keyOf(d))!)).not.toHaveProperty("condition");
+});
+
+test("the card keeps the record's line a stored one was typed over", () => {
+  const d = draft({ mode: "edit" });
+  textDraft.set(d);
+  const stored = { text: d.text, span: d.span, ground: "x", condition: "Mine", dependsWas: "Old line" };
+  kept.set(keyOf(d), JSON.stringify(stored));
+  change(set, { reason: "Because." }, { ...parent, condition: "The chair's line" });
+  expect(JSON.parse(kept.get(keyOf(d))!)).toMatchObject({ condition: "Mine", dependsWas: "Old line" });
+});
+
 test("one passage of a change typed on several opens with the others in the full editor, never alone in the card", () => {
   const d = draft({ mode: "new", target: null, filingKey: undefined });
   const alone = { [keyOf(d)]: JSON.stringify({ text: "Typed.", span: d.span, with: "g" }) };

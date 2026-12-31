@@ -120,7 +120,7 @@ test("a result that clashes with a recommended one asks before it can be recorde
   await openNote(page, "5");
   await button(page, "5", "Recommended").click();
   await expect(step(page, "5").locator(".notice")).toHaveText(
-    "Competes with #5-alt (Recommended): both change the same place in the text.",
+    "Conflicts with #5-alt (Recommended): both change the same place in the text.",
   );
   await expect(button(page, "5", "Record anyway")).toBeFocused();
   await expect(step(page, "5").getByRole("link", { name: "Open #5-alt" })).toBeVisible();

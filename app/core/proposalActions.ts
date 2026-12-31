@@ -30,6 +30,7 @@ export type Offered =
   | "place"
   | "relate"
   | "title"
+  | "condition"
   | "outcome"
   | "withdraw"
   | "restore";
@@ -179,6 +180,8 @@ export function offersOn(
   offer("place", chair && open && placementOf(set, p) !== null);
   // The title is a label, not the wording decided on; not while the vote is open, nor on a report signed under it (SPEC §5).
   offer("title", chair && open && !report && (!p.locked || decidedLock));
+  // Before the decision the line is its author's; an amendment has none.
+  offer("condition", chair && open && !report && decidedLock && p.parentId === undefined);
   offer("relate", chair && open && !decidedLock && !report && competingChoices(set, p, p.alternatives).length > 0);
   offer("withdraw", (author || chair) && withdrawable(set, p));
   offer("restore", (author || chair) && restorable(set, p));

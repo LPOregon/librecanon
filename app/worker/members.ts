@@ -52,6 +52,7 @@ export const REWRITTEN = [
   "status_events.recorder_fingerprint",
   "report_rationales.submitter_fingerprint",
   "report_rationales.acceptor_fingerprint",
+  "report_rationales.decliner_fingerprint",
   "minority_reports.declarer_fingerprint",
   "rankings.fingerprint",
   "minority_signers.fingerprint",

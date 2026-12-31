@@ -19,7 +19,7 @@
   import DependsLine from "../DependsLine.svelte";
   import { mayComment, mayPropose, session } from "../../core/session";
   import Markdown from "../Markdown.svelte";
-  import { minorityPointer, rationaleFor } from "../../core/editionOutput";
+  import { blockAlsoLine, minorityPointer, rationaleFor } from "../../core/editionOutput";
   import {
     appliedRationales,
     behindInPackage,
@@ -27,7 +27,6 @@
     docTitle as docTitleOf,
     notRecommended,
     packageEntries,
-    alsoLine,
     proposalEntry,
     reserveLine,
     packageList,
@@ -51,7 +50,8 @@
   import WriteMinority from "./WriteMinority.svelte";
   import StatusChip from "../StatusChip.svelte";
   import { answerable, isNoChange, moreSigners, NO_CHANGE_ASK, ruleFor, signerLine, waitingForSigners } from "../../core/minority";
-  import { askedSentence, asksAdoption, ASKS_ADOPTION, recordedBy } from "../../core/decision";
+  import { askedSentence, asksAdoption, ASKS_ADOPTION, recordedBy, standingDecision } from "../../core/decision";
+  import { toDecide } from "../../core/meeting";
   import { BEHIND } from "../../core/interim";
 
   let {
@@ -74,17 +74,19 @@
   const history = $derived(editionHistory(yearEditions(set)));
   const earlierYears = $derived(previousYears(set));
   const waiting = $derived(waitingForSigners(snapshot, set));
-  // A hash link would be read as a route: move to the section by hand.
-  const toEditions = (event: MouseEvent) => {
-    event.preventDefault();
-    const heading = document.getElementById(history.length ? "published-editions" : "previous-years");
-    heading?.scrollIntoView({ block: "start" });
-    heading?.focus({ preventScroll: true });
-  };
+  const toEditions = (event: MouseEvent) => toSection(event, history.length ? "published-editions" : "previous-years");
   // The live draft prints with whose record it is and a page count on every page; a published edition does the same in PublishedEdition.
-  $effect(() =>
-    installPageRules(["draft", "composite"], recordHeader(snapshot.organization?.name, set.config), "Live draft — not a published edition"),
-  );
+  // The full text's warning shares the header's one box: in a box of its own beside it, the two broke into ragged columns.
+  $effect(() => {
+    const header = recordHeader(snapshot.organization?.name, set.config);
+    const bottom = "Live draft — not a published edition";
+    const warning = "Unofficial full text as amended — not adopted text";
+    const removers = [
+      installPageRules(["draft"], header, bottom),
+      installPageRules(["composite"], [header, warning].filter(Boolean).join(" · "), bottom),
+    ];
+    return () => removers.forEach((remove) => remove());
+  });
   const listed = (slug: string) => history.some((e) => e.slug === slug);
   let writing = $state(false);
   const mayWriteMinority = $derived(mayPropose($session, set.id) && ruleFor(snapshot, set).allowed && answerable(set).length > 0);
@@ -149,21 +151,56 @@
       todo.citations.length,
   );
   const standing = $derived(standingOf(set, undefined, snapshot));
-  // A Final's own name already says "Final"; do not print it twice.
-  const editionLabel = (e: (typeof history)[number]) =>
-    e.name.toLowerCase().includes(editionDesignation(e).toLowerCase()) ? e.name : `${e.name} · ${editionDesignation(e)}`;
+  // The designation comes first, so drafts with one long title are told apart; a name that begins with it does not print it twice.
+  const editionLabel = (e: (typeof history)[number]) => {
+    const designation = editionDesignation(e);
+    return e.name.toLowerCase().startsWith(designation.toLowerCase()) ? e.name : `${designation} · ${e.name}`;
+  };
   // Once the Final is out, an interim report has nothing left to say.
   const hasFinal = $derived(history.some((e) => e.designation === "final"));
   const amendmentWords = $derived(`${standing.amendments.length} ${standing.amendments.length === 1 ? "amendment" : "amendments"}`);
-  // "3 still to decide, and 2 amendments"; with no proposal left, "2 amendments still to decide". An item held over is named after it.
-  const toDecideWords = $derived.by(() => {
-    const left = standing.undecided.length || (standing.amendments.length ? amendmentWords : null);
-    if (left !== null) return `${left} still to decide`;
+  // With nothing left to count. An item held over is named before this.
+  const nothingWords = $derived.by(() => {
     if (set.proposals.length === 0) return "no proposals yet";
     return standing.held.length ? "nothing else to decide" : "nothing left to decide";
   });
-  const moreAmendments = $derived(standing.undecided.length && standing.amendments.length ? `, and ${amendmentWords}` : "");
   const unsettledText = $derived(todo.blanks.length + todo.alternatives.length + todo.overlaps.length > 0);
+  // A decision reopened with no result recorded since: the item left the report with no one having decided against it (SPEC §5 Reconsider).
+  // One held over is listed as that.
+  const reopened = $derived(
+    set.proposals.flatMap((p) => {
+      if (!toDecide(set, p) || standingDecision(set, p) || standing.held.some((h) => h.p === p)) return [];
+      const reopening = p.statusHistory.findLast((e) => e.reconsiders !== undefined);
+      const was = reopening && p.statusHistory.find((e) => e.id === reopening.reconsiders);
+      if (!reopening || !was) return [];
+      const def = set.config.statuses.find((s) => s.id === was.status);
+      const agreed = (p.parentId ? def?.enables_fold : def?.in_package) === true;
+      return [{ p, agreed, label: def?.label ?? was.status, date: was.date, why: reopening.note?.replace(/\.$/, "") }];
+    }),
+  );
+  const agreedAgain = $derived(reopened.filter((r) => r.agreed).map((r) => r.p.id));
+  // Listed under "Reopened, not decided again", and so in neither list of what was never decided.
+  const reopenedIds = $derived(new Set(reopened.map((r) => r.p.id)));
+  const neverDecided = $derived(todo.undecided.filter((p) => !reopenedIds.has(p.id)));
+  const unsettled = $derived(todo.unsettled.filter(({ p }) => !reopenedIds.has(p.id)));
+  // Amendments to an item of the report that have no decision: the wording it shows can still change.
+  const waitingOn = (id: string) => todo.unsettled.filter((x) => !x.folds && x.parent === id).map((x) => x.p.id);
+  // Where "N amendments" leads: the chair's lists where there is one, else the line under the first item that has one.
+  const amendmentsAt = $derived.by(() => {
+    if (canPublish && entries.length > 0) {
+      if (unsettled.length) return "amendments-to-settle";
+      if (neverDecided.some((p) => p.parentId)) return "undecided-proposals";
+    }
+    const item = view === "report" && behind.length === 0 ? entries.find(({ p }) => waitingOn(p.id).length) : undefined;
+    return item && `amendment-waiting-${item.p.id}`;
+  });
+  // A hash link would be read as a route: move by hand.
+  const toSection = (event: MouseEvent, id: string | undefined) => {
+    event.preventDefault();
+    const at = id ? document.getElementById(id) : null;
+    at?.scrollIntoView({ block: "start" });
+    at?.focus({ preventScroll: true });
+  };
   // A number in the standing opens the proposal's note in the text, where the chair's step is; an amendment, or a proposal that changes no text, has none.
   // By proposal, the document that draws its note: the link must open that one.
   const noted = $derived(new Map(set.documents.flatMap((d) => notedProposals(set, d.id).map((p) => [p.id, d.id] as const)).reverse()));
@@ -184,7 +221,7 @@
   const packageLabels = $derived(set.config.statuses.filter((s) => s.in_package).map((s) => s.label));
   const docTitle = (id: string) => docTitleOf(set, id);
   /** What follows the status chip on a decision line. */
-  const also = $derived(new Map(entries.map(({ p }) => [p.id, alsoLine(set, p)])));
+  const also = $derived(new Map(entries.map(({ p }) => [p.id, blockAlsoLine(set, p)])));
   // A passage can start or end on a blank line the merge kept; a blank is not wording, and would print as an empty paragraph after "Current:".
   const shown = (lines: string[], none: string) => {
     const text = lines.filter((l) => l.trim());
@@ -255,7 +292,7 @@
         {@const own = proposalEntry(set, q)}
         <section aria-label={`Minority report #${q.id}`}>
           <h3>Minority report #{q.id} — {q.title}</h3>
-          {#if q.condition}<p><DependsLine {set} line={q.condition} label="Condition" /></p>{/if}
+          {#if q.condition}<p><DependsLine {set} line={q.condition} /></p>{/if}
           <p>
             {#if asksAdoption(q)}
               {ASKS_ADOPTION}
@@ -385,9 +422,9 @@
 
 {#snippet editionRow(item: (typeof history)[number])}
   <li>
-    <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{editionLabel(item).slice(
-      item.name.length,
-    )}{DOT}{unbroken(`published ${fmtDate(item.date)}`)}
+    <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{editionLabel(item)}</a>{DOT}{unbroken(
+      `published ${fmtDate(item.date)}`,
+    )}
   </li>
 {/snippet}
 <!-- Where a reader who finds nothing in the report yet can go: this year's newest edition, else the newest of an earlier year. -->
@@ -398,6 +435,13 @@
       Last published: <a href={hashFor({ kind: "reports", set: set.id, edition: item.slug })}>{item.name}</a>{year ? ` (${year})` : ""}
     </p>{/if}
 {/snippet}
+
+{#snippet amendmentCount()}{#if amendmentsAt}<a
+      href={hashFor({ kind: "reports", set: set.id })}
+      onclick={(event) => toSection(event, amendmentsAt)}
+    >
+      {amendmentWords}
+    </a>{:else}{amendmentWords}{/if}{/snippet}
 
 {#snippet note(id: string)}<a href={noteHref(id)}>#{id}</a>{/snippet}
 {#snippet noteList(group: string[])}{#each group as id, i (id)}{i === 0 ? "" : i === group.length - 1 ? " and " : ", "}{@render note(
@@ -429,15 +473,15 @@
     <section class="no-print standing" aria-label="Where things stand">
       <p>
         <strong>Where things stand:</strong>
-        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{#if out.adopted.length}{`${out.adopted.length} already in the adopted text, `}{/if}{toDecideWords}{moreAmendments}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}{#if standing.held.length > 3}{`, ${standing.held.length} held over: `}{#each heldByDate(standing.held) as g, j (g.to)}{j
+        {#each standing.inReport as g (g.id)}{`${g.proposals.length} ${g.label}, `}{/each}{#if out.adopted.length}{`${out.adopted.length} already in the adopted text, `}{/if}{#if declined.length}{`${declined.length} not recommended, `}{/if}{#if standing.held.length > 3}{`${standing.held.length} held over (`}{#each heldByDate(standing.held) as g, j (g.to)}{j
               ? "; "
               : ""}{#each g.items as { p }, i (p.id)}{i ? ", " : ""}{@render note(
                 p.id,
-              )}{/each}{` until ${fmtDate(g.to)}`}{/each}{:else if standing.held.length}{`, ${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
+              )}{/each}{` until ${fmtDate(g.to)}`}{/each}{`), `}{:else if standing.held.length}{`${standing.held.length} held over (`}{#each standing.held as { p, to }, i (p.id)}{i
               ? ", "
               : ""}{@render note(
               p.id,
-            )}{` until ${fmtDate(to)}`}{/each}){/if}.{#if standing.minority.length}{` ${standing.minority.length} minority ${standing.minority.length === 1 ? "report" : "reports"}, signed.`}{/if}{#if waiting.length}{` ${waiting.length === 1 ? `1 minority report ${moreSigners(waiting[0]!.needs)}` : `${waiting.length} minority reports need more signers`}.`}{/if}
+            )}{` until ${fmtDate(to)}`}{/each}{`), `}{/if}{#if standing.undecided.length}{`${standing.undecided.length} still to decide`}{#if standing.amendments.length}{`, and `}{@render amendmentCount()}{/if}{:else if standing.amendments.length}{@render amendmentCount()}{` still to decide`}{:else}{nothingWords}{/if}{#if standing.voting.length}{` (${standing.voting.length} with the vote open)`}{/if}.{#if standing.minority.length}{` ${standing.minority.length} minority ${standing.minority.length === 1 ? "report" : "reports"}, signed.`}{/if}{#if waiting.length}{` ${waiting.length === 1 ? `1 minority report ${moreSigners(waiting[0]!.needs)}` : `${waiting.length} minority reports need more signers`}.`}{/if}
       </p>
       {#if entries.length === 0}
         {#if illustration}<p>Nothing is in the report yet. It fills in as the chair records decisions.</p>
@@ -474,7 +518,14 @@
                 : ""}{@render noteList(group)} change the same words{/each}.
           </p>
         {/if}
-        {#if blockers === 0 && !unsettledText}<p>Nothing blocks publishing what is in the report so far.</p>{/if}
+        {#if blockers === 0 && !unsettledText && !agreedAgain.length}<p>Nothing blocks publishing what is in the report so far.</p>{/if}
+      {/if}
+      {#if agreedAgain.length}
+        <p>
+          {agreedAgain.length === 1 ? "1 item agreed earlier is open again" : `${agreedAgain.length} items agreed earlier are open again`}: {@render noteList(
+            agreedAgain,
+          )}.
+        </p>
       {/if}
     </section>
     {#if out.adopted.length}
@@ -591,12 +642,12 @@
               </ul>
             </section>
           {/if}
-          {#if todo.unsettled.length}
+          {#if unsettled.length}
             <section aria-label="Amendments still to settle">
-              <h4>Amendments still to settle</h4>
+              <h4 id="amendments-to-settle" tabindex="-1">Amendments still to settle</h4>
               <p>The recommended wording can still change.</p>
               <ul>
-                {#each todo.unsettled as { p, parent, folds } (p.id)}
+                {#each unsettled as { p, parent, folds } (p.id)}
                   <li>
                     <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}{folds
                       ? "adopted, not yet folded into"
@@ -606,9 +657,23 @@
               </ul>
             </section>
           {/if}
-          {#if todo.undecided.length}
+          {#if reopened.length}
+            <section aria-label="Reopened, not decided again">
+              <h4>Reopened, not decided again</h4>
+              <ul>
+                {#each reopened as { p, label, date, why } (p.id)}
+                  <li>
+                    <a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a>{DOT}was {label}{date
+                      ? ` on ${fmtDate(date)}`
+                      : ""}, reopened{why ? ` (${why})` : ""}, not decided again
+                  </li>
+                {/each}
+              </ul>
+            </section>
+          {/if}
+          {#if neverDecided.length}
             <section aria-label="Proposals with no recorded decision">
-              <h4>Proposals with no recorded decision</h4>
+              <h4 id="undecided-proposals" tabindex="-1">Proposals with no recorded decision</h4>
               <p>
                 Open, and not among the recommended proposals or the amendments to them. <a
                   href={hashFor({ kind: "set", set: set.id, filter: "pending" })}
@@ -617,7 +682,7 @@
                 </a>.
               </p>
               <ul>
-                {#each todo.undecided as p (p.id)}
+                {#each neverDecided as p (p.id)}
                   <li><a href={hashFor({ kind: "proposal", set: set.id, id: p.id })}>#{p.id} {p.title}</a></li>
                 {/each}
               </ul>
@@ -669,7 +734,12 @@
     <div class="no-print group">
       <!-- The one reading is marked busy, not disabled: a disabled button drops focus. A second press makes no second file. -->
       <div class="no-print toolbar">
-        {#if canPublish}<PublishEdition {set} {snapshot} {illustration} />{/if}
+        {#if canPublish}<PublishEdition
+            {set}
+            {snapshot}
+            {illustration}
+            amendments={todo.unsettled.filter((x) => !x.folds).map((x) => x.p.id)}
+          />{/if}
         {#if !hasFinal}<button
             type="button"
             class="btn is-wrap"
@@ -683,7 +753,7 @@
         <button
           type="button"
           class="btn is-wrap"
-          title="Download the report with its comments, a data file of everything you can read, and a list of the files."
+          title="Download the report with the comments on every proposal, the committee’s record as data, and a list of the files. Notes on the adopted text and suggested wordings are not in it."
           aria-busy={downloading === "zip"}
           disabled={downloading === "docx"}
           onclick={() => downloadInterim("zip")}
@@ -840,11 +910,11 @@
               <CitationWarnings {set} warnings={illustrated.citations} />
             </section>
           {/if}
-          {#each entries as { p, decision, placement, wordingProblem, passages, numberingProblems, citations }, position (p.id)}
+          {#each entries as { p, decision, placement, procedure, wordingProblem, passages, numberingProblems, citations }, position (p.id)}
             {#if parts.has(position)}<h2>{parts.get(position)}</h2>{/if}
             <article>
               <h3>#{p.id} — {p.title}</h3>
-              {#if p.condition}<p><DependsLine {set} line={p.condition} label="Condition" /></p>{/if}
+              {#if p.condition}<p><DependsLine {set} line={p.condition} /></p>{/if}
               {#if placement?.placement === "reserve" && !placement.vote}<p class="meta">If time permits</p>{/if}
               {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
               {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
@@ -865,6 +935,15 @@
                         editionPlacementText({ ...placement.vote, ...(placement.vote.date && { date: fmtDate(placement.vote.date) }) }),
                       )}
                 </p>{/if}
+              {#if waitingOn(p.id).length}
+                {@const pending = waitingOn(p.id)}
+                <p class="meta" id={`amendment-waiting-${p.id}`} tabindex="-1">
+                  {pending.length > 1 ? "Amendments are" : "An amendment is"} not yet decided: {#each pending as amendment, i (amendment)}{i
+                      ? ", "
+                      : ""}<a href={hashFor({ kind: "proposal", set: set.id, id: amendment })}>#{amendment}</a>{/each}.
+                </p>
+              {/if}
+              {#if procedure}<ProcBadge label={procedure.label} detail={procedure.detail} />{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
               {@render changes(p, passages)}
               {#if also.get(p.id)}<p>{also.get(p.id)}</p>{/if}
@@ -893,7 +972,7 @@
             {@const single = wordingProblem ? undefined : combineSet(set, [p.id])}
             <article>
               <h3>#{p.id} — {p.title}</h3>
-              {#if p.condition}<p><DependsLine {set} line={p.condition} label="Condition" /></p>{/if}
+              {#if p.condition}<p><DependsLine {set} line={p.condition} /></p>{/if}
               {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
               {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}
@@ -1017,6 +1096,15 @@
   .views {
     margin: var(--s-5) 0;
   }
+  /* Three long names wrapped to two rows on a phone did not read as one choice: one to a row. */
+  @media screen and (width < 42rem) {
+    .views :global(.seg) {
+      display: grid;
+    }
+    .views :global(.seg label) {
+      justify-content: center;
+    }
+  }
   .compare {
     margin-top: var(--s-4);
   }
@@ -1043,16 +1131,12 @@
       color: inherit;
       text-decoration: none;
     }
-    /* The document's name stays with its first change. */
-    #notice h4 {
+    /* An item's heading, and the lines under it, stay with its first change; so does a document's name. */
+    article > h3,
+    article > p,
+    #notice h4,
+    #report h4 {
       break-after: avoid;
-    }
-  }
-
-  @page composite {
-    margin-top: 16mm;
-    @top-center {
-      content: "Unofficial full text as amended — not adopted text";
     }
   }
 

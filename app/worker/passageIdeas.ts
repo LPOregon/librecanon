@@ -2,6 +2,7 @@ import { CONSIDERING_BELOW } from "./lifecycle";
 import { deriveState, type Lock, type StatusConfig } from "../core/deriveState";
 import { nextLetter } from "../core/ids";
 import { namesReader } from "../core/mentions";
+import { editsOf } from "../core/merge/difflib";
 import { splitlines } from "../core/merge/merge";
 import {
   IDEA_ID,
@@ -119,7 +120,7 @@ export type PassageTarget = RevisionRow & {
   id: string;
   number: number | null;
   current_rev: number;
-  /** The oldest revision with this one's wording: only `relate` revisions (alternatives) follow it. */
+  /** The oldest revision with this one's wording: only `relate`, `title` and `condition` revisions follow it. */
   wording_from: number;
   filed_rev: number | null;
   parent_id: string | null;
@@ -127,6 +128,8 @@ export type PassageTarget = RevisionRow & {
   proposer_fingerprint: string | null;
   /** The proposer is still a member or the chair here. */
   proposer_votes: number;
+  /** Who saved revision 1: filing can move `proposer_name` to whoever filed (SPEC §9). */
+  writer_name: string;
   state: string;
   lock_state: Lock;
   passed_first: string | null;
@@ -161,11 +164,10 @@ type SuggestionRow = {
   withdrawn: number;
   mine: number;
   applied_reason?: string | null;
-  reworded_rev?: number | null;
 };
 type SummaryRow = Pick<
   PassageTarget,
-  "id" | "number" | "title" | "proposer_name" | "created_at" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at" | "quote"
+  "id" | "number" | "title" | "writer_name" | "created_at" | "doc_id" | "base_sha" | "start_line" | "end_line" | "resolved_at" | "quote"
 > & {
   idea_id: string;
   earlier_text?: string | null;
@@ -179,14 +181,16 @@ type SummaryRow = Pick<
 /** With `proposals p`: its proposer is a member or the chair of the set. */
 export const PROPOSER_VOTES =
   "EXISTS (SELECT 1 FROM member_roles h WHERE h.set_id = p.set_id AND h.fingerprint = p.proposer_fingerprint AND h.role IN ('member', 'chair'))";
+/** With `proposals p`: who wrote revision 1. */
+const WRITER_NAME = "(SELECT f.editor_name FROM proposal_revisions f WHERE f.set_id = p.set_id AND f.proposal_id = p.id AND f.rev = 1)";
 // With its vote open the current revision is still the wording being voted on: only the committee's own acts write one then (SPEC §5).
-const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, ${PROPOSER_VOTES} AS proposer_votes, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason NOT IN ('relate', 'title')) AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
+const TARGET_ROWS = `SELECT p.id, p.number, p.current_rev, p.filed_rev, p.parent_id, ${WRITER_NAME} AS writer_name, p.proposer_name, p.proposer_fingerprint, p.state, p.lock_state, p.passed_first, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared, ${PROPOSER_VOTES} AS proposer_votes, r.*, (SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev <= r.rev AND w.reason NOT IN ('relate', 'title', 'condition')) AS wording_from, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.question, i.quote, i.resolved_by, i.resolved_at
   FROM proposals p
   JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
   LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id`;
 
 const SUGGESTIONS =
-  "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, start_column, end_column, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, withdrawn, (author_fingerprint = ?1) AS mine, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason, (SELECT MAX(r.rev) FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev > passage_suggestions.applied_rev AND r.reason IN ('edit', 'fold', 'agree')) AS reworded_rev FROM passage_suggestions";
+  "SELECT suggestion_id, source_rev, doc_id, source_sha, start_line, end_line, start_column, end_column, excerpt, replacement, author_name, created_at, reviewed_by, reviewed_at, applied_rev, offered_id, withdrawn, (author_fingerprint = ?1) AS mine, (SELECT r.reason FROM proposal_revisions r WHERE r.set_id = passage_suggestions.set_id AND r.proposal_id = passage_suggestions.proposal_id AND r.rev = passage_suggestions.applied_rev) AS applied_reason FROM passage_suggestions";
 
 export function storedDraft(row: RevisionRow): Draft {
   return {
@@ -232,7 +236,7 @@ function summary(row: SummaryRow): IdeaSummary {
   return {
     ideaId: row.idea_id,
     title: row.title,
-    author: row.proposer_name,
+    author: row.writer_name,
     at: row.created_at,
     anchor,
     resolvedAt: row.resolved_at,
@@ -260,7 +264,205 @@ function suggestionOf(json: string): NonNullable<IdeaSummary["suggestion"]> {
   return { range: suggestionRangeOf(row), replacement: row.replacement };
 }
 
-function viewSuggestion(row: SuggestionRow): WordingSuggestion {
+const WORD_FIRST = /^[\p{L}\p{N}_]/u;
+const WORD_LAST = /[\p{L}\p{N}_]$/u;
+const RUNS_INTO = /(?:[\p{L}\p{N}_]|\p{N}[.,])$/u;
+const RUNS_ON = /^(?:[\p{L}\p{N}_]|[.,]\p{N})/u;
+
+/**
+ * How often `words` stand in `line` as whole words: "50" is not in "500" or "50,000". Scanned, not matched by a pattern made from the
+ * words: compiling one for each line of a long replacement is the cost.
+ */
+function timesIn(line: string, words: string): number {
+  const starts = WORD_FIRST.test(words);
+  const ends = WORD_LAST.test(words);
+  let count = 0;
+  for (let at = line.indexOf(words); at >= 0;) {
+    const after = at + words.length;
+    const whole = !(starts && RUNS_INTO.test(line.slice(Math.max(0, at - 4), at))) && !(ends && RUNS_ON.test(line.slice(after, after + 4)));
+    if (whole) count++;
+    at = line.indexOf(words, whole ? after : at + 1);
+  }
+  return count;
+}
+
+/** A wording revision's text of one document; null where it changes nothing there. */
+type Wording = { rev: number; reason: string; doc_id: string; text: string | null };
+type HeldLine = { line: string; at: number };
+/** A line the accept put `words` on, as it is followed from revision to revision. */
+type Held = HeldLine & { words: string };
+/** What a revision did to the lines of the one before: all but `head` lines at the start and `tail` at the end, `was`, became `now`. */
+type Step = {
+  head: number;
+  tail: number;
+  was: string[];
+  now: string[];
+  at: Map<string, number>;
+  fresh: HeldLine[];
+  edits?: ReturnType<typeof editsOf>;
+  /** The lines each edit put there, by the edit's number. */
+  blocks?: HeldLine[][];
+};
+
+function stepOf(before: string[], after: string[]): Step {
+  const short = Math.min(before.length, after.length);
+  let head = 0;
+  while (head < short && before[head] === after[head]) head++;
+  let tail = 0;
+  while (tail < short - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+  const was = before.slice(head, before.length - tail);
+  const now = after.slice(head, after.length - tail);
+  const old = new Set(was);
+  const at = new Map<string, number>();
+  const fresh: HeldLine[] = [];
+  now.forEach((line, i) => {
+    if (!at.has(line)) at.set(line, head + i);
+    if (!old.has(line)) fresh.push({ line, at: head + i });
+  });
+  return { head, tail, was, now, at, fresh };
+}
+
+/** One document's wording: each text is split and compared once, and only where something needs it. */
+function read(history: Wording[]): { lines: (i: number) => string[]; step: (i: number) => Step } {
+  const split: string[][] = [];
+  const lines = (i: number): string[] =>
+    i < 0 ? [] : (split[i] ??= history[i]!.text === history[i - 1]?.text ? lines(i - 1) : splitlines(history[i]!.text ?? ""));
+  const steps: Step[] = [];
+  return { lines, step: (i) => (steps[i] ??= stepOf(lines(i - 1), lines(i))) };
+}
+
+/** Above this many lines on both sides together, a changed block is not diffed: it takes too long. */
+const MAX_DIFFED = 400;
+
+/**
+ * What a step put in the block that held line `j` of `was`, and which of those lines stands where it stood. No `block` where the line was
+ * only removed, or where the change is too large to diff; `same` is then the line at its position, if there is one.
+ */
+function blockAt(step: Step, j: number): { block?: HeldLine[]; same?: HeldLine } {
+  const { head, was, now } = step;
+  if (was.length + now.length > MAX_DIFFED) {
+    const at = Math.min(j, now.length - 1);
+    return at < 0 ? {} : { same: { line: now[at]!, at: head + at } };
+  }
+  let shift = head;
+  for (const [n, [from, to, put]] of (step.edits ??= editsOf(was, now)).entries()) {
+    if (j < to) {
+      if (j < from || !put.length) break;
+      const block = ((step.blocks ??= [])[n] ??= put.map((line, k) => ({ line, at: shift + from + k })));
+      return { block, same: block[Math.min(j - from, put.length - 1)]! };
+    }
+    shift += put.length - (to - from);
+  }
+  return {};
+}
+
+const wordsOf = (line: string): string[] => line.match(/[\p{L}\p{N}_]+/gu) ?? [];
+/** How many words of the old line, the followed ones aside, `line` has: whether it is that line said again. */
+function shared(old: string, line: string, words: string): number {
+  const left = wordsOf(old);
+  const drop = (word: string) => {
+    const i = left.indexOf(word);
+    if (i >= 0) left.splice(i, 1);
+    return i >= 0;
+  };
+  wordsOf(words).forEach(drop);
+  return wordsOf(line).filter(drop).length;
+}
+
+/** Whether `line` holds `words` at least `times` times. */
+const stands = (line: string, words: string, times: number): boolean => line.includes(words) && timesIn(line, words) >= times;
+/** Of the `lines`, the one nearest line `near`. */
+const nearest = (lines: HeldLine[], near: number): HeldLine | undefined =>
+  lines.sort((a, b) => Math.abs(a.at - near) - Math.abs(b.at - near))[0];
+
+/** Where line `h`, at `k` before the step, is after it; nothing when the step took its words off it. */
+function follow(step: Step, h: Held, k: number): Held | undefined {
+  const { head, was, now, at, fresh } = step;
+  if (k < head) return { ...h, at: k };
+  if (k >= head + was.length) return { ...h, at: k + now.length - was.length };
+  const kept = at.get(h.line);
+  if (kept !== undefined) return { ...h, at: kept };
+  const times = timesIn(h.line, h.words);
+  const { block, same } = blockAt(step, k - head);
+  if (same && stands(same.line, h.words, times)) return { ...h, ...same };
+  // Another line of what took its place, or any new line where it is only gone, unless it says less of the old one than the line at its
+  // place does.
+  const least = same ? shared(h.line, same.line, h.words) : 0;
+  const found = nearest(
+    (block ?? fresh).filter(({ line }) => stands(line, h.words, times) && (!least || shared(h.line, line, h.words) >= least)),
+    same?.at ?? k,
+  );
+  return found && { ...h, ...found };
+}
+
+/** The index of `line` in `lines`, the nearest to `near` where it is there twice. */
+function indexNear(lines: string[], line: string, near: number): number {
+  for (let off = 0; off < lines.length; off++) {
+    if (lines[near - off] === line) return near - off;
+    if (lines[near + off] === line) return near + off;
+  }
+  return -1;
+}
+
+/** The followed lines and what stands between them, as one stretch of text: while a revision still has it, none of them has changed. */
+const stretch = (lines: string[], held: Held[]): string => {
+  const at = held.map((h) => h.at);
+  return `\n${lines.slice(Math.min(...at), Math.max(...at) + 1).join("\n")}\n`;
+};
+
+/**
+ * The first edit, fold or agreement after the accept at `history[from]` that took any of the accepted `lines` of words off the line it put
+ * them on (SPEC §9), as an index into `history`. Each line is followed from one wording revision to the next: at its own place, then in
+ * what replaced it, and elsewhere only when it is gone from there, so the same words elsewhere, and an Update, count for nothing.
+ */
+function takenOut(history: Wording[], wording: ReturnType<typeof read>, from: number, lines: string[], near: number): number | undefined {
+  const { fresh } = wording.step(from);
+  let held = lines.flatMap((words) => {
+    const put = nearest(
+      fresh.filter(({ line }) => stands(line, words, 1)),
+      near,
+    );
+    return put ? [{ ...put, words }] : [];
+  });
+  let kept = held.length ? stretch(wording.lines(from), held) : "";
+  for (let i = from + 1; held.length && i < history.length; i++) {
+    const { text, reason } = history[i]!;
+    // Nothing among the followed lines changed: the text is not split.
+    if (text === history[i - 1]!.text || `\n${text ?? ""}\n`.includes(kept)) continue;
+    const before = wording.lines(i - 1);
+    const next: Held[] = [];
+    for (const h of held) {
+      const now = follow(wording.step(i), h, indexNear(before, h.line, h.at));
+      if (now) next.push(now);
+      else if (["edit", "fold", "agree"].includes(reason)) return i;
+    }
+    held = next;
+    if (held.length) kept = stretch(wording.lines(i), held);
+  }
+  return undefined;
+}
+
+/** For each accepted suggestion, the first later revision that took the words it put in out again. */
+function rewordings(suggestions: SuggestionRow[], wordings: Wording[]): Map<string, number> {
+  const out = new Map<string, number>();
+  const documents = new Map<string, { history: Wording[]; wording: ReturnType<typeof read> }>();
+  for (const { suggestion_id, doc_id, start_line, replacement, applied_rev } of suggestions) {
+    let doc = documents.get(doc_id);
+    if (!doc) {
+      const history = wordings.filter((w) => w.doc_id === doc_id);
+      documents.set(doc_id, (doc = { history, wording: read(history) }));
+    }
+    const from = doc.history.findIndex((w) => w.rev === applied_rev);
+    if (from < 0) continue;
+    // A removal puts no words in.
+    const lines = replacement.split("\n").filter((words) => words.trim());
+    const gone = doc.history[takenOut(doc.history, doc.wording, from, lines, start_line) ?? -1];
+    if (gone) out.set(suggestion_id, gone.rev);
+  }
+  return out;
+}
+
+function viewSuggestion(row: SuggestionRow, rewordedRev?: number): WordingSuggestion {
   return {
     suggestionId: row.suggestion_id,
     sourceRev: row.source_rev,
@@ -272,7 +474,7 @@ function viewSuggestion(row: SuggestionRow): WordingSuggestion {
     reviewedBy: row.reviewed_by,
     reviewedAt: row.reviewed_at,
     appliedRev: row.applied_rev,
-    ...(row.reworded_rev != null && { rewordedRev: row.reworded_rev }),
+    ...(rewordedRev !== undefined && { rewordedRev }),
     offeredId: row.offered_id,
     ...(row.mine === 1 && { mine: true }),
     disposition: dispositionOf(row),
@@ -309,11 +511,12 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
   if (who instanceof Response) return privately(who);
   const params = new URL(request.url).searchParams;
   const set = params.get("set");
-  const [doc, idea, number] = ["doc", "idea", "number"].map((key) => params.get(key));
+  const [doc, idea, number, brief] = ["doc", "idea", "number", "brief"].map((key) => params.get(key));
   if (
     !set ||
     !SET_ID.test(set) ||
-    [...params].length !== 2 ||
+    [...params].length !== (brief == null ? 2 : 3) ||
+    (brief != null && (brief !== "1" || doc == null)) ||
     [doc, idea, number].filter((value) => value != null).length !== 1 ||
     (doc != null && !SET_ID.test(doc)) ||
     (idea != null && !IDEA_ID.test(idea)) ||
@@ -331,15 +534,47 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
   const scope = `(SELECT p.id FROM proposals p LEFT JOIN passage_ideas i ON i.set_id = p.set_id AND i.proposal_id = p.id WHERE ${filter})`;
   const signed = db.prepare(context).bind(print, set);
   try {
+    // Where the open comments on a document are, and nothing they say: a proposal's page counts them.
+    if (doc != null && brief != null) {
+      const [ctx, result, earlier] = (await db.batch([
+        signed,
+        db
+          .prepare(
+            `SELECT i.doc_id, i.base_sha, i.start_line, i.end_line FROM passage_ideas i
+          JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id AND p.number IS NULL
+          JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
+          JOIN documents d ON d.set_id = i.set_id AND d.id = i.doc_id
+          WHERE i.set_id = ?2 AND i.doc_id = ?3 AND ${access} AND i.resolved_at IS NULL
+          AND NOT EXISTS (SELECT 1 FROM json_each(r.changes_json) e WHERE json_extract(e.value, '$.docId') = i.doc_id) ORDER BY i.idea_id`,
+          )
+          .bind(print, set, doc),
+        db
+          .prepare(
+            `SELECT b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id AND d.sha <> b.sha
+          WHERE b.set_id = ?2 AND b.doc_id = ?3 AND ${access} AND b.sha IN (SELECT base_sha FROM passage_ideas WHERE set_id = ?2 AND doc_id = ?3 AND resolved_at IS NULL)`,
+          )
+          .bind(print, set, doc),
+      ])) as { results: unknown[] }[];
+      const auth = ctx?.results[0] as { role: string | null; dataVersion: number } | undefined;
+      if (!auth?.role) return refuse(403, "forbidden");
+      const texts = new Map((earlier?.results as { sha: string; text: string }[]).map(({ sha, text }) => [sha, text]));
+      const ideas = (result?.results as Parameters<typeof anchorOf>[0][]).map((row) => {
+        const anchor = anchorOf(row);
+        const text = texts.get(row.base_sha);
+        const earlierExcerpt = text ? excerptOf(text, anchor) : undefined;
+        return { anchor, resolvedAt: null, filed: null, ...(earlierExcerpt && { earlierExcerpt }) };
+      });
+      return json({ dataVersion: auth.dataVersion, ideas });
+    }
     if (doc != null) {
       const [ctx, result, named, roster, earlier] = (await db.batch([
         signed,
         db
           .prepare(
-            `SELECT p.id, p.number, p.proposer_name, p.created_at, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.quote, i.resolved_at, b.text AS earlier_text, CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN r.changes_json END AS changes_json, p.number IS NULL AND i.resolved_at IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(r.changes_json) e WHERE json_extract(e.value, '$.docId') = i.doc_id) AS worded, EXISTS (SELECT 1 FROM proposal_revisions a JOIN proposal_revisions z ON z.set_id = a.set_id AND z.proposal_id = a.proposal_id AND z.rev = p.filed_rev WHERE a.set_id = p.set_id AND a.proposal_id = p.id AND a.rev = 1 AND a.editor_fingerprint = ?1 AND z.editor_fingerprint <> ?1) AS filed_for_you, (p.number IS NULL AND p.proposer_fingerprint = ?1) AS mine, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
+            `SELECT p.id, p.number, ${WRITER_NAME} AS writer_name, p.created_at, r.title, i.idea_id, i.doc_id, i.base_sha, i.start_line, i.end_line, i.quote, i.resolved_at, b.text AS earlier_text, CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN r.changes_json END AS changes_json, p.number IS NULL AND i.resolved_at IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(r.changes_json) e WHERE json_extract(e.value, '$.docId') = i.doc_id) AS worded, EXISTS (SELECT 1 FROM proposal_revisions a JOIN proposal_revisions z ON z.set_id = a.set_id AND z.proposal_id = a.proposal_id AND z.rev = p.filed_rev WHERE a.set_id = p.set_id AND a.proposal_id = p.id AND a.rev = 1 AND a.editor_fingerprint = ?1 AND z.editor_fingerprint <> ?1) AS filed_for_you, (p.number IS NULL AND p.proposer_fingerprint = ?1) AS mine, (SELECT COUNT(*) FROM comments c WHERE c.set_id = p.set_id AND c.proposal_id = p.id AND c.committee_only = 1) AS reply_count,
             CASE WHEN p.number IS NULL AND i.resolved_at IS NULL THEN (SELECT json_object('doc_id', s.doc_id, 'source_sha', s.source_sha, 'start_line', s.start_line, 'end_line', s.end_line, 'start_column', s.start_column, 'end_column', s.end_column, 'replacement', s.replacement)
               FROM passage_suggestions s WHERE s.set_id = p.set_id AND s.proposal_id = p.id AND s.doc_id = i.doc_id AND s.source_rev <= p.current_rev
-              AND NOT EXISTS (SELECT 1 FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev > s.source_rev AND w.rev <= p.current_rev AND w.reason NOT IN ('relate', 'title'))
+              AND NOT EXISTS (SELECT 1 FROM proposal_revisions w WHERE w.set_id = p.set_id AND w.proposal_id = p.id AND w.rev > s.source_rev AND w.rev <= p.current_rev AND w.reason NOT IN ('relate', 'title', 'condition'))
               AND s.reviewed_at IS NULL AND s.applied_rev IS NULL AND s.offered_id IS NULL ORDER BY s.rowid DESC LIMIT 1) END AS suggestion_json
           FROM passage_ideas i JOIN proposals p ON p.set_id = i.set_id AND p.id = i.proposal_id
           JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev
@@ -389,7 +624,7 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       return json({ dataVersion: auth.dataVersion, ideas, ...earlierTexts(earlier) });
     }
     const selector = idea ?? Number(number);
-    const [ctx, item, history, internalReplies, suggestions, excerpt, earlier] = (await db.batch([
+    const [ctx, item, history, internalReplies, suggestions, excerpt, earlier, applied] = (await db.batch([
       signed,
       db.prepare(`${TARGET_ROWS} WHERE ${filter}`).bind(print, set, selector),
       db
@@ -414,6 +649,16 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
           `SELECT DISTINCT b.sha, b.text FROM passage_ideas i JOIN proposal_revisions r ON r.set_id = i.set_id AND r.proposal_id = i.proposal_id, json_each(r.changes_json) e
           JOIN base_texts b ON b.set_id = i.set_id AND b.doc_id = json_extract(e.value, '$.docId') AND b.sha = json_extract(e.value, '$.baseSha')
           JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id AND d.sha <> b.sha WHERE i.set_id = ?2 AND i.proposal_id = ${scope}`,
+        )
+        .bind(print, set, selector),
+      // To say which revision took accepted words out: each such document's text alone, from the wording revision before its first accept.
+      db
+        .prepare(
+          `SELECT r.rev, r.reason, d.doc_id, (SELECT json_extract(e.value, '$.text') FROM json_each(r.changes_json) e WHERE json_extract(e.value, '$.docId') = d.doc_id) AS text
+          FROM (SELECT doc_id, MIN(applied_rev) AS first FROM passage_suggestions WHERE set_id = ?2 AND proposal_id = ${scope} AND applied_rev IS NOT NULL AND replacement <> '' GROUP BY doc_id) d
+          JOIN proposal_revisions r ON r.set_id = ?2 AND r.proposal_id = ${scope} AND r.reason NOT IN ('relate', 'title', 'condition')
+          AND r.rev >= COALESCE((SELECT MAX(w.rev) FROM proposal_revisions w WHERE w.set_id = ?2 AND w.proposal_id = r.proposal_id AND w.rev < d.first AND w.reason NOT IN ('relate', 'title', 'condition')), 0)
+          ORDER BY r.rev`,
         )
         .bind(print, set, selector),
     ])) as { results: Record<string, unknown>[] }[];
@@ -453,6 +698,18 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
     const now = canSuggest || canEdit ? await basesNow(db, set, row.parent_id, draft.changes) : undefined;
     const behind = now?.behind === true;
     // Written on a document this wording leaves alone, so no revision says that its text has changed.
+    const canFile =
+      canDraft &&
+      row.idea_id !== null &&
+      row.number === null &&
+      row.state === "open" &&
+      row.lock_state === "draft" &&
+      row.passed_first === null &&
+      row.declared === 0 &&
+      (row.proposer_fingerprint === print || auth.role === "chair");
+    // Whose name filing would put on it, as `fileIdea` decides: the writer's, unless they cannot propose.
+    const filedUnderFiler = canFile && row.proposer_fingerprint !== null && row.proposer_fingerprint !== print && !row.proposer_votes;
+    const reworded = rewordings(suggestions?.results as unknown as SuggestionRow[], (applied?.results ?? []) as unknown as Wording[]);
     const moved = (s: SuggestionRow) =>
       now !== undefined && !draft.changes.some((c) => c.docId === s.doc_id) && now.shas.get(s.doc_id) !== s.source_sha;
     const result: PassageRecord = {
@@ -469,22 +726,15 @@ export async function readPassageIdeas(request: Request, deps: ReadDeps): Promis
       ...(behind && { behind: true as const }),
       canDismiss,
       // Filing is the author's or the set's chair's (SPEC §9), not the chair-only-when-authorless rule of editing.
-      canFile:
-        canDraft &&
-        row.idea_id !== null &&
-        row.number === null &&
-        row.state === "open" &&
-        row.lock_state === "draft" &&
-        row.passed_first === null &&
-        row.declared === 0 &&
-        (row.proposer_fingerprint === print || auth.role === "chair"),
+      canFile,
+      ...(filedUnderFiler && { filedUnderFiler: true as const }),
       canResolve: row.idea_id !== null && (row.proposer_fingerprint === print || auth.role === "chair"),
       ...(row.idea_id !== null && row.proposer_fingerprint === print && { mine: true as const }),
       canSuggest: canSuggest && !behind,
       ...earlierTexts(earlier),
       replies: internalReplies?.results as unknown as IdeaReply[],
       suggestions: (suggestions?.results as unknown as SuggestionRow[]).map((s) => ({
-        ...viewSuggestion(s),
+        ...viewSuggestion(s, reworded.get(s.suggestion_id)),
         ...(moved(s) && { moved: true as const }),
       })),
     };
@@ -900,7 +1150,7 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
   const asked = numbers.map(() => "?").join(", ");
   const bound = [fingerprint, set, ...numbers.map(Number)];
   try {
-    const [roles, activity, own, gone] = (await db.batch([
+    const [roles, activity, own, gone, text] = (await db.batch([
       db.prepare("SELECT role FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2").bind(fingerprint, set),
       db
         .prepare(
@@ -923,6 +1173,23 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
         AND p.state = 'open' AND NOT ${PROPOSER_VOTES} AND p.number IN (${asked}) ORDER BY p.number`,
         )
         .bind(...bound),
+      // Report text (SPEC §5). Without an id, for the set's chair: the decisions with text to accept, "pending" as `stateOf` in
+      // rationale.ts has it: unanswered, not overtaken by a later acceptance, and for a reason the template still has. With one, the
+      // reader's own that a chair declined, their own decline as chair aside, again for a reason still there. The reader's page holds
+      // both to the decision that stands.
+      db
+        .prepare(
+          `SELECT DISTINCT r.proposal_id AS proposal, r.decision_id AS decision, NULL AS id FROM report_rationales r
+        WHERE r.set_id = ?2 AND EXISTS (SELECT 1 FROM member_roles WHERE fingerprint = ?1 AND set_id = ?2 AND role = 'chair')
+        AND r.accepted_at IS NULL AND r.declined_at IS NULL
+        AND COALESCE(r.previous_accepted_id, 0) = (SELECT COALESCE(MAX(a.id), 0) FROM report_rationales a WHERE a.set_id = r.set_id AND a.proposal_id = r.proposal_id AND a.decision_id = r.decision_id AND a.heading = r.heading AND a.accepted_at IS NOT NULL)
+        AND EXISTS (SELECT 1 FROM sets s, json_each(s.config_json, '$.template') t WHERE s.id = r.set_id AND json_extract(t.value, '$.role') = 'rationale' AND json_extract(t.value, '$.heading') = r.heading)
+        UNION ALL SELECT d.proposal_id, d.decision_id, d.id FROM report_rationales d
+        WHERE d.set_id = ?2 AND d.submitter_fingerprint = ?1 AND d.declined_at IS NOT NULL AND d.decliner_fingerprint IS NOT d.submitter_fingerprint AND ${permitted}
+        AND EXISTS (SELECT 1 FROM sets s, json_each(s.config_json, '$.template') t WHERE s.id = d.set_id AND json_extract(t.value, '$.role') = 'rationale' AND json_extract(t.value, '$.heading') = d.heading)
+        ORDER BY proposal, decision, id`,
+        )
+        .bind(fingerprint, set),
     ])) as { results: Record<string, unknown>[] }[];
     const role = roles?.results?.[0]?.["role"] as string | undefined;
     if (!role) return refuse(403, "forbidden");
@@ -931,6 +1198,7 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
       Pick<SuggestionRow, "suggestion_id" | "author_name" | "offered_id" | "mine" | "excerpt" | "replacement"> &
       Parameters<typeof suggestionRangeOf>[0];
     const mayReview = role === "member" || role === "chair";
+    const reports = (text?.results ?? []) as { proposal: string; decision: number; id: number | null }[];
     return json({
       items: ((activity?.results ?? []) as unknown as Activity[]).map((row) => ({
         number: row.number,
@@ -940,6 +1208,8 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
         ...(row.mine === 1 && { mine: true }),
         disposition: dispositionOf(row),
         ...(row.offered_id !== null && { offered: true }),
+        // Where one's own waiting one is, so it can be named; one's own only (SPEC §20).
+        ...(row.mine === 1 && row.reviewed_at === null && row.offered_id === null && { range: suggestionRangeOf(row) }),
         // One's own words, to oneself only (SPEC §20).
         ...(row.mine === 1 &&
           row.offered_id === null &&
@@ -949,7 +1219,11 @@ export async function readSuggestionActivity(request: Request, deps: ReadDeps): 
         ...(mayReview && reviewsSuggestions(row, fingerprint, role) && { author: row.author_name }),
       })),
       ownComments: (own?.results ?? []).map((row) => row["id"]),
-      ...(role === "chair" && { authorless: (gone?.results ?? []).map((row) => row["number"]) }),
+      reportTextDeclined: reports.filter((r) => r.id !== null),
+      ...(role === "chair" && {
+        authorless: (gone?.results ?? []).map((row) => row["number"]),
+        reportText: reports.flatMap(({ proposal, decision, id }) => (id === null ? [{ proposal, decision }] : [])),
+      }),
     });
   } catch {
     return refuse(503, "unavailable");

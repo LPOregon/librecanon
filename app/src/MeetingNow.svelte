@@ -2,6 +2,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { loadMeetingItem } from "../core/client";
+  import { isDecided } from "../core/decision";
+  import { changesIn, otherDocument } from "../core/docLabel";
   import { readMeeting } from "../core/meeting";
   import { decidedOn, itemRoute } from "../core/meetingLine";
   import { meetingOn } from "../core/passageUpdates";
@@ -67,6 +69,10 @@
   const href = $derived(p ? hashFor(itemRoute(set, p.id)) : "");
   const shown = $derived(asks && !!p);
   const decided = $derived(shown ? decidedOn(set, new Date().toLocaleDateString("en-CA")) : 0);
+  // The link opens the Decided filter, which lists every day's.
+  const allDecided = $derived(decided ? set.proposals.filter((x) => x.state === "open" && isDecided(set, x)).length : 0);
+  // Which document it is in, in a set with more than one: a title alone often does not say.
+  const places = $derived(p ? otherDocument(set.config.documents, changesIn(p), "") : undefined);
 
   // The chair's own page marks the item too, and keeps the same pace: another chair or an author may be at work on it.
   const current = $derived(own ? (kept?.cur ?? null) : shown ? item : null);
@@ -92,20 +98,27 @@
     const at = note ?? document.querySelector<HTMLElement>("#content h1");
     if (!at) return;
     if (at !== note) at.tabIndex = -1;
-    at.focus();
+    else at.scrollIntoView({ block: "start" });
+    at.focus({ preventScroll: at === note });
   };
 </script>
 
 <div aria-live="polite" class="now no-print" class:is-on={shown} bind:offsetHeight={height}>
   {#if shown && p}
     <p>
-      <span class="what">Before the committee now: <a {href} onclick={again}>#{p.id} {p.title}</a></span>
+      <span class="what">
+        <span class="lead">Before the committee now:</span>
+        <span class="title">
+          <a {href} onclick={again}>#{p.id} {p.title}</a>{#if places}{" "}({places}){/if}
+        </span>
+      </span>
       {#if decided}
         <a
+          class="count"
           href={hashFor({ kind: "set", set: id, ...($remembered[id] && { sel: $remembered[id] }) })}
           onclick={() => patchListView(id, { ...LIST_VIEW, cycle: undefined, filter: DECIDED })}
         >
-          Decided today: {decided}
+          Decided: {allDecided} ({decided} today)
         </a>
       {/if}
     </p>
@@ -125,11 +138,15 @@
     border-top: 1px solid var(--line);
     font-size: var(--t-small);
   }
+  /* The count keeps the title's row end: wrapping under it, it made the row one line or two and moved the page. */
   p {
     display: flex;
-    flex-wrap: wrap;
-    gap: var(--s-1) var(--s-4);
+    align-items: baseline;
+    gap: var(--s-4);
     margin: 0;
+  }
+  .count {
+    flex: none;
   }
   /* Two lines at most: a very long title must not take the screen. The item's own page has the whole of it. */
   .what {
@@ -140,6 +157,35 @@
     overflow: hidden;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+  /* On a phone the title has the row's width, under the words that lead it, and its two lines are held: a shorter one moves nothing. */
+  @media (width < 48rem) {
+    p {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "lead count" "title title";
+      column-gap: var(--s-4);
+      row-gap: 0;
+    }
+    .what {
+      display: contents;
+    }
+    .lead {
+      grid-area: lead;
+    }
+    .count {
+      grid-area: count;
+    }
+    .title {
+      grid-area: title;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      overflow: hidden;
+      min-height: 2lh;
+      overflow-wrap: anywhere;
+    }
   }
   @media (width >= 48rem) {
     /* The row above keeps the height it has without this one. */

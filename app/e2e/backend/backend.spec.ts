@@ -1372,7 +1372,7 @@ test("words typed on a proposal are still taken after the chair relates a compet
     await expect(editor).toHaveCount(0);
     const own = ownText.getByRole("region", { name: "Your change" });
     await own.getByRole("button", { name: "Save", exact: true }).click();
-    await expect(own.getByRole("alert")).toContainText(`Competing versions of #${first.id} were changed meanwhile.`);
+    await expect(own.getByRole("alert")).toContainText(`#${first.id} was changed meanwhile, but not its wording.`);
     await own.getByRole("button", { name: "Save", exact: true }).click();
     await expect(own).toHaveCount(0);
     const after = (await (await request.get("/api/snapshot", { headers })).json()).sets.find((s: { id: string }) => s.id === set);
@@ -1511,7 +1511,7 @@ template:
   await page.keyboard.press("Escape");
   await publish("2027-final", "Convention packet", "final");
   await expect(page.getByRole("radio", { name: "Full text as amended", exact: true })).toHaveCount(0);
-  await expect(page.getByText(/Full text as amended omitted.*incompatible changes/)).toBeVisible();
+  await expect(page.getByText(/Full text as amended omitted.*conflict with each other/)).toBeVisible();
   const c = await recommend("Offer a late substitute", "forty", "Late recommendation rationale.");
   await publish("2027-supplement-1", "Late supplement");
   await expect(page.getByRole("link", { name: "Final edition" })).toHaveAttribute("href", new RegExp(`#/${set}/reports/2027-final$`));
@@ -1682,7 +1682,7 @@ template:
   await page.goto(`/#/${set}/p/${id}`);
   const section = page.getByRole("region", { name: "Report explanation" });
   await expect(section).toContainText("Blank in the voted wording");
-  await section.getByLabel("Suggest report text for Justification").fill("PENDING-SENTINEL: twenty days gives members time to respond.");
+  await section.getByLabel("Report text for Justification").fill("PENDING-SENTINEL: twenty days gives members time to respond.");
   await section.getByRole("button", { name: /^Send to the committee/ }).click();
   await expect(page.getByRole("status").filter({ hasText: "Sent to the committee." })).toContainText("Sent to the committee.");
   await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText(
@@ -1703,7 +1703,7 @@ template:
   // The chair accepts it, by keyboard.
   await as(page, ADMIN_EMAIL);
   await page.reload();
-  const accept = section.getByRole("button", { name: /^Accept for the Report \(Justification, from Rationale Writer\)/ });
+  const accept = section.getByRole("button", { name: /^Use in the Report in place of Justification \(from Rationale Writer\)/ });
   await accept.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("status").filter({ hasText: "Accepted for the Report." })).toContainText("Accepted for the Report.");
@@ -1735,7 +1735,9 @@ template:
     await as(writer, writerEmail);
     await writer.goto(`/#/${set}/p/${id}`);
     const mine = writer.getByRole("region", { name: "Report explanation" });
-    await mine.getByLabel("Suggest report text for Justification").fill("A correction written before the reconsideration.");
+    await mine
+      .getByLabel("Report text for Justification (replaces the text above in the Report)")
+      .fill("A correction written before the reconsideration.");
     await mine.getByRole("button", { name: /^Send to the committee/ }).click();
     await expect(writer.getByRole("status").filter({ hasText: "Sent to the committee." })).toContainText("Sent to the committee.");
   } finally {
@@ -1757,7 +1759,7 @@ template:
   await page.reload();
   await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText("Out of date");
   await expect(section.getByRole("list", { name: "Proposed text for Justification" })).toContainText("No longer in the Report");
-  await expect(section.getByRole("button", { name: /^Accept for the Report/ })).toHaveCount(0);
+  await expect(section.getByRole("button", { name: /^Use in the Report in place of/ })).toHaveCount(0);
   await expect(section).toContainText("Blank in the voted wording");
 
   // Redacted: the snapshot and the edition name nobody; the committee's own read still does.
@@ -2492,6 +2494,10 @@ test("someone named in a comment finds it waiting, on a proposal and on the adop
   await author.getByRole("button", { name: "Post comment" }).click();
   await expect(author.getByText(/Lena Listener.* will find this under Waiting for you/)).toBeVisible();
 
+  // The note is far below the sentence: the posted comment is drawn first, and the sentence is on screen, as for a reader. A page that
+  // still moves closes the menu.
+  await expect(note.getByText(/Can you live with this/)).toBeVisible();
+  await author.locator(".doc .line", { hasText: QUORUM }).first().scrollIntoViewIfNeeded();
   await selectSentence(author, QUORUM);
   await author.locator(".selection-menu").getByRole("button", { name: "Comment", exact: true }).click();
   const box = author.getByRole("region", { name: "Your comment" });
@@ -2572,7 +2578,9 @@ test("a member, the chair and a non-voting member each have a suggestion accepte
   }
   async function suggest(page: Page, from: string, to: string) {
     await openNote(page);
-    await note(page).getByRole("button", { name: "Change the wording" }).click();
+    await note(page)
+      .getByRole("button", { name: /^(Suggest|Change the) wording$/ })
+      .click(); // the second for who may amend or record
     const was = await field(page).inputValue();
     expect(was).toContain(from);
     await field(page).fill(was.replace(from, to));
@@ -2937,4 +2945,96 @@ template:
   const p = await read();
   expect([p.revision, p.behind]).toEqual([3, undefined]);
   expect(JSON.stringify(p.edits)).toContain("Cuatro.");
+});
+
+test("@timing report text a member sends and the chair declines is told to its writer, and publishing no longer names it", async ({
+  browser,
+  request,
+}) => {
+  const TEXT = "# Rep Bylaws\n\n## Article I – Name\n\nOne.\n";
+  const config = `v: 2
+id: rep
+name: Report Committee
+short: REP
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Rep Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+  expect((await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": TEXT } })).status()).toBe(201);
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'rep', 'chair'), ('${fingerprint(MEMBER_EMAIL)}', 'rep', 'member')`,
+  );
+  const filed = await post(request, MEMBER_EMAIL, "/api/propose", {
+    set: "rep",
+    title: "Spanish one",
+    sections: [{ heading: "Justification", text: "The first reason." }],
+    changes: [{ doc: "bylaws", baseSha: createHash("sha256").update(TEXT).digest("hex"), text: TEXT.replace("One.", "Uno.") }],
+  });
+  expect(filed.status(), await filed.text()).toBe(201);
+  const { number, id } = await filed.json();
+  const decided = await post(request, ADMIN_EMAIL, "/api/status", {
+    set: "rep",
+    number,
+    event: "status",
+    status: "recommended",
+    expectedRev: 1,
+    tally: { yes: 5, no: 0, abstain: 0 },
+  });
+  expect(decided.status(), await decided.text()).toBe(201);
+
+  const session = async (email: string) => {
+    const page = await (
+      await browser.newContext({
+        baseURL: "http://127.0.0.1:8788",
+        extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, email) },
+      })
+    ).newPage();
+    return page;
+  };
+  const writer = await session(MEMBER_EMAIL);
+  await writer.goto(`/#/rep/p/${id}`);
+  const box = writer.getByLabel("Report text for Justification (replaces the text above in the Report)");
+  await box.fill("A better reason.");
+  await writer.getByRole("button", { name: "Send to the committee (Justification)" }).click();
+  await expect(writer.getByRole("list", { name: "Proposed text for Justification" })).toContainText("Waiting for the chair");
+
+  const chair = await session(ADMIN_EMAIL);
+  const publishing = async () => {
+    await chair.goto("/#/rep/reports");
+    await chair.reload();
+    const read = chair.waitForResponse((r) => r.url().includes("/api/passage-ideas/activity?set=rep"));
+    await chair.getByRole("button", { name: "Publish edition…" }).click();
+    await read;
+    return chair.getByRole("dialog", { name: "Publish edition" });
+  };
+  await expect((await publishing()).getByText("Report text waiting for you:").getByRole("link", { name: `#${id}` })).toBeVisible();
+
+  await chair.goto(`/#/rep/p/${id}`);
+  await chair.reload();
+  await chair.getByRole("button", { name: /^Decline \(from / }).click();
+  const listed = chair.getByRole("list", { name: "Proposed text for Justification" });
+  await expect(listed).toContainText(/Declined by .+ · /);
+  await expect(chair.getByRole("button", { name: /^Decline \(from / })).toHaveCount(0);
+  await expect((await publishing()).getByText("Report text waiting for you:")).toHaveCount(0);
+
+  await writer.goto("/#/rep/text");
+  const waiting = writer.getByRole("group", { name: "Waiting for you" });
+  const row = waiting.getByRole("link", { name: `Your report text for #${id} was declined`, exact: true });
+  await expect(row).toBeVisible();
+  await row.click();
+  await expect(writer.getByRole("list", { name: "Proposed text for Justification" })).toContainText(/Declined by .+ · /);
+  // A declined text is not put back in the box as one that waits.
+  await expect(box).toHaveValue("The first reason.");
+  await writer.goto("/#/rep/text");
+  await waiting.getByRole("button", { name: /^Done: .*report text/ }).click();
+  await expect(row).toHaveCount(0);
+  await writer.reload();
+  await expect(writer.locator('.above:is([data-nothing-waiting], :has([aria-label="Waiting for you"]))')).toHaveCount(1);
+  await expect(row).toHaveCount(0);
 });

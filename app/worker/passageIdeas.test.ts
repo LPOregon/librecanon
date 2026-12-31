@@ -918,7 +918,8 @@ it("gives suggestion activity markers only to a current role in the set", async 
   await withChair();
   for (const [reader, expected] of [
     [pat, { ...row, author: "Lee Peer" }],
-    [lee, { ...row, mine: true }],
+    // Where their own waiting one is, so their page can name the place.
+    [lee, { ...row, mine: true, range }],
     [alex, row],
     [chairAddr, row],
   ] as const) {
@@ -1019,8 +1020,14 @@ describe("what the activity read says of the proposals themselves", () => {
       [alex, []],
       [nina, []],
     ] as const)
-      expect(await json(await readAs(as)), as).toEqual({ items: [], ownComments });
-    expect(await json(await readAs(chairAddr))).toEqual({ items: [], ownComments: [15], authorless: [3, 4, 5] });
+      expect(await json(await readAs(as)), as).toEqual({ items: [], ownComments, reportTextDeclined: [] });
+    expect(await json(await readAs(chairAddr))).toEqual({
+      items: [],
+      ownComments: [15],
+      authorless: [3, 4, 5],
+      reportText: [],
+      reportTextDeclined: [],
+    });
     // The chair of another set, and an admin with no role in this one.
     for (const as of ["outsider@example.org", "admin@example.org", "stranger@example.org"]) {
       const refused = await readAs(as);
@@ -1029,14 +1036,26 @@ describe("what the activity read says of the proposals themselves", () => {
   });
 
   it("answers only for the proposals asked about, in the set asked about", async () => {
-    expect(await json(await readAs(lee, "2"))).toEqual({ items: [], ownComments: [13] });
-    expect(await json(await readAs(chairAddr, "1,4"))).toEqual({ items: [], ownComments: [], authorless: [4] });
-    expect(await json(await readAs("outsider@example.org", "1,2,3", "other"))).toEqual({ items: [], ownComments: [], authorless: [] });
+    expect(await json(await readAs(lee, "2"))).toEqual({ items: [], ownComments: [13], reportTextDeclined: [] });
+    expect(await json(await readAs(chairAddr, "1,4"))).toEqual({
+      items: [],
+      ownComments: [],
+      authorless: [4],
+      reportText: [],
+      reportTextDeclined: [],
+    });
+    expect(await json(await readAs("outsider@example.org", "1,2,3", "other"))).toEqual({
+      items: [],
+      ownComments: [],
+      authorless: [],
+      reportText: [],
+      reportTextDeclined: [],
+    });
   });
 
   it("follows the role as it is at the read, an admin's too", async () => {
     await t.db.prepare("UPDATE member_roles SET role = 'member' WHERE role = 'chair' AND set_id = 'birthday-party'").run();
-    expect(await json(await readAs(chairAddr))).toEqual({ items: [], ownComments: [15] });
+    expect(await json(await readAs(chairAddr))).toEqual({ items: [], ownComments: [15], reportTextDeclined: [] });
     expect(await json(await readAs(pat))).not.toHaveProperty("authorless");
   });
 
@@ -1049,7 +1068,7 @@ describe("what the activity read says of the proposals themselves", () => {
       batch: (list: Parameters<typeof db.batch>[0]) => (asked.push(list.length), db.batch(list)),
     };
     for (const numbers of ["1", "1,2,3,4,5,6"]) await readAs(chairAddr, numbers, "birthday-party", deps({ db: counted as typeof db }));
-    expect(asked).toEqual([4, 4]);
+    expect(asked).toEqual([5, 5]);
   });
 });
 
@@ -1666,6 +1685,29 @@ it("dates an idea by when it was written, in the list and on its own page, whate
   expect(await detail()).toMatchObject({ idea: { at: "2026-01-02T00:00:00Z" } });
 });
 
+it("keeps the writer's name on the suggestion after somebody else files it", async () => {
+  expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
+  await t.db
+    .prepare("UPDATE member_roles SET role = 'alternate' WHERE set_id = 'birthday-party' AND fingerprint = ?")
+    .bind(await fingerprint(pat, KEY))
+    .run();
+  await t.db
+    .prepare("UPDATE member_roles SET role = 'chair' WHERE set_id = 'birthday-party' AND fingerprint = ?")
+    .bind(await fingerprint(lee, KEY))
+    .run();
+  const read = async (as: string) => (await json(await get(`idea=${IDEA}`, as))) as unknown as PassageRecord;
+  // The chair files under their own name, and is told so before filing; the writer is not.
+  expect(await read(lee)).toMatchObject({ filedUnderFiler: true });
+  expect(await read(pat)).not.toHaveProperty("filedUnderFiler");
+  expect((await call(`${route}/${IDEA}/file`, { set: "birthday-party", expectedRev: 1, expectedVisibility: "private" }, lee)).status).toBe(
+    201,
+  );
+  for (const as of [pat, lee, nina]) {
+    expect((await read(as)).idea!.author).toBe("Pat Member");
+    expect((await json(await get("doc=bylaws", as))).ideas).toMatchObject([{ author: "Pat Member" }]);
+  }
+});
+
 it("says of an accepted suggestion that the wording changed again after, and in which revision", async () => {
   expect((await capture({ question: undefined, draft: worded(with45()) })).status).toBe(201);
   const range = { ...anchor(), sha: await setSha(with45()) };
@@ -1683,6 +1725,178 @@ it("says of an accepted suggestion that the wording changed again after, and in 
     .bind("2026-11-18")
     .run();
   expect(await suggestion()).not.toHaveProperty("rewordedRev");
-  expect((await edit(2, with45().replace("45", "55"))).status).toBe(201);
-  expect((await suggestion()).rewordedRev).toBe(3);
+  // Another line of the same proposal: the accepted words still stand.
+  const elsewhere = with45().replace("45", "50").replace("# Bylaws", "# The Bylaws");
+  expect((await edit(2, elsewhere)).status).toBe(201);
+  expect(await suggestion()).not.toHaveProperty("rewordedRev");
+  expect((await edit(3, elsewhere.replace("50", "500"))).status).toBe(201);
+  expect((await suggestion()).rewordedRev).toBe(4);
+  // The earliest revision without them is the one named.
+  expect((await edit(4, elsewhere.replace("50", "55"))).status).toBe(201);
+  expect((await suggestion()).rewordedRev).toBe(4);
+});
+
+it.each(["edit", "rebase"])(
+  "follows accepted words on their own line: a %s that drops them elsewhere takes nothing out",
+  async (reason) => {
+    const text = `${with45()}At most 50 attend.\n`;
+    expect((await capture({ question: undefined, draft: worded(text) })).status).toBe(201);
+    const range = { ...anchor(), sha: await setSha(text), startColumn: 12, endColumn: 14 };
+    const sent = await call(
+      "/api/wording-suggestions",
+      { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range, replacement: "50" },
+      alex,
+    );
+    expect(sent.status, await sent.clone().text()).toBe(201);
+    const suggestion = async () => ((await detail()) as unknown as PassageRecord).suggestions[0]!;
+    const accepted = text.replace("45", "50");
+    expect((await edit(1, accepted)).status).toBe(201);
+    await t.db
+      .prepare("UPDATE passage_suggestions SET applied_rev = 2, reviewed_at = ?, reviewed_by = 'Pat Member'")
+      .bind("2026-11-18")
+      .run();
+    const without = accepted.replace("At most 50", "At most 60").replace("50 days.", "50 days, in writing.");
+    expect((await edit(2, without)).status).toBe(201);
+    await t.db.prepare("UPDATE proposal_revisions SET reason = ? WHERE rev = 3").bind(reason).run();
+    expect(await suggestion()).not.toHaveProperty("rewordedRev");
+    const elsewhere = without.replace("# Bylaws", "# The Bylaws");
+    expect((await edit(3, elsewhere)).status).toBe(201);
+    expect(await suggestion()).not.toHaveProperty("rewordedRev");
+    expect((await edit(4, elsewhere.replace("50", "55"))).status).toBe(201);
+    expect((await suggestion()).rewordedRev).toBe(5);
+  },
+);
+
+it("answers the light read with where the open comments are and nothing they say, to the same readers", async () => {
+  expect((await capture()).status).toBe(201);
+  expect((await capture({ ideaId: FIRST, question: "Settled?" })).status).toBe(201);
+  expect((await capture({ ideaId: SECOND, question: undefined, draft: worded(with45()) })).status).toBe(201);
+  expect((await call(`${route}/${FIRST}/resolve`, { set: "birthday-party", resolved: true })).status).toBe(201);
+  const open = { anchor: anchor(), resolvedAt: null, filed: null };
+  for (const as of [pat, alex, nina]) expect((await json(await get("doc=bylaws&brief=1", as))).ideas).toStrictEqual([open]);
+  // Once the text has moved, each comes with the passage it was made on, as on the list.
+  await setDocument(t.db, "birthday-party", "bylaws", `${BASE}\nAdded since.\n`);
+  const moved = await json(await get("doc=bylaws&brief=1", pat));
+  expect(moved).toStrictEqual({ dataVersion: expect.any(Number), ideas: [{ ...open, earlierExcerpt: "Allow 30 days." }] });
+  for (const [as, status] of [
+    ["outsider@example.org", 403],
+    ["admin@example.org", 403],
+    [undefined, 401],
+  ] as const)
+    expect((await get("doc=bylaws&brief=1", as)).status).toBe(status);
+  for (const query of ["doc=bylaws&brief=0", `idea=${IDEA}&brief=1`, "number=1&brief=1", "brief=1&other=1", "doc=bylaws&other=1"])
+    expect((await get(query, pat)).status, query).toBe(400);
+});
+
+it("tells the set's chair alone which decisions have report text waiting", async () => {
+  await withChair();
+  await addProposal(t.db, { id: "B", number: 5, changes: { bylaws: with45() } });
+  await t.db
+    .prepare("UPDATE sets SET config_json = json_set(config_json, '$.template', json(?)) WHERE id = 'birthday-party'")
+    .bind(JSON.stringify([{ heading: "Why", role: "rationale" }]))
+    .run();
+  const decided = await t.db
+    .prepare(
+      "INSERT INTO status_events (set_id, proposal_id, status_id, bound_rev, recorder_name, recorded_date, created_at) VALUES ('birthday-party', 'B', 'recommended', 1, 'Chris Chair', '2026-12-01', '2026-12-01') RETURNING id",
+    )
+    .first<{ id: number }>();
+  const submit = async (heading: string, previous: number | null, accepted: boolean) =>
+    (await t.db
+      .prepare(
+        "INSERT INTO report_rationales (set_id, proposal_id, decision_id, bound_rev, heading, text, submitter_name, submitted_at, previous_accepted_id, acceptor_name, accepted_at) VALUES ('birthday-party', 'B', ?1, 1, ?2, 'Because.', 'Lee Peer', '2026-12-02', ?3, ?4, ?5) RETURNING id",
+      )
+      .bind(decided!.id, heading, previous, accepted ? "Chris Chair" : null, accepted ? "2026-12-03" : null)
+      .first<{ id: number }>())!.id;
+  const activity = async (as: string) =>
+    json(
+      await handleRead(new Request(`${ORIGIN}/api/passage-ideas/activity?set=birthday-party&numbers=5`, { headers: { "x-email": as } }), {
+        ...deps(),
+        verify: async (r) => ({ email: r.headers.get("x-email")! }),
+      }).then((r) => r!),
+    );
+  const waiting = async () => (await activity(chairAddr))["reportText"];
+  expect(await waiting()).toEqual([]);
+  await submit("Why", null, false);
+  await submit("Why", null, false);
+  expect(await waiting()).toEqual([{ proposal: "B", decision: decided!.id }]);
+  // A member, an adviser and a non-voting member are told nothing of it; nor is an admin, who has no role here.
+  for (const reader of [pat, lee, alex, nina]) expect(await activity(reader)).not.toHaveProperty("reportText");
+  expect(await activity("admin@example.org")).toEqual({ error: "forbidden" });
+  // One accepted: what was written before it is out of date, not waiting.
+  const accepted = await submit("Why", null, true);
+  expect(await waiting()).toEqual([]);
+  // Nor is text for a heading the template no longer has.
+  await submit("Cost", null, false);
+  expect(await waiting()).toEqual([]);
+  await submit("Why", accepted, false);
+  expect(await waiting()).toEqual([{ proposal: "B", decision: decided!.id }]);
+  await t.db.prepare("DELETE FROM report_rationales WHERE accepted_at IS NULL").run();
+  expect(await waiting()).toEqual([]);
+});
+
+/** An accepted "50" over the "45" at `startColumn` of line 3 ("Allow Allow 45 days."), as revision 2 of an idea whose text is `text`. */
+async function accepted50(text: string, startColumn = 12) {
+  expect((await capture({ question: undefined, draft: worded(text) })).status).toBe(201);
+  const range = { ...anchor(), sha: await setSha(text), startColumn, endColumn: startColumn + 2 };
+  const sent = await call(
+    "/api/wording-suggestions",
+    { set: "birthday-party", target: { ideaId: IDEA }, suggestionId: FIRST, sourceRev: 1, range, replacement: "50" },
+    alex,
+  );
+  expect(sent.status, await sent.clone().text()).toBe(201);
+  const after = text.replace("45", "50");
+  expect((await edit(1, after)).status).toBe(201);
+  await t.db
+    .prepare("UPDATE passage_suggestions SET applied_rev = 2, reviewed_at = ?, reviewed_by = 'Pat Member'")
+    .bind("2026-11-18")
+    .run();
+  return after;
+}
+const rewordedRev = async () => ((await detail()) as unknown as PassageRecord).suggestions[0]!.rewordedRev;
+
+it.each([
+  ["on the next line", "At most 30 attend.\n"],
+  ["far below", "One.\nTwo.\nThree.\nAt most 30 attend.\n"],
+])("says the words were taken out when an edit takes them off their line and writes them again %s", async (_, rest) => {
+  const after = await accepted50(`${with45()}${rest}`);
+  expect((await edit(2, after.replace("50 days", "60 days").replace("At most 30", "At most 50"))).status).toBe(201);
+  expect(await rewordedRev()).toBe(3);
+});
+
+it("follows words that move when their line is gone", async () => {
+  const after = await accepted50(`${with45()}One.\nTwo.\nThree.\n`);
+  const moved = `${after.replace("Allow Allow 50 days.\n", "")}We allow 50 days.\n`;
+  expect((await edit(2, moved)).status).toBe(201);
+  expect(await rewordedRev()).toBeUndefined();
+  expect((await edit(3, moved.replace("50", "55"))).status).toBe(201);
+  expect(await rewordedRev()).toBe(4);
+});
+
+it("follows the words to another new line of the block that rewrote them, where that line is the old one said again", async () => {
+  const after = await accepted50(`${BASE.replace(/Allow 30 days\.(?=\n$)/, "quorum is 45 of all.")}Elsewhere 50 days.\n`, 10);
+  const rewritten = after
+    .replace("quorum is 50 of all.", "A new first sentence.")
+    .replace("Elsewhere 50 days.", "The quorum is 50 of everyone.");
+  expect((await edit(2, rewritten)).status).toBe(201);
+  expect(await rewordedRev()).toBeUndefined();
+  expect((await edit(3, rewritten.replace("50", "55"))).status).toBe(201);
+  expect(await rewordedRev()).toBe(4);
+});
+
+/** Enough lines that an edit of every other one of them is not diffed. */
+const items = Array.from({ length: 600 }, (_, i) => `Item ${i}.`).join("\n");
+const everyOther = (text: string) =>
+  text
+    .split("\n")
+    .map((line, i) => (i % 2 && line.startsWith("Item") ? `${line} Also.` : line))
+    .join("\n");
+
+it.each([
+  ["taken out", "60 days", 3],
+  ["kept on their line", "50 days, always", undefined],
+])("tells words %s by one edit that changes every other line of a long text", async (_, now, rev) => {
+  sha = await setDocument(t.db, "birthday-party", "bylaws", `${BASE}${items}\n`);
+  const after = await accepted50(`${with45()}${items}\n`);
+  expect((await edit(2, everyOther(after).replace("50 days", now))).status).toBe(201);
+  expect(await rewordedRev()).toBe(rev);
 });

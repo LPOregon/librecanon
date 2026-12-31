@@ -56,12 +56,14 @@ export function reasonsBy(p: SnapProposal, list?: readonly Revision[]): string {
 export const meetable = (set: SetSnapshot, p: SnapProposal, snap?: Snapshot): boolean =>
   toDecide(set, p) && !notForDecision(set, snap)(p) && !shortOfSigners(set, snap)(p);
 
-/** Why an open "Change title" or outcome form can no longer be sent (core/proposalActions.ts took its offer back); its words stay, to be copied. */
-export function formBarred(form: "title" | "outcome", set: SetSnapshot, p: SnapProposal, who: Session | null): string {
+/** Why an open "Change title", "Change the Depends on line" or outcome form can no longer be sent (core/proposalActions.ts took its offer back); its words stay, to be copied. */
+export function formBarred(form: "title" | "condition" | "outcome", set: SetSnapshot, p: SnapProposal, who: Session | null): string {
   if (form === "outcome")
     return who?.admin === true ? "Its cycle is not closed, so it has no outcome to record." : "Only an admin can record what became of it.";
-  if (who?.roles[set.id] !== "chair") return "Only the chair can change the title.";
-  if (p.state !== "open") return "The proposal is no longer open, so its title stays as it is.";
-  if (p.minorityReport) return "It is a minority report now: its title stays as its signers signed it.";
-  return "The title can be changed once the vote is closed.";
+  const what = form === "title" ? "title" : "Depends on line";
+  if (who?.roles[set.id] !== "chair") return `Only the chair can change the ${what}.`;
+  if (p.state !== "open") return `The proposal is no longer open, so its ${what} stays as it is.`;
+  if (p.minorityReport) return `It is a minority report now: its ${what} stays as its signers signed it.`;
+  if (form === "condition" && !p.locked) return "It is not decided any more, so its author changes the line.";
+  return `The ${what} can be changed once the vote is closed.`;
 }

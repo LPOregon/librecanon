@@ -21,7 +21,7 @@ test("a note's … menu is worked from the keyboard, and keeps the focus on its 
   await page.keyboard.press("Enter");
   await expect(only).toBeFocused();
   await page.keyboard.press("ArrowDown");
-  await expect(note.getByRole("button", { name: "Hide", exact: true })).toBeFocused();
+  await expect(note.getByRole("button", { name: "Hide in the text", exact: true })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(note.getByRole("link", { name: "Open proposal" })).toBeFocused();
   await page.keyboard.press("Escape");
@@ -84,7 +84,7 @@ test("Comment and Change the wording share a note's line at 1440 px and take one
 test("a reader with no action of their own has a note's rows as plain buttons, and no …", async ({ page }) => {
   await openNote(page, "4.0");
   const note = card(page, "4.0");
-  for (const name of ["Show only this", "Hide"]) await expect(note.getByRole("button", { name, exact: true })).toBeVisible();
+  for (const name of ["Show only this", "Hide in the text"]) await expect(note.getByRole("button", { name, exact: true })).toBeVisible();
   await expect(note.getByRole("link", { name: "Open proposal" })).toBeVisible();
   await expect(note.getByRole("button", { name: "More for #4.0" })).toHaveCount(0);
 });
@@ -92,9 +92,9 @@ test("a reader with no action of their own has a note's rows as plain buttons, a
 test("a standing all the mates share is said once, in the note, on the proposal's page and in its row", async ({ page }) => {
   await signIn(page, CHAIR);
   await openNote(page, "4.0");
-  await expect(card(page, "4.0")).toContainText(`${MATES}, all still to decide, also change this article. Read them together`);
+  await expect(card(page, "4.0")).toContainText(`${MATES}, all still to decide, also change this article. See them combined`);
   await page.goto("/#/birthday-party/p/4.0");
-  await expect(page.locator(".head")).toContainText(`${MATES}, all still to decide, also change this article. Read them together`);
+  await expect(page.locator(".head")).toContainText(`${MATES}, all still to decide, also change this article. See them combined`);
   await page.goto("/#/birthday-party");
   await expect(page.locator(".row", { hasText: "Let every attending member vote" })).toContainText(
     "Also on this passage: #3, #4.2, #4.3, #4.4, #6, #3a (all still to decide)",

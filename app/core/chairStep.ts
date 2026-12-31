@@ -54,6 +54,10 @@ export const reopenedWhy = (p: SnapProposal): string => {
   return p.considerationHistory.some((e) => e.action !== "agree" && Number(e.id) > Number(last.id)) ? "" : (last.note ?? "");
 };
 
+/** Its vote is open once more after a decision on it was reopened, so nothing stands until a result is recorded (SPEC §5). */
+export const voteReopened = (set: SetSnapshot, p: SnapProposal): boolean =>
+  p.state === "open" && p.locked && !isDecided(set, p) && p.statusHistory.at(-1)?.reconsiders !== undefined;
+
 /**
  * The wording that stands is what `name` recorded as agreed, so a form they opened before it is about words they know (SPEC §5).
  * Never where names are hidden: nothing then says whose agreement it was.

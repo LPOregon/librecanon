@@ -27,14 +27,14 @@ test("a proposal decided against keeps its note and is not drawn or counted", as
   await note(page, "1").locator(".note-head").click();
   await expect(note(page, "1")).toContainText("Not shown in the text: the committee decided against it.");
   await expect(note(page, "1").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
-  for (const name of ["Hide", "Show only this", "Change the wording"])
+  for (const name of ["Hide in the text", "Show only this", "Change the wording"])
     await expect(note(page, "1").getByRole("button", { name })).toHaveCount(0);
 });
 
 test("a link to the note of a proposal decided against opens it, and it no longer competes", async ({ page }) => {
   await toText(page);
   await note(page, "5").locator(".note-head").click();
-  await expect(note(page, "5")).toContainText("Competes with #5-alt");
+  await expect(note(page, "5")).toContainText("Conflicts with #5-alt");
   await patch(page, (json) => {
     decidedAgainst(json);
     decided(json, "5-alt", "not-recommended");
@@ -44,7 +44,7 @@ test("a link to the note of a proposal decided against opens it, and it no longe
   await expect(note(page, "1").locator(".note-actions")).toBeVisible();
   await note(page, "5").locator(".note-head").click();
   await expect(note(page, "5").locator(".note-actions")).toBeVisible();
-  await expect(note(page, "5")).not.toContainText("Competes with");
+  await expect(note(page, "5")).not.toContainText("Conflicts with");
 });
 
 test("a recommendation removed from the report is not said to be decided against", async ({ page }) => {
@@ -209,7 +209,7 @@ test("a proposal hidden before it was decided against is still hidden when it is
   await mockWrites(page);
   await openNote(page, "1");
   const head = note(page, "1").locator(".note-head");
-  const hide = async (id: string) => (await noteRow(note(page, id), "Hide")).click();
+  const hide = async (id: string) => (await noteRow(note(page, id), "Hide in the text")).click();
   await hide("1");
   await expect(head).toContainText("Hidden");
   // Any write reads the record again.
@@ -446,10 +446,10 @@ test("recommending a proposal that competes with a recommended one says so", asy
   });
   await openNote(page, "5");
   await button(page, "5", "Recommended").click();
-  await expect(step(page, "5")).toContainText("Competes with #5-alt (Recommended): both change the same place in the text.");
+  await expect(step(page, "5")).toContainText("Conflicts with #5-alt (Recommended): both change the same place in the text.");
   await button(page, "5", "Back").click();
   await button(page, "5", "Not recommended").click();
-  await expect(step(page, "5")).not.toContainText("Competes with");
+  await expect(step(page, "5")).not.toContainText("Conflicts with");
 });
 
 test("a change being typed keeps its words when its vote opens, and becomes an amendment", async ({ page }) => {
@@ -681,7 +681,10 @@ test("the chair reopens a decision: what it drops is said first, and it stays in
   const sent = await mockWrites(page);
   await openNote(page, "1");
   await expect(note(page, "1")).toContainText("Recommended, 7 yes, 2 no, 0 abstain. Decided 20 Dec 2026, Ballot 12.");
-  await expect(button(page, "1", "Reopen")).toHaveAttribute("title", "Put the question back to the committee.");
+  await expect(button(page, "1", "Reopen")).toHaveAttribute(
+    "title",
+    "Cancels the decision. The item leaves the report until a result is recorded again.",
+  );
   await button(page, "1", "Reopen").click();
   await expect(step(page, "1")).toContainText("Reopening #1 drops its placement vote (to the if-time-permits list).");
   await button(page, "1", "Reopen").click();
@@ -1256,6 +1259,7 @@ test("while the step is offered nothing is gold for the chair: the step has none
   await page.getByLabel("Add a comment").fill("A thought.");
   await expect(gold).toHaveText(["Post comment"]);
   await page.getByLabel("Add a comment").fill("");
+  await page.getByLabel("Add a comment").blur(); // the bar is out of the way while a field has the focus
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.locator(".action-bar").getByRole("button", { name: "Comment", exact: true })).toBeVisible();
   await expect(gold).toHaveCount(0);

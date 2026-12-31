@@ -1,6 +1,6 @@
 <script lang="ts">
   // The one line a proposal depends on (SPEC §9): the editor's, and each separate proposal's.
-  import { oneLine } from "../../core/edit/inline";
+  import { noBreak, typedTitle } from "../titleBox";
 
   let {
     value,
@@ -12,14 +12,16 @@
 </script>
 
 <label class="field">
-  Depends on (optional)<input
+  Depends on (optional)<textarea
     {id}
+    class="is-title"
+    rows="2"
     maxlength="200"
     placeholder="Only if #9 passes"
     aria-invalid={problem ? true : undefined}
     {readonly}
     {value}
-    oninput={(e) => onInput(oneLine(e.currentTarget.value))}
-  />
+    onkeydown={noBreak}
+    oninput={(e) => onInput(typedTitle(e.currentTarget))}></textarea>
   {#if problem}<span class="help is-state">{problem}</span>{/if}
 </label>

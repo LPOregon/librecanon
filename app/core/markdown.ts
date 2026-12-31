@@ -1,4 +1,5 @@
 import type { Nodes, PhrasingContent } from "mdast";
+import { dependsParts } from "./dependsOn";
 
 // Shared URL policy for Markdown links.
 // Match URL parsing, which removes tabs and newlines and trims ASCII controls.
@@ -161,5 +162,26 @@ export function drawable<T extends Nodes>(node: T, depth = 0, written = false, c
       (next ? next.type !== "break" && !(next.type === "text" && /^[\s.,;:!?'")\]}”’»—…]/.test(next.value)) : cut);
     return [drawable(child, depth + 1, inLink, joined)];
   });
+  return { ...node, children } as T;
+}
+
+/**
+ * A member's comment as it is drawn (SPEC §9): a single line break is kept, and each `#<id>` in `ids` outside a link is a link to
+ * `href(id)`. Run on a `drawable` tree, which is no deeper than MAX_DEPTH.
+ */
+export function asComment<T extends Nodes>(node: T, ids: ReadonlySet<string>, href: (id: string) => string, linked = false): T {
+  if (!("children" in node)) return node;
+  const inLink = linked || node.type === "link" || node.type === "linkReference";
+  const words = (value: string): PhrasingContent[] =>
+    inLink
+      ? [{ type: "text", value }]
+      : dependsParts(value, ids).map(({ text, id }) =>
+          id === undefined ? { type: "text", value: text } : { type: "link", url: href(id), children: [{ type: "text", value: text }] },
+        );
+  const children = node.children.flatMap((child): Nodes[] =>
+    child.type === "text"
+      ? child.value.split(LINE_END).flatMap((line, i): PhrasingContent[] => [...(i ? [{ type: "break" } as const] : []), ...words(line)])
+      : [asComment(child, ids, href, inLink)],
+  );
   return { ...node, children } as T;
 }

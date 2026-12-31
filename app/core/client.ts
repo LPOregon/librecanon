@@ -271,6 +271,10 @@ export const submitRationale = (
 export const acceptRationale = (set: string, number: number, r: RationaleRecord, post = send): Promise<Outcome> =>
   post(`/api/proposal/${number}/rationale/accept`, { set, id: Number(r.id), decision: Number(r.decision), revision: r.revision });
 
+/** POST /api/proposal/<n>/rationale/decline: the chair says a waiting submission is not for the Report; its writer is told. */
+export const declineRationale = (set: string, number: number, r: RationaleRecord, post = send): Promise<Outcome> =>
+  post(`/api/proposal/${number}/rationale/decline`, { set, id: Number(r.id), decision: Number(r.decision), revision: r.revision });
+
 /**
  * GET /api/admin/review: the machine-review settings and the instance's visibility, for an admin. Null when signed out or not an
  * admin (an unfollowed Access redirect included); throws when the answer could not be had.
@@ -435,6 +439,7 @@ const WORDS: Record<string, string> = {
   "stale-decision": "The committee's decision changed since you started this. Review it against the decision that stands now.",
   "stale-rationale": "Another explanation was accepted first. Review it, then send yours again if it is still needed.",
   "already-accepted": "That explanation has already been accepted.",
+  "already-declined": "That explanation has already been declined.",
   "not-recommended": "Report explanations are for a recommendation the committee put in the report.",
   "stale-voted-revision": "The wording voted on has changed since this was written. Review it against the decision that stands now.",
   "not-rationale": "That heading is not one the report template designates for the explanation.",
@@ -462,7 +467,7 @@ const WORDS: Record<string, string> = {
   "filing-key-used": "This draft has a filing on record with different wording or details. Check the record before proceeding.",
   "visibility-changed": "Who can read this site has changed. Check who will see this, then send it again.",
   "not-closed": "Its cycle has not closed, so it has no outcome yet.",
-  "vote-open": "The title can be changed once the vote is closed.",
+  "vote-open": "This can be changed once the vote is closed.",
   "settings-changed": "These settings changed since this page was read. Reload the page, then make your change again.",
 
   "third-degree":
@@ -602,6 +607,7 @@ const DOING: Record<string, string> = {
   "minority-report": "Saving the minority report change on",
   rationale: "Saving the report reason for",
   "rationale/accept": "Saving the report reason for",
+  "rationale/decline": "Declining the report reason for",
   fold: "Folding in",
 };
 

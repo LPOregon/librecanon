@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Two forms of one line each: the chair's change of a title (SPEC §5), and what became of a proposal its cycle closed (§19). A press that is
+  // Three forms of one line each: the chair's change of a title and of a decided proposal's Depends on line (SPEC §5), and what became of a proposal its cycle closed (§19). A press that is
   // refused leaves the form open with its words and says why in it; a lost answer closes it over the page's own recovery, and the words are
   // there when it is opened again (core/formDraft.ts). The words are their writer's: signed out or in as someone else, the form closes.
   import type { WriteRequest } from "../../core/client";
@@ -72,12 +72,18 @@
   }
 
   const target = $derived(outcomeTarget(set, proposal));
-  const stands = $derived(form === "title" ? proposal.title : (closedWith(set, proposal)?.note ?? ""));
-  const name = $derived(form === "title" ? "Change title" : (target?.label ?? "Add outcome"));
+  const stands = $derived(
+    form === "title" ? proposal.title : form === "condition" ? (proposal.condition ?? "") : (closedWith(set, proposal)?.note ?? ""),
+  );
+  const name = $derived(
+    form === "title" ? "Change title" : form === "condition" ? "Change the Depends on line" : (target?.label ?? "Add outcome"),
+  );
   const allowed = $derived(offers.has(form));
   /** Why the form can no longer be sent; its words stay, to be copied. */
   const barred = $derived(allowed ? "" : formBarred(form, set, proposal, $session));
   const text = $derived(words.trim());
+  /** Only the Depends on line may be sent empty: that takes it away. */
+  const ready = $derived(text !== stands && (!!text || form === "condition"));
   const moved = $derived(stands !== read);
   const warning = $derived(form === "title" ? titleWarning(text, since) : "");
 
@@ -98,22 +104,22 @@
   };
 
   const save = async () => {
-    if (!text || text === stands || !allowed || busy || blocked) return;
+    if (!ready || !allowed || busy || blocked) return;
     const { number } = proposal;
     const sent = form;
     const confirmed = (data: Record<string, unknown>) => {
       dropFormWords();
       shown = false; // before the record is read again, or the form would say its own change was somebody else's
-      if (sent === "title") void markOwnActivity(set.id, number, "wording", Number(data["revision"]));
+      if (sent !== "outcome") void markOwnActivity(set.id, number, "wording", Number(data["revision"]));
     };
     failed = null;
     const saved = await act(
-      sent === "title" ? "Title changed." : "Outcome recorded.",
-      sent === "title"
+      { title: "Title changed.", condition: "Depends on line changed.", outcome: "Outcome recorded." }[sent],
+      sent !== "outcome"
         ? (
             (body) => (post) =>
-              post(`/api/proposal/${number}/title`, body)
-          )({ set: set.id, expectedRev: proposal.revision, title: text })
+              post(`/api/proposal/${number}/${sent}`, body)
+          )({ set: set.id, expectedRev: proposal.revision, [sent]: text })
         : (
             (body) => (post) =>
               post("/api/admin/outcome", body)
@@ -136,7 +142,11 @@
     const code = lastRefusal();
     if (code === null) return;
     if (["forbidden", "not-on-list", "identity-changed"].includes(code)) void loadSession();
-    else if (["stale-revision", "stale-correction", "closed", "vote-open", "minority-report", "not-closed", "conflict"].includes(code)) {
+    else if (
+      ["stale-revision", "stale-correction", "closed", "vote-open", "not-decided", "minority-report", "not-closed", "conflict"].includes(
+        code,
+      )
+    ) {
       const fresh = await refreshSnapshot().then(
         () => true,
         () => false,
@@ -153,7 +163,9 @@
   <div role="status">
     {#if barred}<p class="notice">{barred}</p>
     {:else if moved}<p class="notice">
-        {form === "title" ? "The title changed" : "An outcome was recorded"} while this was open. It is now “{stands}”.
+        {{ title: "The title changed", condition: "The line changed", outcome: "An outcome was recorded" }[form]} while this was open. {stands
+          ? `It is now “${stands}”.`
+          : "It is now empty."}
       </p>
     {:else if restored && text !== stands}<p class="help is-state">
         These are the words you typed before.{stands ? ` On the record: “${stands}”.` : ""}
@@ -175,6 +187,18 @@
       <div role="status">
         {#if warning}<p class="notice">{warning}</p>{/if}
       </div>
+    {:else if form === "condition"}
+      <label class="field">
+        Depends on<textarea
+          class="is-title"
+          rows="2"
+          maxlength={PROPOSAL_LIMITS.condition}
+          readonly={busy}
+          value={words}
+          title="Only this line changes: the wording and the decision stay. Leave it empty to take the line away. The old one stays in History, and an edition already published keeps it."
+          onkeydown={noBreak}
+          oninput={(e) => type(typedTitle(e.currentTarget))}></textarea>
+      </label>
     {:else}
       <label class="field">
         What became of it<input
@@ -198,7 +222,7 @@
   <button
     type="button"
     class="btn is-primary"
-    disabled={busy || blocked || !allowed || !text || text === stands}
+    disabled={busy || blocked || !allowed || !ready}
     onclick={(e) => e.detail < 2 && void save()}
   >
     {name}{moved && !barred ? " anyway" : ""}

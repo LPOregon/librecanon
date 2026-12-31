@@ -33,8 +33,10 @@ ins::before {
   min-width: 0;
   overflow-wrap: anywhere;
   font-family: var(--serif);
-  font-style: italic;
-  color: var(--ink-2);
+  color: var(--ink);
+}
+.depends b {
+  font-weight: 600;
 }
 
 /* The one tooltip, drawn from a control's `title` by tooltip.ts (DESIGN.md, Tooltip). */
@@ -498,6 +500,11 @@ a.meta:focus-visible {
   border-color: var(--line);
   color: var(--ink-3);
 }
+/* What changed wraps inside its chip in a list row: air between its lines, and off its edges. */
+.proposal-row-content > .chip {
+  padding-block: var(--s-1);
+  line-height: 1.3;
+}
 /* A chip that filters (a <button> or a label around a radio). */
 button.chip,
 label.chip {
@@ -538,6 +545,21 @@ label.chip:has(:checked) {
 }
 .field textarea.is-rule {
   font: 400 var(--t-read) / 1.65 var(--serif);
+}
+/* A box for a few lines of prose (a comment, a reply, "Why?") grows with them: at a fixed height the first line scrolled out of sight. */
+@supports (field-sizing: content) {
+  textarea:is([rows="2"], [rows="3"], [rows="6"]):not(.is-title, .is-rule) {
+    field-sizing: content;
+    width: 100%;
+    min-height: calc(2 * 1.4em + 2 * var(--s-2));
+    max-height: 40dvh;
+  }
+  textarea[rows="6"]:not(.is-title, .is-rule) {
+    min-height: calc(6 * 1.4em + 2 * var(--s-2));
+  }
+  textarea[rows="3"]:not(.is-title, .is-rule) {
+    min-height: calc(3 * 1.4em + 2 * var(--s-2));
+  }
 }
 /* A title box wraps a long title and grows with it; it holds no line breaks. */
 .field textarea.is-title {
@@ -1171,13 +1193,9 @@ html:has(.tray:not(.is-empty, .action-bar)) {
   padding-top: var(--s-3);
   border-top: 1px solid var(--line);
 }
-/* A foot with many notices never squeezes the list to nothing: the list keeps this much and the rail scrolls as one, so no notice is cut off. */
+/* The rows keep about 20rem under Contents, the filter and the buttons: past that the rail scrolls as one, so no notice is cut off. */
 .rail .rail-list:has(+ .rail-foot) {
-  min-height: min(28rem, 56dvh);
-}
-/* Warnings are tall, and the list starts with Contents: it keeps room for the filter and the first proposals below that. */
-.rail .rail-list:has(+ .rail-foot .notice) {
-  min-height: min(32rem, 60dvh);
+  min-height: min(35rem, 75dvh);
 }
 .rail-body .label {
   display: flex;
@@ -1222,6 +1240,10 @@ html:has(.tray:not(.is-empty, .action-bar)) {
 @media (width < 48rem) {
   .sticky-tools {
     top: 0;
+  }
+  /* The top bar scrolls away here: room kept for it as well left a line of the text cut in half under the strip. */
+  html:has(.sticky-tools) {
+    scroll-padding-top: var(--s-4);
   }
 }
 /* A jump lands its target under the "Back to where you were" bar, not behind it. */
@@ -1705,6 +1727,12 @@ html:has(dialog.sheet[open]) {
   html:has(.tray:not(.is-empty, .action-bar)) .toast:not(.is-top) {
     bottom: calc(var(--meeting-h, 0px) + var(--control-h) + var(--s-7));
   }
+  /* A proposal page has its side column at the end: at the start the toast lay over the wording, the Why and "Discussion". */
+  html:has(.proposal) .toast:not(.is-top) {
+    left: auto;
+    right: calc(max(0px, (100vw - 90rem) / 2) + clamp(var(--s-4), 4vw, var(--s-7)));
+    max-width: 18rem;
+  }
   @starting-style {
     .toast:not(.is-top) {
       translate: 0 0.5rem;
@@ -1930,6 +1958,12 @@ html:has(dialog.sheet[open]) {
   /* A link on two lines keeps off its neighbours. */
   padding-block: var(--s-1);
 }
+/* With words after it, the link stays in the line, not a box of its own: the words then run on from its last word, and their dot
+   never starts a line. The padding keeps the finger's height. */
+.above-rows > li > span > a {
+  display: inline;
+  padding-block: calc((var(--control-h) - 1em) / 2);
+}
 /* A button's words line up with the links above it, not its padding. */
 .above-action > .btn {
   margin-inline-start: calc(-1 * var(--s-3));
@@ -1999,9 +2033,30 @@ html:has(dialog.sheet[open]) {
 .head .meta {
   margin-top: var(--s-2);
 }
-/* The facts under a title, a dot after all but the last. A dot glued to its chip never strands alone: labels are short config text. */
-.head .facts > :not(:last-child)::after {
-  content: "\00a0·";
+/* The facts under a title, a dot between two of them and never at the end or the start of a line: each dot stands in the gap before its
+   fact, and the first fact of a line has its dot outside the row, where it is clipped away. The other edges leave room for focus rings. */
+.head .facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--s-4);
+  clip-path: inset(-1em -1em -1em calc(-1 * var(--s-1)));
+}
+.head .facts > * {
+  position: relative;
+}
+.head .facts > :not(:first-child)::before {
+  content: "·";
+  position: absolute;
+  right: 100%;
+  width: var(--s-4);
+  text-align: center;
+}
+.head .facts > .chip {
+  overflow: visible; /* or a chip cuts off its own dot */
+}
+.head .facts > :has(.behind) {
+  flex-basis: 100%;
 }
 .head .meta > .pair {
   white-space: nowrap;
@@ -2100,7 +2155,8 @@ html:has(dialog.sheet[open]) {
 .action-bar {
   display: none;
 }
-.action-bar > .btn.is-primary,
+/* The main action keeps its width while typing takes its gold. */
+.action-bar > .btn[data-action],
 .action-bar > a.btn {
   flex: 1;
 }
@@ -2122,18 +2178,29 @@ html:has(dialog.sheet[open]) {
   .proposal > aside > .zone {
     margin-bottom: var(--s-3);
   }
-  /* While a form on the page is being filled in, the bar would lie over its fields: the comment box keeps its own rule below. */
-  .proposal:has(:is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus:not(#comment-field)) + .action-bar {
+  /* While a field on the page is being filled in, the bar would lie over it. The comment box too: "Post comment" is the action then, and
+     a bar let go to the foot of the page lay half under a phone's tabs. */
+  .proposal:has(:is(input:not([type="checkbox"], [type="radio"]), textarea, select):focus) + .action-bar {
     display: none;
   }
   /* While the comment box is on screen the bar stands at the foot of the page: pinned, it lies over "Post comment". */
-  .action-bar.typing,
-  .proposal:has(#comment-field:focus) + .action-bar {
+  .action-bar.typing {
     position: static;
   }
   /* A jump or the keyboard lands its target above the pinned bar, not under it. */
   html:has(.proposal + .action-bar) {
     scroll-padding-bottom: calc(var(--nav-h, 0px) + var(--control-h) + 2 * var(--s-3) + var(--s-2));
+  }
+}
+
+/* On a phone the bar is a strip on the tabs, edge to edge: as a card floating over the page, words showed round it on three sides. */
+@media (width < 48rem) {
+  .action-bar {
+    margin-inline: calc(-1 * clamp(var(--s-4), 4vw, var(--s-7)));
+    padding-block: var(--s-2);
+    border-width: 1px 0 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 }
 
@@ -2319,6 +2386,11 @@ html:has(dialog.sheet[open]) {
 /* A posted comment is as wide as the box it was typed in. */
 .cards {
   max-width: var(--measure);
+}
+/* In the document a comment's box and its posted card are as wide as the notes and the text, not the measure of their own small type. */
+.doc .cards,
+.doc .comment-box {
+  max-width: var(--text-width);
 }
 .notes,
 .cards {

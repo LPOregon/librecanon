@@ -95,11 +95,11 @@
       <details>
         <summary class="meta">Withdrawn by author · {fmtRelative(c.withdrawnAt)}</summary>
         {#if c.quote}<blockquote><Markdown text={quoted(c.quote)} /></blockquote>{/if}
-        <Markdown text={c.body} />
+        <Markdown text={c.body} comment={set} />
       </details>
     {:else}
       {#if c.quote}<blockquote><Markdown text={quoted(c.quote)} /></blockquote>{/if}
-      <Markdown text={c.body} />
+      <Markdown text={c.body} comment={set} />
       {#if may && c.id !== undefined && isOwnComment(c, $session?.name, ownComments)}
         {@const id = c.id}
         {#if asking === id}

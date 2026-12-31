@@ -340,8 +340,9 @@ test("the author accepts a suggestion in the note, and it stops waiting", async 
   const { add, reviewed } = await start(page, AUTHOR);
   add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
   await toText(page);
-  await expect(waiting(page).getByRole("link")).toHaveText(["Nat Alternate suggested a change to your #7"]);
-  await waiting(page).getByRole("link").click();
+  const row = waiting(page).getByRole("link", { name: "Nat Alternate suggested a change to your #7" });
+  await expect(row).toHaveCount(1);
+  await row.click();
   await openNote(page);
   await expect(part(page)).toContainText("Nat Alternate suggested a change");
   await expect(part(page).getByRole("button", { name: "Accept", exact: true })).toHaveAttribute(
@@ -352,7 +353,7 @@ test("the author accepts a suggestion in the note, and it stops waiting", async 
   await part(page).getByRole("button", { name: "Accept" }).click();
   await expect(page.getByText("#7 now has Nat Alternate’s wording.")).toBeVisible();
   await expect(part(page)).toContainText("This wording was suggested by Nat Alternate.");
-  await nothingWaiting(page);
+  await expect(waiting(page).getByRole("link")).toHaveText(["#4.3 conflicts with your #4.2"]);
   expect(reviewed).toEqual([{ set: "birthday-party", expectedRev: 1, action: "accept" }]);
 });
 
@@ -420,7 +421,9 @@ test("an answer given in another tab shows how it stands", async ({ page }) => {
   const { add, held } = await start(page, AUTHOR);
   add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
   await toText(page);
-  await waiting(page).getByRole("link").click();
+  await waiting(page)
+    .getByRole("link", { name: /suggested a change to your #7/ })
+    .click();
   await openNote(page);
   await expect(part(page).getByRole("button", { name: "Decline" })).toBeEnabled();
   Object.assign(held[0], { disposition: "accepted", appliedRev: 1, reviewedBy: "Wren Ashby" });
@@ -472,7 +475,8 @@ test("a suggestion waiting when the vote opens is no longer listed as waiting", 
   const { add } = await start(page, AUTHOR);
   add({ suggestionId: "s1", ...written, replacement: "Regular meetings are kept." }, "Nat Alternate");
   await toText(page);
-  await nothingWaiting(page);
+  // Her #4.2 still conflicts with #4.3; the suggestion is not among what waits.
+  await expect(waiting(page).getByRole("link")).toHaveText(["#4.3 conflicts with your #4.2"]);
 });
 
 test("a declined suggestion goes to the committee as an amendment", async ({ page }) => {
@@ -553,7 +557,7 @@ test.describe("on a phone", () => {
     await toText(page);
     await page.locator('.doc ins[data-owners="7"]').first().tap();
     // A finger gets the note first.
-    await note(page).getByRole("button", { name: "Change the wording" }).tap();
+    await note(page).getByRole("button", { name: "Suggest wording" }).tap();
     await expect(field(page)).toBeVisible();
     await retype(page, "Ten days", "Twenty days");
     await send(page).focus();
@@ -1329,7 +1333,7 @@ test("writing an idea's wording opens on its Depends on line and saves the chang
     return route.fulfill({ status: 201, json: { ok: true } });
   });
   await page.goto(`/#/birthday-party/idea/${ideaId}`);
-  await expect(page.locator(".head").getByText("Depends on: Only if #4.0 passes.")).toBeVisible();
+  await expect(page.locator(".head").getByText("Depends on: Only if #4.0 (still to decide) passes.")).toBeVisible();
   await page.getByRole("button", { name: "Write the wording" }).click();
   const field = page.getByLabel("Depends on (optional)");
   await expect(field).toHaveValue("Only if #4.0 passes.");

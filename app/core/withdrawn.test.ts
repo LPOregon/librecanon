@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { withdrawnNoteFor } from "./select";
 import type { SnapProposal } from "./snapshot";
 import { dropWithdrawn, isWithdrawn, visibleProposals } from "./select";
 const p = (id: string, over: Partial<SnapProposal> = {}): SnapProposal =>
@@ -31,13 +30,6 @@ describe("dropWithdrawn (Combine shared-link selection)", () => {
       ["2", p("2")],
     ]);
     expect(dropWithdrawn(byId, ["1", "2"])).toEqual({ ids: ["2"], dropped: ["1"] });
-  });
-});
-
-describe("withdrawnNoteFor (clean link clears the notice)", () => {
-  it("names dropped ids, then clears on a clean link", () => {
-    expect(withdrawnNoteFor(["4"])).toEqual(["4"]);
-    expect(withdrawnNoteFor([])).toEqual([]);
   });
 });
 

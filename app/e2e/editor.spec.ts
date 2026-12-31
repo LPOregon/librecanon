@@ -135,8 +135,7 @@ test("the phone's Edit sheet has the Title box", async ({ page }) => {
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
   // A phone's actions are in the bottom bar, not the sidebar.
-  await page.locator(".action-bar").getByRole("button", { name: "More actions" }).click();
-  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.locator(".action-bar").getByRole("button", { name: "Edit", exact: true }).click();
   const title = page.getByRole("dialog", { name: "Edit #4.2" }).getByLabel("Title");
   await title.scrollIntoViewIfNeeded();
   await expect(title).toBeInViewport();
@@ -646,7 +645,6 @@ test("a long refusal and a long draft fit the 360px reduced-motion editor with r
   await mockWrites(page, [{ path: /\/edit$/, status: 400, json: { error: "invalid-set", problems: ["A long problem ".repeat(60)] } }]);
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/4.2");
-  await page.getByRole("button", { name: "More actions" }).click();
   await page.getByRole("button", { name: "Edit", exact: true }).filter({ visible: true }).click();
   const dialog = page.getByRole("dialog", { name: "Edit #4.2" });
   await dialog.getByLabel("Your wording").first().fill("Draft wording ".repeat(160));
@@ -901,7 +899,7 @@ test("preview navigation preserves reading position while wording changes", asyn
   await pane.evaluate((el) => {
     el.scrollTop = el.scrollHeight;
   });
-  const back = dialog.getByRole("button", { name: "Back to change" });
+  const back = dialog.getByRole("button", { name: "Show the change" });
   await expect(back).toBeVisible();
   // Where the last paragraph stands in the pane: what the reader sees, whatever the text above it gains or loses in height.
   const reading = () =>

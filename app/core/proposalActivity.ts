@@ -193,7 +193,7 @@ export const RESTATED = "restated on the new text";
  */
 function revisionWords(p: SnapProposal, seen: number): string {
   if ((p.wordingRevision ?? p.revision) > seen) return "wording changed";
-  if ((p.wordingFrom ?? p.revision) <= seen) return "title or competing versions changed";
+  if ((p.wordingFrom ?? p.revision) <= seen) return "title, Depends on line or competing versions changed";
   return p.restatedAt !== undefined && p.restatedAt > (p.revisedAt ?? "") ? RESTATED : "reasons changed";
 }
 

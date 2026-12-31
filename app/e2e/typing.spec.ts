@@ -101,7 +101,7 @@ test("words that collide with open proposals are named before Propose", async ({
   const text = "at least thirty days before the convention, and in any other manner";
   await paragraph(page, "announce each nominating convention").locator("+ .para-tools").getByRole("button").first().press("Enter");
   await retype(page, text, text.replace("thirty", "seventy"));
-  await expect(card(page)).toContainText("This competes with #4.2 and #4.3.");
+  await expect(card(page)).toContainText("This conflicts with #4.2 and #4.3.");
 });
 
 test("dragging over words, or following a link, starts no draft", async ({ page }) => {

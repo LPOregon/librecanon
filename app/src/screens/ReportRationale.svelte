@@ -1,15 +1,25 @@
 <script lang="ts">
   // The report explanation of a standing recommendation (SPEC §5 Rationales after passage). Everyone sees the text the Report uses and,
   // when it was accepted after the vote, who accepted it. Committee members also see what has been proposed, can propose text, and the
-  // chair can accept one as written. The voted wording never changes here; a change of substance goes through the decision path.
+  // chair can accept one as written or decline it. The voted wording never changes here; a change of substance goes through the decision path.
+  import { tick } from "svelte";
   import Markdown from "../Markdown.svelte";
-  import { acceptRationale, loadRationales, refusalText, saveWrite, submitRationale, type WriteRequest } from "../../core/client";
+  import {
+    acceptRationale,
+    declineRationale,
+    loadRationales,
+    refusalText,
+    saveWrite,
+    submitRationale,
+    type WriteRequest,
+  } from "../../core/client";
   import { fmtDateTime, fmtLocalDate } from "../../core/format";
   import { appliedRationales, reportBody } from "../../core/report";
   import { mayComment, session } from "../../core/session";
   import type { RationaleRecord, RationaleState, RationaleView, SetSnapshot, SnapProposal } from "../../core/snapshot";
-  import { snapshot, writeRecovery } from "../../core/state";
+  import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
+  import { boxText, changedUnder, nothingToSend, ownWaiting } from "./rationaleBox";
 
   /** `toast`: the page's one toast, for a finished write (DESIGN §8); a failure stays here as a notice. `land`: opened from the Reports
    *  publication blocker, so the heading takes focus when the section first appears (it waits on the committee read). `isAuthor`: the
@@ -29,16 +39,22 @@
     return !!a && a !== document.body && a.id !== "content";
   };
 
+  const WHERE = "The chair sees it under Waiting for you, and again when publishing.";
   const STATE: Record<RationaleState, string> = {
     pending: "Waiting for the chair",
     accepted: "In the Report",
+    declined: "Declined",
     superseded: "No longer in the Report: replaced, or the decision changed",
     stale: "Out of date: the decision or the accepted text changed since it was written",
   };
 
+  /** A declined text says who and when, as an accepted one does. */
+  const declinedBy = (r: RationaleRecord) => `Declined by ${r.declinedBy} · ${fmtLocalDate(r.declinedAt ?? "")}`;
+
   let view = $state.raw<RationaleView | null>(null);
   let readFailed = $state(false);
-  let drafts = $state<Record<string, string>>({});
+  /** Only what someone has typed: a box left alone follows what the Report prints. */
+  let drafts = $state<Record<string, string | undefined>>({});
   let busy = $state(false);
   let message = $state<string | null>(null);
   const blocked = $derived($writeRecovery !== null);
@@ -90,9 +106,27 @@
   const headings = $derived(view?.decision ? view.headings : applied.map((r) => r.heading));
   const textFor = (heading: string) => body.find((s) => s.heading === heading)?.text.trim() ?? "";
   const required = (heading: string) => set.config.template.some((t) => t.heading === heading && t.required);
+  /** What the Report printed when each draft was begun: sent without a word, it could replace a text its writer never saw. */
+  let began = $state<Record<string, string | undefined>>({});
+  const own = (heading: string) => ownWaiting(view?.rationales ?? [], heading, $session?.name);
+  /** The box opens on what the Report prints now: text sent from it replaces that, so a note is typed after the reason, not over it. */
+  const boxed = (heading: string) => boxText(drafts[heading], own(heading), textFor(heading));
+  const unsendable = (heading: string) => nothingToSend(boxed(heading), own(heading), textFor(heading));
+  function type(heading: string, text: string) {
+    if (drafts[heading] === undefined) began = { ...began, [heading]: textFor(heading) };
+    drafts = { ...drafts, [heading]: text };
+  }
   const byHeading = (heading: string): RationaleRecord[] => (view?.rationales ?? []).filter((r) => r.heading === heading).reverse();
   const elsewhere = $derived((view?.rationales ?? []).filter((r) => !headings.includes(r.heading)).reverse());
 
+  const heads = $state<Record<string, HTMLElement>>({});
+  /** A send or an acceptance greys or removes its button and the browser drops the focus: it goes to the heading above. */
+  async function holdFocus(heading: string, sent: Promise<void>) {
+    await sent;
+    await tick();
+    const at = document.activeElement;
+    if (!at || at === document.body || at.matches(":disabled")) heads[heading]?.focus();
+  }
   async function write(request: WriteRequest, done: string, onConfirmed?: () => void) {
     message = null;
     busy = true;
@@ -105,6 +139,7 @@
       else {
         message = refusalText(out.refusal);
         // Someone changed the record first: show the comparison as it stands now. The draft is kept for a fresh, deliberate send.
+        if (["stale-rationale", "already-accepted"].includes(out.refusal.error)) await refreshSnapshot().catch(() => {});
         await read().catch(() => {});
       }
     } finally {
@@ -113,15 +148,29 @@
   }
   const submit = (heading: string) => {
     const v = view;
-    const text = drafts[heading] ?? "";
-    if (!v || !text.trim()) return;
-    void write(
-      (post) => submitRationale(setId, number, v, heading, text, post),
-      "Sent to the committee.",
-      () => (drafts = { ...drafts, [heading]: "" }),
+    const text = boxed(heading);
+    if (!v || unsendable(heading)) return;
+    // It replaces the acceptance on this screen, not one the committee read has and the page has yet to draw: that one is refused.
+    const seen = { ...v, current: { ...v.current, [heading]: applied.find((r) => r.heading === heading)?.id ?? "0" } };
+    void holdFocus(
+      heading,
+      write(
+        (post) => submitRationale(setId, number, seen, heading, text, post),
+        "Sent to the committee.",
+        () => (drafts = { ...drafts, [heading]: undefined }),
+      ),
     );
   };
-  const accept = (r: RationaleRecord) => void write((post) => acceptRationale(setId, number, r, post), "Accepted for the Report.");
+  const accept = (r: RationaleRecord) =>
+    void holdFocus(
+      r.heading,
+      write((post) => acceptRationale(setId, number, r, post), "Accepted for the Report."),
+    );
+  const decline = (r: RationaleRecord) =>
+    void holdFocus(
+      r.heading,
+      write((post) => declineRationale(setId, number, r, post), "Declined."),
+    );
 </script>
 
 {#if topLevel && (headings.length > 0 || elsewhere.length > 0)}
@@ -143,7 +192,7 @@
     {#each headings as heading (heading)}
       {@const used = applied.find((r) => r.heading === heading)}
       {@const mine = byHeading(heading)}
-      <h3>{heading}</h3>
+      <h3 tabindex="-1" bind:this={heads[heading]}>{heading}</h3>
       {#if used}<p class="meta">Accepted after the vote by {used.acceptedBy} · {fmtLocalDate(used.acceptedAt)}</p>{/if}
       {#if used}
         <div class="argument"><Markdown text={used.text} /></div>
@@ -162,15 +211,30 @@
                   <time datetime={r.submittedAt} title={fmtDateTime(r.submittedAt)}>{fmtLocalDate(r.submittedAt)}</time>
                 </header>
                 <Markdown text={r.text} />
-                <p class="meta">
-                  {STATE[r.state]} · for revision {r.revision}{r.acceptedBy ? ` · accepted by ${r.acceptedBy}` : ""}{r.acceptedAt
-                    ? ` · ${fmtLocalDate(r.acceptedAt)}`
-                    : ""}
+                <p class="meta" title={r.state === "pending" ? WHERE : undefined}>
+                  {#if r.state === "declined"}
+                    {declinedBy(r)}
+                  {:else}
+                    {STATE[r.state]}{view?.canAccept || r.state === "stale" ? ` · for revision ${r.revision}` : ""}{r.acceptedBy
+                      ? ` · accepted by ${r.acceptedBy}`
+                      : ""}{r.acceptedAt ? ` · ${fmtLocalDate(r.acceptedAt)}` : ""}
+                  {/if}
                 </p>
                 {#if view?.canAccept && r.state === "pending"}
-                  <button type="button" class="btn" disabled={busy || blocked} onclick={() => accept(r)}>
-                    Accept for the Report<span class="visually-hidden"> ({heading}, from {r.submittedBy})</span>
-                  </button>
+                  <div class="toolbar">
+                    <button type="button" class="btn" disabled={busy || blocked} onclick={() => accept(r)}>
+                      Use in the Report in place of {heading}<span class="visually-hidden"> (from {r.submittedBy})</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn is-plain"
+                      title="Not for the Report. Its writer is told."
+                      disabled={busy || blocked}
+                      onclick={() => decline(r)}
+                    >
+                      Decline<span class="visually-hidden"> (from {r.submittedBy})</span>
+                    </button>
+                  </div>
                 {/if}
               </article>
             </li>
@@ -179,26 +243,20 @@
       {/if}
       {#if view?.canSubmit && (view.canAccept || isAuthor)}
         <label class="field no-print">
-          Suggest report text for {heading}
-          <textarea
-            rows={3}
-            maxlength="10000"
-            value={drafts[heading] ?? ""}
-            oninput={(e) => (drafts = { ...drafts, [heading]: e.currentTarget.value })}></textarea>
+          Report text for {heading}{textFor(heading) ? " (replaces the text above in the Report)" : ""}
+          <textarea rows={6} maxlength="10000" value={boxed(heading)} oninput={(e) => type(heading, e.currentTarget.value)}></textarea>
           <span class="help">
             {view?.canAccept
-              ? "Once sent, it is listed above with your name, and you can accept it for the Report."
+              ? "Once sent, it is listed above with your name, and you can use it in the Report."
               : "The committee sees it with your name. The chair accepts one as written."} To change the voted wording, amend or undo the decision
             on the proposal instead. {#if redacted}
               The Report hides names on this site, but a name or email address you type here stays visible.{/if}
           </span>
         </label>
-        <button
-          type="button"
-          class="btn no-print"
-          disabled={busy || blocked || !(drafts[heading] ?? "").trim()}
-          onclick={() => submit(heading)}
-        >
+        {#if changedUnder(drafts[heading], began[heading], textFor(heading))}
+          <p class="meta no-print" role="status">The text above changed while you were typing.</p>
+        {/if}
+        <button type="button" class="btn no-print" disabled={busy || blocked || unsendable(heading)} onclick={() => submit(heading)}>
           {view?.canAccept ? "Add to the list" : "Send to the committee"}<span class="visually-hidden"> ({heading})</span>
         </button>
       {/if}
@@ -214,7 +272,9 @@
                 <time datetime={r.submittedAt} title={fmtDateTime(r.submittedAt)}>{fmtLocalDate(r.submittedAt)}</time>
               </header>
               <Markdown text={r.text} />
-              <p class="meta">{r.heading} · {STATE[r.state]}</p>
+              <p class="meta" title={r.state === "pending" ? WHERE : undefined}>
+                {r.heading} · {r.state === "declined" ? declinedBy(r) : STATE[r.state]}
+              </p>
             </article>
           </li>
         {/each}

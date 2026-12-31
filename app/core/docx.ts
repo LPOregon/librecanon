@@ -69,9 +69,13 @@ function paragraphs(blocks: Array<string | DocxRun[]>): string[] {
       }
       out.push(para(text, `Heading${level}`));
     } else if (lines.every((line) => line.startsWith("    "))) for (const line of lines) out.push(para(line.slice(4), "Passage"));
-    else if (lines.every((line) => line.startsWith("- ")))
-      for (const line of lines) out.push(para("•\t" + unescape(line.slice(2)), "Bullet"));
-    else out.push(para(unescape(lines.join(" "))));
+    else
+      // A bulleted line opens a block of its own, so a list stays a list under a line of prose, with whichever bullet was pasted.
+      for (const block of chunk.split(/\n(?=- |[•◦▪‣])/u)) {
+        const text = block.split("\n").join(" ");
+        const item = /^(?:- |[•◦▪‣] ?)/u.exec(text);
+        out.push(item ? para("•\t" + unescape(text.slice(item[0].length)), "Bullet") : para(unescape(text)));
+      }
   }
   if (toc.length) out.splice(tocAt, 0, ...contents(toc));
   return out;

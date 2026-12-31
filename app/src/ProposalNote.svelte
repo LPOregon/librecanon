@@ -1,15 +1,19 @@
 <script lang="ts">
   // One proposal's note beside the words it changes: a line when folded, what the committee needs when open.
   import { tick } from "svelte";
+  import { changesSeveral } from "../core/alsoHere";
   import { recordLines } from "../core/chairStep";
+  import { articlesTouched, subUnitOf } from "../core/compute";
   import { isDecided, placementOf } from "../core/decision";
   import { reasonHeading } from "../core/edit/inline";
   import { baseTextFor, effectiveText } from "../core/edit/draft";
-  import { DOT, fmtDate } from "../core/format";
+  import { placesLine } from "../core/docLabel";
+  import { DOT, fmtDate, unbroken } from "../core/format";
   import { passageMates, sharedStanding } from "../core/passageMates";
   import {
     amendmentsLine,
     amendmentsToDecide,
+    clashTail,
     foldState,
     inParent,
     inParentChip,
@@ -22,6 +26,8 @@
   import { docTitle } from "../core/report";
   import { hashFor } from "../core/route";
   import type { SuggestionActivity } from "../core/passageClient";
+  import { SUGGESTED_BY } from "../core/passageIdeas";
+  import { suggestionWaits } from "../core/suggestionPlace";
   import { mayComment, session } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import DependsLine from "./DependsLine.svelte";
@@ -49,6 +55,7 @@
     onWithdraw,
     byPage = false,
     onChange,
+    suggestOnly = false,
     barred,
     waits,
     owner,
@@ -86,6 +93,8 @@
     byPage?: boolean;
     /** Present for whoever may type on this wording. */
     onChange?: () => void;
+    /** What they type is only ever sent as a suggestion: they can neither save, record nor amend it. */
+    suggestOnly?: boolean;
     /** Under vote or decided, and the reader has no vote: only a voting member or the chair can take it further. */
     barred: boolean;
     /** Why Edit or Amend is missing on a proposal or an amendment of this note, or "". */
@@ -112,6 +121,33 @@
     /** The meeting's current item: its step is in the bar, and only there. */
     inBar?: string;
   } = $props();
+  /** Who it was suggested by, where someone else filed it; a redacted record holds none (SPEC §20). */
+  const credit = $derived(p.origin?.startsWith(SUGGESTED_BY) ? p.origin : "");
+  /** What it changes in the set's other documents, each with the link to its note there. */
+  const otherPlaces = $derived(
+    !open
+      ? []
+      : set.documents.flatMap((d) => {
+          const edits = p.edits[d.id] ?? [];
+          if (d.id === docId || !edits.length) return [];
+          const unit = subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure);
+          const touched = articlesTouched(splitlines(d.base.text), edits, unit);
+          const line = placesLine(set.config.documents, [{ docId: d.id, touched }]);
+          return line ? [{ id: d.id, line }] : [];
+        }),
+  );
+  /** One's own suggestion on it, still waiting. */
+  const waiting = $derived(suggested.find((s) => s.mine && s.open)?.range);
+  /** What is said of it. The last line stands while the next is worked out, or it would blink at every refresh. */
+  let waitingSaid = $state("");
+  $effect(() => {
+    if (!waiting) return void (waitingSaid = "");
+    let live = true;
+    void suggestionWaits(set, p, waiting).then((line) => {
+      if (live) waitingSaid = line;
+    });
+    return () => (live = false);
+  });
 
   const uid = $props.id();
   const menu = `note-menu-${uid}`;
@@ -246,7 +282,7 @@
       </button>
     {/if}
     <button type="button" class={look} popovertarget={shut} popovertargetaction={press} onclick={onHide}>
-      {hidden ? "Show in the text" : "Hide"}
+      {hidden ? "Show in the text" : "Hide in the text"}
     </button>
   {/if}
   <a class={look} href={href(p.id)}>Open proposal</a>
@@ -271,17 +307,26 @@
 <!-- svelte-ignore a11y_no_static_element_interactions (the key is caught from the controls inside) -->
 <div class="margin-card" data-proposal-id={p.id} bind:this={card} {onkeydown}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
-    <span class="meta">{p.author}</span> <span class="id">#{p.id}</span> <span class="note-title">{p.title}</span>{#if hidden}<span
-        class="meta"
-      >
+    <span class="meta">
+      {p.author}{#if credit}{DOT}{credit}{/if}
+    </span> <span class="id">#{p.id}</span> <span class="note-title">{p.title}</span>{#if hidden}<span class="meta">
         {DOT}Hidden
       </span>{/if}
     {@render chipOf(p, record.chip)}
     {#if updated}<span class="chip">Updated</span>{/if}
   </button>
-  {#if !open && !p.locked && suggested.some((s) => s.mine && s.open)}<p class="meta">Your suggestion is waiting.</p>{/if}
+  {#if !open && !p.locked && waiting && waitingSaid}<p class="meta">{waitingSaid}</p>{/if}
   {#if open}
     {#if p.condition}<p class="meta"><DependsLine {set} line={p.condition} /></p>{/if}
+    {#if otherPlaces.length}
+      <p class="meta">
+        Also changes {#each otherPlaces as other, i (other.id)}{i ? "; " : ""}<a
+            href={hashFor({ kind: "text", set: set.id, note: p.id, ...(other.id !== set.documents[0]!.id && { doc: other.id }) })}
+          >
+            {unbroken(other.line)}
+          </a>{/each}.
+      </p>
+    {/if}
     {#if off}
       <p class="meta">
         Not shown in the text: {placementOf(set, p)?.placement === "cut"
@@ -306,29 +351,40 @@
         </div>
       {/if}
     {/if}
-    {#if competes.length}
+    {#if competes.length && changesSeveral(set, p)}
+      <!-- Changing several places, "the same place" would not say which. -->
+      {#each competes as id (id)}
+        <p class="meta">Conflicts with <a class="id" href={href(id)}>#{id}</a>{unbroken(clashTail(set, p.id, id))}.</p>
+      {/each}
+    {:else if competes.length}
       <p class="meta">
-        Competes with {#each competes as id, i (id)}{#if i > 0},
+        Conflicts with {#each competes as id, i (id)}{#if i > 0},
           {/if}<a class="id" href={href(id)}>#{id}</a>{/each}: {competes.length === 1 ? "both" : "they"} change the same place in the text.
       </p>
     {/if}
     {#if beside}
       {@const shared = sharedStanding(beside.others)}
+      {@const combined = hashFor({
+        kind: "combine",
+        set: set.id,
+        sel: { ids: [p.id, ...beside.others.map((m) => m.p.id)], blanks: {} },
+        glance: true,
+      })}
       <p class="meta">
-        {#each beside.others as { p: other, words: stands }, i (other.id)}{#if i > 0}{i === beside.others.length - 1
-              ? " and "
-              : ", "}{/if}<a class="id" href={href(other.id)}>#{other.id}</a>{#if !shared}{" "}({stands}){/if}{/each}{#if shared}, {shared},{/if}
-        also {beside.others.length === 1 ? "changes" : "change"} this {beside.unit}.
-        <a
-          href={hashFor({
-            kind: "combine",
-            set: set.id,
-            sel: { ids: [p.id, ...beside.others.map((m) => m.p.id)], blanks: {} },
-            glance: true,
-          })}
-        >
-          Read them together
-        </a>
+        {#if beside.others.some((m) => m.at)}
+          Also changed by: {#each beside.others as { p: other, words: stands, at }, i (other.id)}{i ? "; " : ""}<a
+              class="id"
+              href={href(other.id)}
+            >
+              #{other.id}
+            </a>{" "}({stands}){#if at}{" "}at {unbroken(at)}{/if}{/each}.
+        {:else}
+          {#each beside.others as { p: other, words: stands }, i (other.id)}{#if i > 0}{i === beside.others.length - 1
+                ? " and "
+                : ", "}{/if}<a class="id" href={href(other.id)}>#{other.id}</a>{#if !shared}{" "}({stands}){/if}{/each}{#if shared}, {shared},{/if}
+          also {beside.others.length === 1 ? "changes" : "change"} this {beside.unit}.
+        {/if}
+        <a href={combined}>See them combined</a>
       </p>
     {/if}
     {#each p.alternatives as id (id)}<p class="meta">Offered as a competing version of <a class="id" href={href(id)}>#{id}</a></p>{/each}
@@ -343,7 +399,7 @@
       {#if onChange}
         <!-- Held together, so the "…" is never left alone on a line. -->
         <div class="note-tail">
-          <button type="button" class="btn" onclick={onChange}>Change the wording</button>
+          <button type="button" class="btn" onclick={onChange}>{suggestOnly ? "Suggest wording" : "Change the wording"}</button>
           {@render more()}
         </div>
       {:else if menued}
@@ -390,6 +446,10 @@
 </div>
 
 <style>
+  /* A link lands here with air above it: the meeting's line can come after the jump and make the top bar taller. */
+  .note-head {
+    scroll-margin-top: var(--s-7);
+  }
   .amendment {
     display: grid;
     gap: var(--s-2);

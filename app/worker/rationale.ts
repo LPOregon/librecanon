@@ -1,6 +1,6 @@
 // Report rationales after the vote (SPEC.md §5 Rationales after passage; §9; §20). A member supplies the explanation for one rationale
-// heading of a standing top-level recommendation; the set's chair accepts one for the Report. Neither touches the voted revision, status or
-// lock. Each submission is bound to the decision and the revision it voted, and names the acceptance it would replace, so a reconsideration,
+// heading of a standing top-level recommendation; the set's chair accepts one for the Report, or declines it. None touches the voted
+// revision, status or lock. Each submission is bound to the decision and the revision it voted, and names the acceptance it would replace, so a reconsideration,
 // a new decision or a competing acceptance leaves it stale and it must be supplied and reviewed again. Unaccepted text is committee-only:
 // it is read here, never in the snapshot.
 import { standingDecision, type EventKind, type StateEvent, type StatusConfig } from "../core/deriveState";
@@ -30,8 +30,11 @@ type Row = {
   previous_accepted_id: number | null;
   acceptor_name: string | null;
   accepted_at: string | null;
+  decliner_name: string | null;
+  declined_at: string | null;
 };
-const COLUMNS = "id, decision_id, bound_rev, heading, text, submitter_name, submitted_at, previous_accepted_id, acceptor_name, accepted_at";
+const COLUMNS =
+  "id, decision_id, bound_rev, heading, text, submitter_name, submitted_at, previous_accepted_id, acceptor_name, accepted_at, decliner_name, declined_at";
 
 const rationaleHeadings = (template: readonly TemplateEntry[]): string[] =>
   template.filter((t) => t.role === "rationale").map((t) => t.heading);
@@ -57,7 +60,7 @@ function standingOf(events: Event[], statuses: StatusConfig[]): Standing {
   return decision ? { decision, inPackage: statuses.find((s) => s.id === decision.status_id)?.["in_package"] === true } : null;
 }
 
-/** Pending, accepted, superseded or stale, from the row's binding against what stands now (SPEC §5): never stored. */
+/** Pending, accepted, declined, superseded or stale, from the row's binding against what stands now (SPEC §5): never stored. */
 function stateOf(r: Row, standing: Standing, headings: readonly string[], current: Map<string, number>): RationaleState {
   const applies =
     standing !== null &&
@@ -67,6 +70,7 @@ function stateOf(r: Row, standing: Standing, headings: readonly string[], curren
     headings.includes(r.heading);
   const latest = current.get(`${r.decision_id}/${r.heading}`) ?? 0;
   if (r.accepted_at !== null) return applies && latest === r.id ? "accepted" : "superseded";
+  if (r.declined_at !== null) return "declined";
   return applies && (r.previous_accepted_id ?? 0) === latest ? "pending" : "stale";
 }
 
@@ -194,8 +198,12 @@ export async function submitRationale(ctx: Ctx, [numberText]: string[]): Promise
   });
 }
 
-/** POST /api/proposal/<n>/rationale/accept {set, id, decision, revision}: the set's chair accepts a submission, as written, for the Report. */
-export async function acceptRationale(ctx: Ctx, [numberText]: string[]): Promise<Response> {
+/**
+ * The set's chair answers a waiting submission, sent as {set, id, decision, revision}: accepted as written for the Report, or declined.
+ * Both refuse what has been answered already and what was written for another decision or voted revision. A decline is committee-only,
+ * so it leaves the snapshot as it is.
+ */
+async function answerRationale(ctx: Ctx, numberText: string, answer: "accept" | "decline"): Promise<Response> {
   const { db, member, body, now } = ctx;
   const { set, id, decision, revision } = body;
   if (typeof set !== "string" || !SET_ID.test(set) || !isId(id, 1) || !isId(decision, 1) || !isId(revision, 1)) return bad();
@@ -209,28 +217,32 @@ export async function acceptRationale(ctx: Ctx, [numberText]: string[]): Promise
       .prepare(`SELECT ${COLUMNS} FROM report_rationales WHERE id = ? AND set_id = ? AND proposal_id = ?`)
       .bind(id, set, c.row.id)
       .first<Row>();
-    if (!r) return refuse(404, "not-found"); // another proposal's submission looks the same as none
+    if (!r) return refuse(404, "not-found");
     if (r.accepted_at !== null) return refuse(409, "already-accepted");
+    if (r.declined_at !== null) return refuse(409, "already-declined");
     if (decision !== c.standing.decision.id || r.decision_id !== decision) return refuse(409, "stale-decision");
     if (revision !== c.standing.decision.bound_rev || r.bound_rev !== revision) return refuse(409, "stale-voted-revision");
     if (!c.headings.includes(r.heading)) return refuse(409, "not-rationale");
     const latest = (await acceptedFor(db, set, c.row.id, decision, r.heading).first<{ id: number }>())?.id ?? 0;
+    if (latest === r.id) return refuse(409, "already-accepted"); // accepted since the row was read
     if ((r.previous_accepted_id ?? 0) !== latest) return refuse(409, "stale-rationale");
     return { c, r };
   };
   const checked = await check();
   if (checked instanceof Response) return checked;
   const { c, r } = checked;
+  const stored =
+    answer === "accept"
+      ? db.prepare("UPDATE report_rationales SET acceptor_fingerprint = ?, acceptor_name = ?, accepted_at = ? WHERE id = ?")
+      : db.prepare("UPDATE report_rationales SET decliner_fingerprint = ?, decliner_name = ?, declined_at = ? WHERE id = ?");
   const statements = [
     ...guards(ctx, set, ["chair"], c, r.heading, r.previous_accepted_id ?? 0),
-    guard(db, "EXISTS (SELECT 1 FROM report_rationales WHERE id = ? AND accepted_at IS NULL)", id),
-    db
-      .prepare("UPDATE report_rationales SET acceptor_fingerprint = ?, acceptor_name = ?, accepted_at = ? WHERE id = ?")
-      .bind(member.fingerprint, member.name, now, id),
+    guard(db, "EXISTS (SELECT 1 FROM report_rationales WHERE id = ? AND accepted_at IS NULL AND declined_at IS NULL)", id),
+    stored.bind(member.fingerprint, member.name, now, id),
     bump(db, now),
     readVersion(db),
   ];
-  const done = await commit(db, statements);
+  const done = answer === "accept" ? await commit(db, statements) : await commitStored(ctx, statements, revisionOnly(ctx));
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
     const again = await check();
@@ -238,6 +250,9 @@ export async function acceptRationale(ctx: Ctx, [numberText]: string[]): Promise
   }
   return created({ id, number, dataVersion: done.results.at(-1)?.results?.[0]?.["dataVersion"] });
 }
+
+export const acceptRationale = (ctx: Ctx, [numberText]: string[]): Promise<Response> => answerRationale(ctx, numberText!, "accept");
+export const declineRationale = (ctx: Ctx, [numberText]: string[]): Promise<Response> => answerRationale(ctx, numberText!, "decline");
 
 /**
  * GET /api/report-rationales?set=&number=: the committee's view of a proposal's rationales, pending and superseded included (SPEC §9, §20).
@@ -302,6 +317,8 @@ export async function readRationales(request: Request, deps: ReadDeps): Promise<
       ...(r.previous_accepted_id !== null && { replaces: String(r.previous_accepted_id) }),
       ...(r.acceptor_name !== null && { acceptedBy: r.acceptor_name }),
       ...(r.accepted_at !== null && { acceptedAt: r.accepted_at }),
+      ...(r.decliner_name !== null && { declinedBy: r.decliner_name }),
+      ...(r.declined_at !== null && { declinedAt: r.declined_at }),
       state: stateOf(r, standing, headings, current),
     }));
     return Response.json(

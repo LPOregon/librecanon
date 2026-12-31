@@ -459,7 +459,7 @@
       Couldn’t check who this goes to.
       <button type="button" class="btn is-plain" onclick={onRead}>Check again</button>
     </p>{/if}
-  {#if rivals.length}<p class="notice">{beside ? "Recorded as agreed wording, this" : "This"} competes with {listed(rivals)}.</p>{/if}
+  {#if rivals.length}<p class="notice">{beside ? "Recorded as agreed wording, this" : "This"} conflicts with {listed(rivals)}.</p>{/if}
   {#if main !== null && main !== "suggest"}
     {#if retitling}
       <div class="field">

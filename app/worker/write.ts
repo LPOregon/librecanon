@@ -33,7 +33,7 @@ import { exportStart, exportPage, exportEnd } from "./backupPages";
 import { committeeSettings } from "./committee";
 import { newTerm } from "./newTerm";
 import { outcome } from "./outcome";
-import { chairTitle } from "./chairTitle";
+import { chairCondition, chairTitle } from "./chairTitle";
 import { members } from "./members";
 import { minorityReport, reportOrder } from "./reports";
 import { settings } from "./settings";
@@ -48,7 +48,7 @@ import { status } from "./status";
 import { assign } from "./assign";
 import { agree } from "./agree";
 import { correction, placement } from "./placement";
-import { acceptRationale, submitRationale } from "./rationale";
+import { acceptRationale, declineRationale, submitRationale } from "./rationale";
 import { saveReviewSettings } from "./reviewSettings";
 import { postReview, testReview } from "./review";
 
@@ -340,6 +340,13 @@ const ROUTES: Route[] = [
     run: acceptRationale,
   },
   {
+    label: "rationale-decline",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/rationale\/decline$/,
+    keys: ["set", "id", "decision", "revision"],
+    maxBytes: 10_000,
+    run: declineRationale,
+  },
+  {
     label: "assign",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/assign$/,
     keys: ["set", "to", "date"],
@@ -381,6 +388,14 @@ const ROUTES: Route[] = [
     keys: ["set", "expectedRev", "title"],
     maxBytes: 10_000,
     run: chairTitle,
+  },
+  // And, once it is decided, the line saying what it depends on.
+  {
+    label: "condition",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/condition$/,
+    keys: ["set", "expectedRev", "condition"],
+    maxBytes: 10_000,
+    run: chairCondition,
   },
   {
     label: "rebase",
