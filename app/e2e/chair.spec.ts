@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, mockWrites, patch, proposal, signIn } from "./helpers";
+import { birthdayParty, mockWrites, patch, proposal, signIn, noteRow } from "./helpers";
 
 // Slice 3 of two-verbs: the chair's step in a proposal's note, and what the note says to everyone.
 const note = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
@@ -41,9 +41,9 @@ test("a link to the note of a proposal decided against opens it, and it no longe
   });
   await toText(page, "?note=1");
   await page.reload();
-  await expect(note(page, "1").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
+  await expect(note(page, "1").locator(".note-actions")).toBeVisible();
   await note(page, "5").locator(".note-head").click();
-  await expect(note(page, "5").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
+  await expect(note(page, "5").locator(".note-actions")).toBeVisible();
   await expect(note(page, "5")).not.toContainText("Competes with");
 });
 
@@ -94,7 +94,7 @@ const openNote = async (page: Page, id: string, who = CHAIR) => {
   await toText(page);
   await expect(page.getByRole("button", { name: /open account menu/i })).toBeVisible();
   await note(page, id).locator(".note-head").click();
-  await expect(note(page, id).getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
+  await expect(note(page, id).locator(".note-actions")).toBeVisible();
 };
 const statuses = (sent: Array<{ path: string; body: Record<string, any> }>) =>
   sent.filter((s) => s.path === "/api/status").map((s) => s.body);
@@ -209,7 +209,7 @@ test("a proposal hidden before it was decided against is still hidden when it is
   await mockWrites(page);
   await openNote(page, "1");
   const head = note(page, "1").locator(".note-head");
-  const hide = (id: string) => note(page, id).getByRole("button", { name: "Hide", exact: true }).click();
+  const hide = async (id: string) => (await noteRow(note(page, id), "Hide")).click();
   await hide("1");
   await expect(head).toContainText("Hidden");
   // Any write reads the record again.
@@ -416,7 +416,7 @@ test("a member whose role a status names records it, only while the vote is open
   await openNote(page, "1", MEMBER);
   await expect(step(page, "1").getByRole("button")).toHaveText(["To ratify"]);
   await note(page, "2").locator(".note-head").click();
-  await expect(note(page, "2").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
+  await expect(note(page, "2").locator(".note-actions")).toBeVisible();
   await expect(step(page, "2")).toHaveCount(0);
 });
 
@@ -1242,18 +1242,33 @@ test("on the full record, a lost answer is checked and focus returns to the step
   await expect(here).toBeFocused();
 });
 
-test("with the vote open the chair's one gold button is Comment, and the step has none", async ({ page }) => {
+test("while the step is offered nothing is gold for the chair: the step has none and Comment is quiet", async ({ page }) => {
   await patch(page, (json) => voteOpen(json, "1"));
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/p/1");
   const here = page.locator('.zone [data-step="1"]');
   await expect(here.getByRole("button", { name: "Recommended", exact: true })).toBeVisible();
   const gold = page.locator(".btn.is-primary").filter({ visible: true });
+  const comment = page.getByRole("complementary", { name: "Actions and history" }).getByRole("button", { name: "Comment", exact: true });
+  await expect(comment).toBeVisible();
+  await expect(gold).toHaveCount(0);
+  // Typing a comment is a thing to do here, for the chair too.
+  await page.getByLabel("Add a comment").fill("A thought.");
+  await expect(gold).toHaveText(["Post comment"]);
+  await page.getByLabel("Add a comment").fill("");
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.locator(".action-bar").getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+  await expect(gold).toHaveCount(0);
+});
+
+test("a member's Comment stays gold", async ({ page }) => {
+  await patch(page, (json) => voteOpen(json, "1"));
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party/p/1");
+  const gold = page.locator(".btn.is-primary").filter({ visible: true });
   await expect(gold).toHaveText(["Comment"]);
-  await expect(here.locator(".is-primary")).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 800 });
   await expect(page.locator(".action-bar .btn.is-primary")).toHaveText(["Comment"]);
-  await expect(here.locator(".is-primary")).toHaveCount(0);
 });
 
 test("the date and ballot name of one set's results are not offered in another", async ({ page }) => {

@@ -411,7 +411,7 @@ test("signed in with no role, on a phone: the page's address is there to copy", 
   await expect(page.getByRole("button", { name: "Copy link", exact: true })).toBeVisible();
 });
 
-test("joined actions: one gold button, Comment focuses the field", async ({ page }) => {
+test("joined actions: the chair's are all quiet, and Comment focuses the field", async ({ page }) => {
   await patch(page, addStage);
   const sent = await mockWrites(page);
   await signIn(page, { name: AUTHOR });
@@ -419,7 +419,7 @@ test("joined actions: one gold button, Comment focuses the field", async ({ page
   for (const name of ["Comment", "Amend", "Edit", "Withdraw", "Set status"]) {
     await expect(await railAction(page, name)).toBeVisible();
   }
-  await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
+  await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(0);
   await page.keyboard.press("Escape"); // the last action looked for left More open over the column
   await aside(page).getByRole("button", { name: "Comment", exact: true }).click();
   await expect(page.getByLabel("Add a comment")).toBeFocused();
@@ -1160,12 +1160,13 @@ test("unknown proposal is an empty state", async ({ page }) => {
 
 test.describe("phone", () => {
   test.use({ viewport: { width: 390, height: 844 } });
-  test("actions collapse into a bar with one gold button and a More menu", async ({ page }) => {
+  test("actions collapse into a bar, quiet for the chair, with a More menu", async ({ page }) => {
     await patch(page, addStage);
     await mockWrites(page);
     await signIn(page, { name: AUTHOR });
     await page.goto("/#/birthday-party/p/4.2");
-    await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(1);
+    await expect(page.locator(".action-bar").getByRole("button", { name: "Comment", exact: true })).toBeVisible();
+    await expect(page.locator(".btn.is-primary").filter({ visible: true })).toHaveCount(0);
     await expect(aside(page).getByRole("button", { name: "Withdraw", exact: true })).toBeHidden();
     await page.getByRole("button", { name: "More actions" }).click();
     for (const name of ["Amend", "Edit", "Set status", "Withdraw"]) {
@@ -1454,18 +1455,17 @@ test("a confirmed comment whose refresh fails is cleared, reported saved, and of
   expect(sent).toHaveLength(1);
 });
 
-test("one gold button per layer: Comment, then Post comment, then the dialog's submit", async ({ page }) => {
+test("one gold button per layer: Post comment, then the dialog's submit", async ({ page }) => {
   await patch(page, addStage);
   await mockWrites(page);
   await signIn(page, { name: AUTHOR });
   await page.goto("/#/birthday-party/p/4.2");
   const gold = page.locator(".btn.is-primary").filter({ visible: true });
-  await expect(gold).toHaveCount(1);
-  await expect(gold).toHaveText("Comment");
+  await expect(page.getByLabel("Add a comment")).toBeVisible();
+  await expect(gold).toHaveCount(0); // the chair's decision has no expected outcome
   await page.getByLabel("Add a comment").fill("A thought.");
   await expect(gold).toHaveCount(1);
   await expect(gold).toHaveText("Post comment");
-  await page.getByLabel("Add a comment").fill("");
   await recordAction(page, "Set status");
   const dlg = page.getByRole("dialog", { name: "Set status" });
   await expect(dlg.locator(".btn.is-primary")).toHaveCount(1);
@@ -1477,7 +1477,7 @@ test("one gold button per layer: Comment, then Post comment, then the dialog's s
     );
   expect(await behind()).toBe(0);
   await dlg.getByRole("button", { name: "Cancel" }).click();
-  expect(await behind()).toBe(1);
+  expect(await behind()).toBe(1); // "Post comment" again
   // The editor sheet owns the gold while it is open.
   await recordAction(page, "Edit");
   await expect(page.getByRole("dialog", { name: "Edit #4.2" })).toBeVisible();

@@ -158,7 +158,7 @@
     y = Math.max(0, Math.min(y, window.innerHeight - menu.getBoundingClientRect().height));
   };
   const onMouseUp = (event: MouseEvent) => {
-    if (!(event.target as Element).closest("[popover]")) capture();
+    if (!onMenuButton && !(event.target as Element).closest("[popover]")) capture();
   };
   const onScroll = () => {
     const current = window.getSelection();
@@ -168,8 +168,11 @@
   };
   // The pointer in use, not the device class: a touchscreen laptop is both. Starts from the primary pointer.
   let touch = matchMedia("(pointer: coarse)").matches;
+  /** The press began on a menu's "…" or on one of its rows: it selects nothing, and this menu opening over an older selection would shut that one. */
+  let onMenuButton = false;
   const onPointerDown = (e: PointerEvent) => {
     touch = e.pointerType === "touch";
+    onMenuButton = !!(e.target as Element).closest("[popovertarget]");
   };
   // Touch selection ends with no mouseup: follow the selection itself, after it settles.
   let settle: ReturnType<typeof setTimeout> | undefined;

@@ -348,6 +348,8 @@ test.describe("on a phone", () => {
   });
 
   test("the text's buttons stand in two rows", async ({ page }) => {
+    // "Contents" is among them while a list shows above the text: an open vote gives the chair one.
+    await patch(page, (json) => (proposal(json, "7").locked = true));
     await signIn(page, CHAIR);
     await page.goto(TEXT);
     const bar = page.locator(".head > .toolbar");

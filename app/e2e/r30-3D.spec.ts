@@ -1,6 +1,17 @@
 // Text: what waits and what is news above it, a copied link after an import, where notes and cards stand, and the visitor (SPEC §8, §9).
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, mockRoster, mockWrites, ownerOf, patch, proposal, selectSentence, signIn } from "./helpers";
+import {
+  birthdayParty,
+  mockRoster,
+  mockWrites,
+  ownerOf,
+  patch,
+  proposal,
+  selectSentence,
+  signIn,
+  nothingWaiting,
+  noteRow,
+} from "./helpers";
 
 const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
 const TEXT = "/#/birthday-party/text";
@@ -35,7 +46,7 @@ test("a changed role is said once above the text, and Done puts it away in both 
   }
   const line = "You are an alternate now: you can comment and suggest wording.";
   await page.goto(TEXT);
-  await expect(waiting(page)).toBeVisible();
+  await nothingWaiting(page);
   await expect(page.getByText(line)).toHaveCount(0);
   role = "alternate";
   await page.reload();
@@ -45,7 +56,7 @@ test("a changed role is said once above the text, and Done puts it away in both 
   await expect(page.getByText(line)).toHaveCount(0);
   await expect(other.getByText(line)).toHaveCount(0);
   await page.reload();
-  await expect(waiting(page)).toBeVisible();
+  await nothingWaiting(page);
   await expect(page.getByText(line)).toHaveCount(0);
 });
 
@@ -57,7 +68,7 @@ test("a comment on a proposal never opened here is news after the first visit, a
   await signIn(page, { ...MEMBER, name: "Nobody Here" });
   await activity(page);
   await page.goto(TEXT);
-  await expect(waiting(page)).toBeVisible();
+  await nothingWaiting(page);
   await expect(since(page)).toHaveCount(0);
   later = true;
   await page.reload();
@@ -129,7 +140,7 @@ test("a withdrawn proposal can be restored where its note was", async ({ page })
   await page.goto(TEXT);
   const note = notes(page, "7").first();
   await note.locator(".note-head").click();
-  await note.getByRole("button", { name: "Withdraw proposal", exact: true }).click();
+  await (await noteRow(note, "Withdraw proposal")).click();
   const restore = page.getByRole("button", { name: "Restore #7", exact: true });
   await expect(restore).toBeFocused();
   await expect(restore).toBeInViewport();

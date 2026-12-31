@@ -1,5 +1,16 @@
 import { expect, test, type Page } from "@playwright/test";
-import { chooseSection, mockWrites, patch, proposal, selectSentence, signIn, openMore, fullEditor, openFullEditor } from "./helpers";
+import {
+  chooseSection,
+  mockWrites,
+  patch,
+  proposal,
+  selectSentence,
+  signIn,
+  openMore,
+  fullEditor,
+  openFullEditor,
+  nothingWaiting,
+} from "./helpers";
 
 // Text's Propose a change opens where the passage sat.
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
@@ -177,9 +188,9 @@ test("Back can reopen the wording draft after a direct route change", async ({ p
   await expect(page.getByRole("button", { name: /^All \d+$/ })).toBeVisible();
   await expect(region(page)).toHaveCount(0);
   await page.goBack();
-  // "Waiting for you" arrives above the text after the screen does and pushes it down. Selected before then, the menu would close at
-  // the scroll event Back still owes (the text moved under it), so select once it stands.
-  await expect(page.locator(".above").getByRole("group", { name: "Waiting for you" })).toBeVisible();
+  // The lists above the text arrive after the screen does and push it down. Selected before then, the menu would close at
+  // the scroll event Back still owes (the text moved under it), so select once they have been read.
+  await nothingWaiting(page);
   await selectSentence(page, QUORUM);
   await fullEditor(page);
   await expect(field(page)).toHaveValue("Kept as the draft.");

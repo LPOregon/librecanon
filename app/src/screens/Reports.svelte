@@ -667,9 +667,9 @@
     {/if}
     <!-- What acts on this year's draft, kept apart from the lists of what was published. -->
     <div class="no-print group">
-      {#if canPublish}<div class="publish"><PublishEdition {set} {snapshot} {illustration} /></div>{/if}
       <!-- The one reading is marked busy, not disabled: a disabled button drops focus. A second press makes no second file. -->
-      <p class="no-print toolbar">
+      <div class="no-print toolbar">
+        {#if canPublish}<PublishEdition {set} {snapshot} {illustration} />{/if}
         {#if !hasFinal}<button
             type="button"
             class="btn is-wrap"
@@ -696,7 +696,7 @@
           >
             Pending proposals
           </a>{/if}
-      </p>
+      </div>
       {#if downloadError}
         <p class="notice no-print" role="alert">
           {downloadError === "read"
@@ -1019,10 +1019,6 @@
   }
   .compare {
     margin-top: var(--s-4);
-  }
-  /* Its button would otherwise touch the download buttons below it. */
-  .publish {
-    margin-bottom: var(--s-3);
   }
   @media print {
     main {

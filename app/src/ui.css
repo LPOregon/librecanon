@@ -2273,7 +2273,8 @@ html:has(dialog.sheet[open]) {
 @container (width >= 52rem) {
   .doc .text-row {
     display: grid;
-    grid-template-columns: minmax(0, var(--measure)) 15rem;
+    /* The notes take 15rem, and up to 20rem of whatever the text's measure leaves over. */
+    grid-template-columns: minmax(0, var(--measure)) clamp(15rem, 100cqw - var(--measure) - var(--s-6), 20rem);
     column-gap: var(--s-6);
     align-items: start;
   }
@@ -2330,7 +2331,7 @@ html:has(dialog.sheet[open]) {
 }
 .margin-card {
   display: grid;
-  gap: var(--s-1);
+  gap: var(--s-2);
   min-width: 0;
   padding: var(--s-2) var(--s-3);
   border: 1px solid var(--line);
@@ -2365,6 +2366,35 @@ html:has(dialog.sheet[open]) {
   padding-top: var(--s-2);
   border-top: 1px solid var(--line);
 }
+/* An open note's one row of actions: the boxed ones fill their lines, and the "…" ends the row. */
+.note-actions {
+  gap: var(--s-2);
+  padding-top: var(--s-2);
+  border-top: 1px solid var(--line);
+}
+.note-actions > .btn:not(.is-plain),
+.note-tail,
+.note-tail > .btn:not(.is-plain) {
+  flex: 1 1 auto;
+}
+.note-actions .btn:not(.is-plain) {
+  /* At the usual padding the two and the "…" miss one line of a 20rem note. */
+  padding-inline: var(--s-2);
+}
+.note-tail {
+  display: flex;
+  gap: var(--s-2);
+}
+.note-actions > .is-icon {
+  margin-inline-start: auto;
+}
+/* A chair's step that ends the card, or stands over the amendments' own line, draws no second line under itself. */
+.margin-card > .step:last-child,
+.margin-card > .step:has(+ .note-amendments),
+.margin-card .amendment:last-child > .step:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
 /* The words a comment is about. */
 @media screen {
   ::highlight(commented) {
@@ -2384,6 +2414,13 @@ html:has(dialog.sheet[open]) {
 .margin-card .btn.is-plain {
   padding-inline: 0;
   border-inline: 0;
+}
+/* Under a mouse a note's plain buttons are a line of words tall; touch keeps 44 px. */
+@media (pointer: fine) {
+  .margin-card .btn.is-plain:not(.is-icon) {
+    min-height: 0;
+    padding-block: var(--s-1);
+  }
 }
 .note-reason.is-clamped {
   max-height: calc(6 * 1.4em);

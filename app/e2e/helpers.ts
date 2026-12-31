@@ -235,9 +235,17 @@ export const voteOpenOn = (json: any, id: string, parentId: string) =>
     considerationHistory: [{ id: "1", action: "begin", boundRev: 1, by: "Chris Chair", date: "2026-12-20" }],
   });
 
-/** Checked, with nothing to show: the group says so. */
+/** Everything read, nothing waiting. At rest the page draws nothing for it, so the lists carry a mark. */
 export async function nothingWaiting(page: Page) {
-  await expect(page.getByRole("group", { name: "Waiting for you" })).toContainText("Nothing is waiting for you.");
+  await expect(page.locator(".above[data-nothing-waiting]")).toBeAttached();
+}
+
+/** A note's rarer actions stand behind its "…" where it has Comment or Change the wording (DESIGN §8): opens it and gives one row. */
+export async function noteRow(note: Locator, name: string, role: "button" | "link" = "button") {
+  const more = note.getByRole("button", { name: /^More for #/ });
+  const row = note.getByRole(role, { name, exact: true });
+  if (!(await row.isVisible())) await more.click(); // already open: a second press would close it
+  return row;
 }
 
 /** Enter with the caret inside the text, where a line break would show. */

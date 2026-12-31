@@ -21,7 +21,6 @@
     owner,
     writing,
     quiet,
-    onWrite,
     toast,
   }: {
     set: SetSnapshot;
@@ -34,7 +33,6 @@
     writing: boolean;
     /** Something is being written in the text, and its button is the gold one. */
     quiet: boolean;
-    onWrite: () => void;
     toast: (text: string) => void;
   } = $props();
 
@@ -120,13 +118,7 @@
   </article>
 {/each}
 {#if unsure || writing}<RecoveryBar />{/if}
-{#if may}
-  {#if writing}
-    <CommentForm {setId} proposal={p} {redacted} dialogOpen={quiet} blocked={$writeRecovery !== null} bind:busy bind:error {toast} />
-  {:else}
-    <div class="toolbar">
-      <button type="button" class="btn is-plain" aria-label={`Comment on #${p.id}`} onclick={onWrite}> Comment </button>
-    </div>
-  {/if}
+{#if may && writing}
+  <CommentForm {setId} proposal={p} {redacted} dialogOpen={quiet} blocked={$writeRecovery !== null} bind:busy bind:error {toast} />
 {/if}
 {#if error}<p class="notice" role="alert">{error}</p>{/if}

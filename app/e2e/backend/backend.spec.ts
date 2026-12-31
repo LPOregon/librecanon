@@ -2,7 +2,7 @@ import { gunzipSync } from "node:zlib";
 // The real Worker and a real local D1 (see playwright.backend.config.ts): sign-in, a set imported and seeded, a comment, a proposal, a
 // decision, and a backup round trip. Access is a stub that signs tokens; everything behind it is the code that deploys.
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { selectSentence, fullEditor, openFullEditor, recordAction, railAction } from "../helpers";
+import { selectSentence, fullEditor, openFullEditor, recordAction, railAction, noteRow } from "../helpers";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -2448,7 +2448,7 @@ test("a member proposes by typing, another sees it, its author withdraws and res
 
   // Propose leaves the new note open.
   await expect(note(author, id).locator(".note-head")).toHaveAttribute("aria-expanded", "true");
-  await note(author, id).getByRole("button", { name: "Withdraw proposal", exact: true }).click();
+  await (await noteRow(note(author, id), "Withdraw proposal")).click();
   await expect(author.getByText(`#${id} withdrawn.`)).toBeVisible();
   await expect(author.locator(`.doc ins[data-owners~="${id}"]`)).toHaveCount(0);
   await author
@@ -2551,7 +2551,8 @@ test("someone named in a comment finds it waiting, on a proposal and on the adop
   await expect(waiting(chair).getByRole("link", { name: `E2E Member named you in a comment on #${id}`, exact: true })).toBeVisible();
   // The writer named nobody but others, so nothing waits for them.
   await author.reload();
-  const checked = author.getByRole("group", { name: "Waiting for you", includeHidden: true });
+  // The list is drawn only when something waits; either way it has been read by now.
+  const checked = author.locator('.above:is([data-nothing-waiting], :has([aria-label="Waiting for you"]))');
   await expect(checked).toHaveCount(1);
   await expect(checked).not.toContainText("named you");
 
@@ -2662,7 +2663,7 @@ test("a member, the chair and a non-voting member each have a suggestion accepte
     expect(made.origin ?? null).toBe(quiet ? "Suggested by Quinn Quiet" : null);
     await openNote(page);
     await expect(part(page)).toContainText("Declined by E2E Member. Your suggestion went to the committee as");
-    const checked = page.getByRole("group", { name: "Waiting for you", includeHidden: true });
+    const checked = page.locator('.above:is([data-nothing-waiting], :has([aria-label="Waiting for you"]))');
     await expect(checked).toHaveCount(1);
     await expect(checked).not.toContainText("was declined");
   }

@@ -28,7 +28,7 @@
   import { asksAdoption, isDecided, placementOf, standingDecision, voteOpen } from "../../core/decision";
   import { nextMeeting, nextMeetingText } from "../../core/nextMeeting";
   import { carriedOverWords, closedChip, closedHeading, closedRowWords } from "../../core/closedYear";
-  import { passageMates } from "../../core/passageMates";
+  import { passageMates, sharedStanding } from "../../core/passageMates";
   import { leftSelectionWords, rivalStanding } from "../../core/listWords";
   import { hashFor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
@@ -738,9 +738,11 @@
         </span>
       {/if}
       {#if mates.length > 0}
+        {@const shared = sharedStanding(mates)}
         <span class="item">
-          Also on this passage: {#each mates as m, i (m.p.id)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${m.p.id}`}>#{m.p.id}</a>
-            ({m.words}){/each}
+          Also on this passage: {#each mates as m, i (m.p.id)}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${m.p.id}`}>
+              #{m.p.id}
+            </a>{#if !shared}{" "}({m.words}){/if}{/each}{#if shared}{" "}({shared}){/if}
         </span>
       {/if}
       {#if proc.exceptional && isChair}
@@ -1094,6 +1096,12 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--s-2) var(--s-3);
+  }
+  /* At the far end of the line, so it does not read as one more filter. */
+  @media (width >= 48rem) {
+    .chip-line > :global(.btn) {
+      margin-inline-start: auto;
+    }
   }
   /* Four filters on a phone stand two by two: wrapping left the fourth alone on a line. */
   @media (width < 30rem) {

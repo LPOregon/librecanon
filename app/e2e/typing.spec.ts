@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { applyEdits } from "../core/edit/draft";
-import { birthdayParty, mockWrites, patch, pressEnterMid, proposal, selectSentence, signIn, voteOpenOn } from "./helpers";
+import { birthdayParty, mockWrites, patch, pressEnterMid, proposal, selectSentence, signIn, voteOpenOn, noteRow } from "./helpers";
 
 // Slice 1 of two-verbs, writing (SPEC §9): a sentence is changed by typing on it.
 const DEBT = "No one may commit the Party to a debt above one thousand dollars that the budget does not provide for.";
@@ -118,7 +118,7 @@ test("dragging over words, or following a link, starts no draft", async ({ page 
   await expect(field(page)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await note(page, "7").locator(".note-head").click();
-  await note(page, "7").getByRole("link", { name: "Open proposal" }).click();
+  await (await noteRow(note(page, "7"), "Open proposal", "link")).click();
   await expect(page).toHaveURL(/\/p\/7$/);
   await page.goBack();
   await expect(page.locator(".doc .line").first()).toBeVisible();
@@ -412,7 +412,7 @@ test("an author withdraws from the note", async ({ page }) => {
   const sent = await mockWrites(page);
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  await note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true }).click();
+  await (await noteRow(note(page, "7"), "Withdraw proposal")).click();
   await expect(page.getByText("#7 withdrawn.")).toBeVisible();
   expect(sent[0]!.path).toBe("/api/proposal/15/withdraw");
   expect(sent[0]!.body).toMatchObject({ action: "withdraw", expectedRev: 1 });
@@ -423,7 +423,7 @@ test("a refused withdrawal says why in the note", async ({ page }) => {
   await mockWrites(page, [{ path: "/api/proposal/15/withdraw", status: 409, json: { error: "stale-revision" } }]);
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  await note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true }).click();
+  await (await noteRow(note(page, "7"), "Withdraw proposal")).click();
   await expect(note(page, "7").getByRole("alert")).toContainText("Someone changed this");
 });
 
@@ -618,11 +618,13 @@ test("Withdraw is off while a send is unanswered", async ({ page }) => {
   await page.route("**/api/propose", () => {});
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  const withdraw = note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true });
+  const withdraw = await noteRow(note(page, "7"), "Withdraw proposal");
   await expect(withdraw).toBeEnabled();
+  await page.keyboard.press("Escape");
   await paragraph(page, DEBT).click();
   await retype(page, "one thousand", "two thousand");
   await card(page).getByRole("button", { name: "Propose" }).click();
+  await note(page, "7").getByRole("button", { name: "More for #7" }).click();
   await expect(withdraw).toBeDisabled();
 });
 
@@ -983,6 +985,6 @@ test("the note offers no Withdraw while an amendment below has its vote open", a
   await patch(page, (json) => voteOpenOn(json, "8", "7"));
   await toText(page);
   await note(page, "7").locator(".note-head").click();
-  await expect(note(page, "7").getByRole("link", { name: "Open proposal", exact: true })).toBeVisible();
+  await expect(await noteRow(note(page, "7"), "Open proposal", "link")).toBeVisible();
   await expect(note(page, "7").getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
 });

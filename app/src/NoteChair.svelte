@@ -226,6 +226,8 @@
     section?.focus();
     return !!section;
   };
+  /** A decision can be taken here (the vote can be opened, or is open): the proposal's page then draws the chair's Comment quiet. */
+  export const offered = () => step.kind === "closed" || step.kind === "open";
   const off = $derived(busy || !!meeting?.busy || $writeRecovery !== null);
 
   /** The button that was pressed may be gone, or the whole step; someone who went on to another field stays there. */
@@ -755,7 +757,7 @@
       {@const reopens = step.reopens}
       {@render reopensLine(reopens)}
       {#if wontFit}{@render misfitLine(wontFit)}{/if}
-      <div class="toolbar">
+      <div class="toolbar choices">
         <button type="button" class="btn" disabled={off} onclick={() => void openVote(reopens)}>Open the vote</button>
         {@render opens("hold", "Hold over")}
         {#if !meeting && !reopens.length && recordable}
@@ -888,7 +890,7 @@
         {@render noRecommendation()}
         {#if wontFit}{@render misfitLine(wontFit)}{/if}
         {#if step.outcomes.length}
-          <div class="toolbar">
+          <div class="toolbar choices">
             {#each step.outcomes as s (s.id)}
               <button type="button" class="btn" data-opens="status:{s.id}" disabled={off} onclick={() => start("result", s.id)}>
                 {s.label}
@@ -912,7 +914,7 @@
             </button>
           </div>
         {:else if step.chair}
-          <div class="toolbar">
+          <div class="toolbar choices">
             {@render opens("hold", "Hold over")}
             {#if !meeting}{@render opens("close", "Close the vote")}{/if}
           </div>
@@ -1007,6 +1009,14 @@
   .far {
     display: flex;
     gap: var(--s-2) var(--s-3);
+  }
+  /* At the usual padding "Open the vote" and "Hold over" miss one line of a 15rem note. The choices keep their own width and
+     start at the left: one stretched to the far end would stand where Fold in and Reopen appear when a result arrives. */
+  .step:not(.is-bar) > .choices {
+    column-gap: var(--s-2);
+  }
+  .step:not(.is-bar) > .choices > .btn:not(.is-plain) {
+    padding-inline: var(--s-2);
   }
   /* The grid's gap spaces the lines; on the full record a paragraph would add its own margin. */
   .step p {

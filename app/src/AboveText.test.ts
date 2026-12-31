@@ -77,7 +77,7 @@ it("offers Update beside one's own proposal on an earlier text", () => {
   const { waiting, html } = lists(set, { name: p.author, role: "member" });
   expect(waiting).toEqual(["#7 is on an earlier text Update"]);
   expect(html).toContain('aria-label="Update #7 to the current text"');
-  expect(lists(set, { name: "Somebody else", role: "member" }).waiting).toEqual(["Nothing is waiting for you."]);
+  expect(lists(set, { name: "Somebody else", role: "member" }).html).not.toContain("Waiting for you");
 });
 
 it("shows a chair the proposals without an author and the comments nobody answered, and a member neither", () => {
@@ -85,7 +85,9 @@ it("shows a chair the proposals without an author and the comments nobody answer
   const over = { ideas: [remark()], activity: { authorless: new Set([by(set, "7").number]) } };
   const { waiting } = lists(set, { name: "Chris", role: "chair" }, over);
   expect(waiting).toEqual(["#7 has no author on the committee", expect.stringMatching(/^Sam commented on .* Done$/)]);
-  expect(lists(set, { name: "Lena", role: "member" }, over).waiting).toEqual(["Nothing is waiting for you."]);
+  const other = lists(set, { name: "Lena", role: "member" }, over);
+  expect(other.html).not.toContain("Waiting for you");
+  expect(other.html).toContain("data-nothing-waiting");
 });
 
 it("folds more than three held-over items come due into one line that leads to the next meeting's list", () => {

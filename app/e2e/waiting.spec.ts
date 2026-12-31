@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { birthdayParty, mockRoster, mockWrites, nothingWaiting, patch, proposal, signIn } from "./helpers";
+import { birthdayParty, mockRoster, mockWrites, nothingWaiting, noteRow, patch, proposal, signIn } from "./helpers";
 
 // The lines above the text (SPEC §9): what someone else put to this person, and what changed since their last visit.
 const MEMBER = { name: "Jon Bell", roles: { "birthday-party": "member" } };
@@ -271,7 +271,7 @@ test("what changed since the last visit is listed and counted, and Mark all as s
   await expect(since(page)).toHaveCount(0);
   const seven = page.locator('.notes .margin-card[data-proposal-id="7"]').first();
   await seven.locator(".note-head").click();
-  await expect(seven.getByRole("link", { name: "Open proposal" })).toBeVisible();
+  await expect(seven.locator(".note-actions")).toBeVisible();
   later = true;
   await page.reload();
   // #7 was opened and has a new comment; #3a was filed since.
@@ -422,7 +422,7 @@ test("a note's Withdraw goes by way of the proposal page while a suggestion on i
   await toText(page);
   const note = page.locator('.margin-card[data-proposal-id="7"]').first();
   await note.locator(".note-head").click();
-  await expect(note.getByRole("link", { name: "Withdraw on its page" })).toBeVisible();
+  await expect(await noteRow(note, "Withdraw on its page", "link")).toBeVisible();
   await expect(note.getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
 });
 
@@ -456,7 +456,7 @@ for (const [state, reply] of [
     await toText(page);
     const note = page.locator('.margin-card[data-proposal-id="7"]').first();
     await note.locator(".note-head").click();
-    await expect(note.getByRole("link", { name: "Withdraw on its page" })).toBeVisible();
+    await expect(await noteRow(note, "Withdraw on its page", "link")).toBeVisible();
     await expect(note.getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
   });
 
@@ -469,7 +469,7 @@ test("a note's Withdraw goes by way of the proposal page while an amendment unde
   await toText(page);
   const note = page.locator('.margin-card[data-proposal-id="7"]').first();
   await note.locator(".note-head").click();
-  await expect(note.getByRole("link", { name: "Withdraw on its page" })).toBeVisible();
+  await expect(await noteRow(note, "Withdraw on its page", "link")).toBeVisible();
   await expect(note.getByRole("button", { name: "Withdraw proposal", exact: true })).toHaveCount(0);
 });
 
@@ -529,9 +529,41 @@ test("a non-voting member's own suggestions are listed under Yours, each with it
 });
 
 test("in a set of two documents the empty line speaks only for the document on screen", async ({ page }) => {
-  await signIn(page, { roles: { "lp-national": "member" } });
+  await patch(page, (json) => {
+    json.sets.find((s: { id: string }) => s.id === "lp-national").proposals[0].comments = [
+      said(70, "Wren Ashby", "Would this work, @Jon Bell?"),
+    ];
+  });
+  await signIn(page, { name: "Jon Bell", roles: { "lp-national": "member" } });
+  await mockRoster(page, PEOPLE);
   await page.goto("/#/lp-national/text");
+  await waiting(page)
+    .getByRole("button", { name: /^Done: Wren Ashby/ })
+    .click();
   await expect(waiting(page)).toContainText("Nothing is waiting for you in this document.");
+});
+
+test("with nothing waiting there is no row above the text, and clearing the last item says so for that visit only", async ({ page }) => {
+  await patch(page, (json) => (proposal(json, "7").comments = [said(70, "Wren Ashby", "Would this work, @Jon Bell?")]));
+  await signIn(page, MEMBER);
+  await mockRoster(page, PEOPLE);
+  await toText(page);
+  await waiting(page)
+    .getByRole("button", { name: /^Done: Wren Ashby/ })
+    .click();
+  await expect(waiting(page)).toContainText("Nothing is waiting for you.");
+  await page.reload();
+  await nothingWaiting(page);
+  await expect(page.getByRole("group", { name: "Waiting for you", includeHidden: true })).toHaveCount(0);
+  await expect(page.getByText("Nothing is waiting for you")).toHaveCount(0);
+});
+
+test("a member with nothing waiting sees no Waiting for you row", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await toText(page);
+  await nothingWaiting(page);
+  await expect(page.getByText("Waiting for you", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Nothing is waiting for you")).toHaveCount(0);
 });
 
 test("a failed read of the unfiled wording is said, never that nothing is waiting", async ({ page }) => {
@@ -541,4 +573,5 @@ test("a failed read of the unfiled wording is said, never that nothing is waitin
   await toText(page);
   await expect(waiting(page)).toContainText("Couldn’t check for suggested wording. Reload to try again.");
   await expect(waiting(page)).not.toContainText("Nothing is waiting for you");
+  await expect(page.locator(".above[data-nothing-waiting]")).toHaveCount(0); // the sentence is not drawn at rest: this is what a wrong "all read" would set
 });

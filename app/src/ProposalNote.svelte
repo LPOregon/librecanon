@@ -6,7 +6,7 @@
   import { reasonHeading } from "../core/edit/inline";
   import { baseTextFor, effectiveText } from "../core/edit/draft";
   import { DOT, fmtDate } from "../core/format";
-  import { passageMates } from "../core/passageMates";
+  import { passageMates, sharedStanding } from "../core/passageMates";
   import {
     amendmentsLine,
     amendmentsToDecide,
@@ -22,12 +22,15 @@
   import { docTitle } from "../core/report";
   import { hashFor } from "../core/route";
   import type { SuggestionActivity } from "../core/passageClient";
+  import { mayComment, session } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import DependsLine from "./DependsLine.svelte";
+  import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
   import NoteChair from "./NoteChair.svelte";
   import NoteComments from "./NoteComments.svelte";
   import NoteSuggestions from "./NoteSuggestions.svelte";
+  import Popover from "./Popover.svelte";
   import StatusChip from "./StatusChip.svelte";
 
   let {
@@ -110,7 +113,12 @@
     inBar?: string;
   } = $props();
 
+  const uid = $props.id();
+  const menu = `note-menu-${uid}`;
   const href = (id: string) => hashFor({ kind: "proposal", set: set.id, id });
+  const mayWrite = $derived(mayComment($session, set.id));
+  /** With an action to lead the row, the rest sit behind "…"; a reader with none has them in the row. */
+  const menued = $derived(mayWrite || !!onChange);
   const reason = $derived(p.body.find((s) => s.heading === reasonHeading(set))?.text.trim());
   const agreed = $derived(p.considerationHistory.findLast((e) => e.action === "agree" && e.boundRev === p.revision));
   const record = $derived(recordLines(set, p, p.id === inBar));
@@ -153,6 +161,8 @@
   /** Escape closes the note, unless an inner menu takes the key or something is typed in it. */
   function onkeydown(e: KeyboardEvent) {
     if (e.key !== "Escape" || !open || e.defaultPrevented || e.isComposing || (e.target as Element).closest("details[open]")) return;
+    // The key is the open menu's (menuKeys.ts).
+    if (menued && card!.querySelector(".menu:popover-open")) return;
     const typed = card!.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("textarea, input[type='text'], input:not([type])");
     if ([...typed].some((f) => f.value.trim())) return;
     e.preventDefault();
@@ -217,6 +227,47 @@
   </div>
 {/snippet}
 
+{#snippet more()}
+  <button type="button" class="btn is-plain is-icon" popovertarget={menu} aria-label={`More for #${p.id}`} title={`More for #${p.id}`}>
+    <Icon name="more" />
+  </button>
+{/snippet}
+
+<!-- A note's rarer actions, as rows of its menu or, where it has none, as plain buttons in the row. -->
+{#snippet rest(inMenu: boolean)}
+  {@const look = inMenu ? undefined : "btn is-plain"}
+  {@const shut = inMenu ? menu : undefined}
+  {@const press = inMenu ? "hide" : undefined}
+  {#if !off}
+    {#if !hidden && (onShowAll || onShowOnly)}
+      <!-- One row for both states: as a plain button it keeps the focus; in the menu the "…" takes it back. -->
+      <button type="button" class={look} popovertarget={shut} popovertargetaction={press} onclick={onShowAll ?? onShowOnly}>
+        {onShowAll ? "Show all" : "Show only this"}
+      </button>
+    {/if}
+    <button type="button" class={look} popovertarget={shut} popovertargetaction={press} onclick={onHide}>
+      {hidden ? "Show in the text" : "Hide"}
+    </button>
+  {/if}
+  <a class={look} href={href(p.id)}>Open proposal</a>
+  {#if onWithdraw}
+    <!-- What goes with it is named on its page before anything is sent. -->
+    {#if byPage}<a class={look} href={href(p.id)}>Withdraw on its page</a>
+    {:else}
+      <button
+        type="button"
+        class={inMenu ? "is-danger" : "btn is-plain"}
+        popovertarget={shut}
+        popovertargetaction={press}
+        disabled={busy}
+        onclick={onWithdraw}
+      >
+        Withdraw proposal
+      </button>
+    {/if}
+  {/if}
+{/snippet}
+
 <!-- svelte-ignore a11y_no_static_element_interactions (the key is caught from the controls inside) -->
 <div class="margin-card" data-proposal-id={p.id} bind:this={card} {onkeydown}>
   <button type="button" class="note-head" aria-expanded={open} onclick={onToggle}>
@@ -262,12 +313,12 @@
       </p>
     {/if}
     {#if beside}
+      {@const shared = sharedStanding(beside.others)}
       <p class="meta">
         {#each beside.others as { p: other, words: stands }, i (other.id)}{#if i > 0}{i === beside.others.length - 1
               ? " and "
-              : ", "}{/if}<a class="id" href={href(other.id)}>#{other.id}</a> ({stands}){/each} also {beside.others.length === 1
-          ? "changes"
-          : "change"} this {beside.unit}.
+              : ", "}{/if}<a class="id" href={href(other.id)}>#{other.id}</a>{#if !shared}{" "}({stands}){/if}{/each}{#if shared}, {shared},{/if}
+        also {beside.others.length === 1 ? "changes" : "change"} this {beside.unit}.
         <a
           href={hashFor({
             kind: "combine",
@@ -284,31 +335,28 @@
     {#if agreed}<p class="meta">The committee agreed this wording on {fmtDate(agreed.date)}.</p>{/if}
     {#each [...record.lines, ...record.earlier] as line, i (i)}<p class="meta">{line}</p>{/each}
     {#if suggested.length}<NoteSuggestions {set} {p} rows={suggested} {owner} onWritten={onSuggestions} {toast} />{/if}
-    <NoteComments {set} {p} {ownComments} {owner} {writing} {quiet} {onWrite} {toast} />
+    <NoteComments {set} {p} {ownComments} {owner} {writing} {quiet} {toast} />
+    <div class="toolbar note-actions">
+      {#if mayWrite && !writing}
+        <button type="button" class="btn" aria-label={`Comment on #${p.id}`} onclick={onWrite}>Comment</button>
+      {/if}
+      {#if onChange}
+        <!-- Held together, so the "…" is never left alone on a line. -->
+        <div class="note-tail">
+          <button type="button" class="btn" onclick={onChange}>Change the wording</button>
+          {@render more()}
+        </div>
+      {:else if menued}
+        {@render more()}
+      {:else}
+        {@render rest(false)}
+      {/if}
+    </div>
+    {#if menued}<Popover id={menu} beside>{@render rest(true)}</Popover>{/if}
     {#if p.id !== inBar}<NoteChair {set} {p} {role} {toast} otherItem={inBar !== undefined} />{/if}
     {#if waits(p)}<p class="meta">{waits(p)}</p>{/if}
-    {#if onChange || onWithdraw}
-      <div class="toolbar">
-        {#if onChange}<button type="button" class="btn" onclick={onChange}>Change the wording</button>{/if}
-        {#if onWithdraw}
-          <!-- What goes with it is named on its page before anything is sent. -->
-          {#if byPage}<a class="btn is-plain" href={href(p.id)}> Withdraw on its page </a>
-          {:else}<button type="button" class="btn is-plain" disabled={busy} onclick={onWithdraw}>Withdraw proposal</button>{/if}
-        {/if}
-      </div>
-    {/if}
     {#if barred && !off}<p class="meta">A voting member or the chair can ask the committee to change this.</p>{/if}
     {#if problem}<p class="notice" role="alert">{problem}</p>{/if}
-    <div class="toolbar">
-      {#if !off}
-        {#if !hidden && (onShowAll || onShowOnly)}
-          <!-- One button, so focus stays on it: hiding what is off screen changes nothing else here. -->
-          <button type="button" class="btn is-plain" onclick={onShowAll ?? onShowOnly}>{onShowAll ? "Show all" : "Show only this"}</button>
-        {/if}
-        <button type="button" class="btn is-plain" onclick={onHide}>{hidden ? "Show in the text" : "Hide"}</button>
-      {/if}
-      <a class="btn is-plain" href={href(p.id)}>Open proposal</a>
-    </div>
   {/if}
   {#if undecided.length || (open && amendments.length)}
     <div class="note-amendments">

@@ -208,6 +208,8 @@ test("the page's gold button gives way while the placement or correction sheet i
   await recommend(page, [{ placement: "reserve", carried: true }]);
   await page.goto("/#/birthday-party/p/2");
   const pageGold = page.locator(".btn.is-primary:visible:not(dialog *)");
+  // The chair's page is quiet at rest; a comment being written has the gold button.
+  await page.getByLabel("Add a comment").fill("A thought.");
   await expect(pageGold).toHaveCount(1);
   await recordAction(page, "Record a placement vote");
   const placement = page.getByRole("dialog", { name: "Record a placement vote" });

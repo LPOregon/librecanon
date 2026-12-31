@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, patch, proposal, signIn } from "./helpers";
+import { mockWrites, patch, proposal, signIn, noteRow } from "./helpers";
 
 // Slice 1 of two-verbs, reading: every open proposal drawn where it sits, one note each, signed out.
 const note = (page: Page, id: string) => page.locator(`.margin-card[data-proposal-id="${id}"]`).first();
@@ -101,7 +101,7 @@ test("on a phone Show all takes a line of its own, so the sentence around it sta
   await mockWrites(page);
   await signIn(page, { name: "Jeanne Sato", roles: { "birthday-party": "chair" } });
   await toText(page, "?note=7");
-  await note(page, "7").getByRole("button", { name: "Hide" }).click();
+  await (await noteRow(note(page, "7"), "Hide")).click();
   const showAll = page.getByRole("button", { name: "1 hidden. Show all" });
   const gap = await showAll.evaluate((button) => {
     const after = document.createRange();

@@ -8,6 +8,15 @@ import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Mate = { p: SnapProposal; words: string };
 
+/** The standing several mates all share, said once after their numbers ("both still to decide", "all recommended"):
+ *  null for one mate, where they differ, or where the words name another proposal ("competing version of #4.1"). */
+export function sharedStanding(mates: Mate[]): string | null {
+  const [first, ...rest] = mates;
+  if (!first || !rest.length || first.words.includes("#") || rest.some((m) => m.words !== first.words)) return null;
+  // "vote open" is not said of two things as it stands: "both with the vote open".
+  return `${rest.length === 1 ? "both" : "all"} ${first.words.startsWith("vote open") ? `with the ${first.words}` : first.words}`;
+}
+
 const above = (set: SetSnapshot, p: SnapProposal): SnapProposal[] => {
   const parent = ownParent(set, p);
   return parent ? [parent, ...above(set, parent)] : [];

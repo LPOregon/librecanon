@@ -290,7 +290,8 @@ Each exists in `ui.css` and is shown with all its states in `design.html`. Use t
 not restyle it locally.
 
 **Button `.btn`**: 36 px tall on pointer devices, 44 px on touch (`@media (pointer: coarse)`),
-sans 500 `--t-small`, radius `--r-1`.
+sans 500 `--t-small`, radius `--r-1`. One exception: under a mouse, a plain button inside a note card (`.margin-card`, icon
+buttons apart) is only as tall as its line of words with `--s-1` above and below (“More” of the reason, “Back”, “Reopen”).
 - `.btn` (quiet, the default): transparent ground, `--line-strong` outline, `--ink` text; hover
   ground `--surface`.
 - `.btn.is-primary`: `--gold` ground, `--on-gold` text, no outline; hover darkens the gold 6%.
@@ -418,7 +419,7 @@ button, Esc closes, focus returns to the opener. A sheet opened to be read (Help
 the person menu, Export menu and the highlight-to-edit bubble. A menu is never narrower than its button. Anchor positioning is
 progressive enhancement; without it the popover centres at the bottom on phones (one opened from a bottom bar stands on that bar, pinned or not) and sits
 under its button on desktop (position it in JS from the button's rect, 10 lines, no library). A heading's “…” menu opens by its button on phones
-too, and there starts with the heading's name. An open menu follows its button when the page is scrolled.
+too, and there starts with the heading's name; a note's “…” menu also opens by its button. An open menu follows its button when the page is scrolled.
 **Keys in a menu** (`menuKeys.ts`; the “More” disclosures too): opened from the keyboard, its first row has the focus; arrows, Home and End
 move among the rows (a switch in a menu takes Left and Right) and the page stays put; Escape closes and gives the button the focus back; Tab
 walks the rows as ever, and the menu closes when the focus leaves it. A sheet drawn inside a menu keeps its own keys. In a sheet, the scrolling keys move the body from the header and the footer as well.
@@ -457,9 +458,10 @@ once the set has an earlier cycle, a “Cycle” `<select>` first (the current o
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
 status filter as chips you toggle (“All 15”, “Awaiting decision”, then the reader's views “Mine”, “Next call”, “Decided” and “Updated” while each counts at least one, and “Withdrawn” once there is one; no chip per configured status, #148; the chips wrap; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
 field filtering title, id, proposer and wording as you type (it selects its text on focus, so typing replaces it; an id typed in full finds that proposal and its amendments; an empty narrowed search offers a plain “Search all proposals” button; the “Showing N of M” line names what it counts), the section/plank filter (a compact searchable
-picker; below 48rem its value wraps rather than being cut off), then the actions as one group of plain buttons (`.btn.is-plain`, all alike) that wraps whole and never interleaves with the filters; the search takes the free width, so when the group fits beside it the group ends at the right edge:
+picker; below 48rem its value wraps rather than being cut off), then the actions as one group of plain buttons (`.btn.is-plain`, all alike) that wraps whole and never interleaves with the filters; the search takes the free width, so when the group fits beside it the group ends at the right edge (“Print” holds the room of “Print N selected”, so a tick rewraps nothing, and its word stops short of the edge by that room):
 “Select recommended” (the chair's or an admin's, as “Set report order”; disabled with a reason when `0` open proposals are in the package), “Committee ranking”, “Set report order”, “Print”, and
 “New proposal” (kept compact on `< 48rem` so rows stay visible above `.tray`) for people allowed to propose.
+The chair's “Start meeting” is not a filter: from 48rem it stands at the far end of the filters' line, apart from the last chip.
 While a proposal is on an earlier text, the chair's and an admin's “Update all N proposals on an earlier text” (outlined, with one `.meta` sentence of explanation beside it, below it when narrow) is the toolbar's last row, never among the actions; Reports shows its “Update all recommended proposals” the same way. Signed-out viewers instead see “Sign in to
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
@@ -535,15 +537,19 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   and decision** opens with the stage in plain words (`.stage`: draft, vote open, or the
   decision with its count) and holds only the next lifecycle step the person may record. **Take
   part and read** holds Read in context (or Add to combination), Comment and Amend in view (Edit in Amend's place for the author of an undecided proposal; Suggest wording in Amend's place for a person who may only suggest; the chair's Competing versions when there is something to tick; and Add my name when it is the gold button), and one plain **More**
-  button (a `.menu` popover) for the rest; a lone extra action is a button of its own. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
+  button (a `.menu` popover) for the rest; a lone extra action is a button of its own. The step's choices keep their
+  own width and start at the left edge, in the note too, so that a result arriving while one is pressed puts neither “Fold in” nor
+  “Reopen”, which stand at the far end, under the pointer. Below 64rem the aside's buttons become a sticky bottom bar with the primary action,
   Read in context and a “⋯” for the rest; the stage line stays in the page, directly above the bar at the foot.
 - A header's meta line adds “Revised <date>” once the wording has changed; “Origin:” is its
   own `.meta` line under it. A decision chip adds “· by consensus”, “· without objection” and
   “as amended”; counts show, names never (the roll call lives in the history, under “Roll call”).
-- Primary action depends on role and state: a member's is “Comment” (moving `.is-primary` to
-  “Post comment” while the comment field has text); a chair's is the same (the step has no gold,
-  below). Only one button on the active layer is gold (an open modal `<dialog>` such as Set status styles its own submit action `.is-primary`). Actions a role cannot
-  take are absent, not disabled.
+- Primary action depends on role and state: a member's is “Comment”. While the chair can take a decision in “Stage and
+  decision” (the vote can be opened, or is open), the chair's “Comment” is a quiet `.btn`, in the aside and in the bar below 64rem:
+  gold says “this is the thing to do here”, and for the chair that is the decision, which has no expected outcome (below). For
+  everyone, `.is-primary` moves to “Post comment” while the comment field has text, and “Add my name” takes it for a member who
+  has not signed. Only one button on the active layer is gold (an open modal `<dialog>` such as Set status styles its own submit
+  action `.is-primary`). Actions a role cannot take are absent, not disabled.
 - Below 64rem, at every height, the action bar stops being sticky while a comment is
   being typed or the comment box is where the bar would stand (`.action-bar.typing`, or `#comment-field` focused: it must be the bar that directly follows `.proposal`), so “Post comment” is
   never under it; once the person leaves the field the bar goes back to the bottom of the viewport (#148). On a phone the “Withdrawn.” toast
@@ -647,11 +653,16 @@ rendered inside native `<details>` / `<summary>`, auto-opening the scrolled arti
 other article's sections open in place for a 1-click jump; the current heading marked with the gold
 bar as you scroll (the section being typed in while its field has the keyboard), by scroll position against the same landing line a jump uses, not
 `IntersectionObserver`; “· N open” beside an article with open proposals, “· N decided” or “· N held over” where none is open; the rail and the phone's sheet begin with the document's name: a segmented control with short names for 2 to 4 documents, a select for 5 or more), the `.doc` with every open
-proposal redlined in place, and a note in the margin beside each changed passage. A note is a
+proposal redlined in place, and a note in the margin beside each changed passage (15rem, and up to 20rem where the text's measure
+leaves room: it does at 1440 px and not at 1280 px). A note is a
 hairline `--line` card on `--surface` with `--r-2`. Folded, its head is author, `#id` in mono and the
 title, and in the wide margin it draws no border or ground until hovered, like a note on Combined (below the margin
-breakpoint it stays boxed, to stand apart from the rule text around it); open, it holds the reason, what it competes with, its comments and the comment field, then plain buttons (“Change
-the wording”, “Withdraw”; “Show only this”, or “Show all” while it is the only one shown, “Hide”, “Open proposal”). The plain buttons start on the text’s own edge. A long reason is cut at six lines, with “More” to read it, so the buttons stay in view and an open note leaves no long gap in the text. Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
+breakpoint it stays boxed, to stand apart from the rule text around it); open, it holds, in order, the reason, what it competes with and the other facts, its comments and the comment field, then one row of
+actions under a `--line` hairline, then the chair's step. The row is “Comment” and “Change the wording”, both `.btn`, which grow to fill
+their line (one line each in a 15rem note), and at its end (alone on its line only while a comment is being written and nothing else is offered) a plain “…” icon button (“More for #id”) whose `.menu` holds “Show only this”
+(“Show all” while it is the only one shown), “Hide” (“Show in the text”), “Open proposal” and “Withdraw proposal” in `--danger` (“Withdraw on
+its page” where something goes with it). A reader with neither button has no “…”: the same items are plain buttons in the row. A step
+that ends the card, or stands over the amendments' hairline, draws no line under itself. Plain buttons start on the text’s own edge. A long reason is cut at six lines, with “More” to read it, so the buttons stay in view and an open note leaves no long gap in the text. Only an open note takes height; beside a tall stack of notes the paragraph stays in view (sticky, wide screens at least 40rem high, never in print; one taller than the window pins with its last lines in view).
 Its head carries a chip once there is something to say: “Vote open”, “Held over” or the decision. Open, the same is said in `.meta` lines to everyone, and the chair's step
 follows (#182). Each amendment is a row in its proposal's note, never a card: `#id`, chip, its words as a redline, its lines and its own step. A proposal decided against, or removed from the
 report, is not drawn in the text but keeps its note, which says “Not shown in the text: the committee decided against it.” and has no “Show only this” or “Hide”.
@@ -665,7 +676,10 @@ last visit” (plain links, #181) follow as `.above`, two lists sharing one `.me
 mention has a plain “Done” after its link; above five rows four show and a plain “N more” button (`aria-expanded`, then “Show
 fewer”) opens the rest in the same list; “Mark all as seen” is the last row. On a phone the label sits above its rows and “Done”,
 “Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. While any of the three lists shows, a plain “Contents” follows the view switch in the toolbar (on a phone it shares a row with “More”), and the floating button is hidden wherever it would lie over them. “Yours” (the reader's own proposals,
-“no reason yet”, Restore) follows as a list of underlined links on one edge, 44 px tall on touch. Each of the three shows only when it has something to say; no panel. A heading's “Copy link” and “Comment on this section” are behind one
+“no reason yet”, Restore) follows as a list of underlined links on one edge, 44 px tall on touch. Each of the three shows only when it has something to say; no panel. So
+with nothing waiting there is no “Waiting for you” row. The one time it reads “Nothing is waiting for you.” (“…in this document”
+with several) is the visit in which the person cleared its last line with “Done” or “Mark all as seen” (“Done.” until everything
+it is made from has been read), and the group keeps the focus. A heading's “Copy link” and “Comment on this section” are behind one
 plain “…” at the end of its line, at every width.
 
 **The meeting** (SPEC §5; #183). “Start meeting” is a `.btn` beside “Report”, for the chair. `MeetingBar.svelte` is a `--paper` sheet with `--line-strong`, `--r-2` and `--shadow`, sticky above
@@ -835,10 +849,11 @@ the optional Composite. Label the Composite as an illustration and show its choi
 When omitted, show the recorded reason in place of its download. The Notice shows committed
 wording, unresolved blanks and candidate lists regardless of the reader’s what-if choices.
 
-Under the live draft, Reports has two plain buttons: “Download interim report (.docx)” and “Download full record (.zip)”
-(the report as Markdown, everything the current reader can read as one JSON file, and a manifest), each explained in its
+Under the live draft, Reports has one `.toolbar` row, wrapping whole on a narrow screen: “Publish edition…” (where the person
+may), “Download interim report (.docx)”, “Download full record (.zip)”
+(the report as Markdown, everything the current reader can read as one JSON file, and a manifest), each download explained in its
 tooltip, which says whether it holds the comments: the Word report leaves them out, the
-full record keeps them. A plain “Pending proposals” link follows them while no Final is published. Label that report “Interim and unofficial”. Show attribution
+full record keeps them. A plain “Pending proposals” link ends the row while no Final is published. Label that report “Interim and unofficial”. Show attribution
 as supplied by the authorized record. On a redacted instance, free prose can still name
 people. Keep the full instance backup in Admin.
 

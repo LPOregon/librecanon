@@ -24,7 +24,14 @@
       /* Copied from NoteChair.svelte and ProposalNote.svelte, which own them. */
       .step { display: grid; gap: var(--s-2); padding-block: var(--s-2); border-block: 1px solid var(--line); }
       .step p { margin: 0; }
+      .step > .choices { column-gap: var(--s-2); }
+      .step > .choices > .btn { flex: 1 1 auto; }
+      .step > .choices > .btn:not(.is-plain) { padding-inline: var(--s-2); }
+      .step > .choices > .opens-vote { flex-grow: 0; }
       .amendment { display: grid; gap: var(--s-2); padding-block: var(--s-2); }
+      /* Copied from Proposals.svelte, which owns them. */
+      .chip-line { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+      .chip-line > .btn { margin-inline-start: auto; }
       /* Copied from MeetingBar.svelte and MeetingMinutes.svelte, which own them. */
       .meeting-bar { display: grid; gap: var(--s-2); margin-top: var(--s-5); padding: var(--s-2) var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-2); background: var(--paper); box-shadow: var(--shadow); font-size: var(--t-small); }
       .meeting-bar p { margin: 0; }
@@ -78,12 +85,15 @@
 
         <div class="toolbar">
           <label class="field">Cycle <select><option>2027 (current)</option><option>2025</option></select></label>
-          <div class="chips" role="group" aria-label="Filter by status">
-            <button class="chip" aria-pressed="true">All 15</button>
-            <button class="chip" aria-pressed="false">Submitted 7</button>
-            <button class="chip" aria-pressed="false">Recommended 6</button>
-            <button class="chip" aria-pressed="false">Not recommended 1</button>
-            <button class="chip" aria-pressed="false">Withdrawn 1</button>
+          <div class="chip-line">
+            <div class="chips" role="group" aria-label="Filter by status">
+              <button class="chip" aria-pressed="true">All 15</button>
+              <button class="chip" aria-pressed="false">Submitted 7</button>
+              <button class="chip" aria-pressed="false">Recommended 6</button>
+              <button class="chip" aria-pressed="false">Not recommended 1</button>
+              <button class="chip" aria-pressed="false">Withdrawn 1</button>
+            </div>
+            <button type="button" class="btn">Start meeting</button>
           </div>
           <span class="spacer"></span>
           <input class="input" type="search" placeholder="Find by title, number or person" aria-label="Find a proposal" />
@@ -375,7 +385,7 @@
             <section class="zone" aria-label="Take part and read">
               <div class="actions">
                 <a class="btn" href="#proposal">Read in context</a>
-                <button class="btn is-primary">Comment</button>
+                <button class="btn">Comment</button>
                 <button class="btn">Amend</button>
                 <button class="btn is-plain" aria-label="More actions">More</button>
               </div>
@@ -398,7 +408,7 @@
         </div>
         <!-- Sticky above the phone nav in the app; static here. -->
         <div class="tray action-bar" style="display: flex">
-          <button class="btn is-primary">Comment</button>
+          <button class="btn">Comment</button>
           <button class="btn is-plain is-icon" aria-label="More actions"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
         </div>
       </section>
@@ -514,13 +524,19 @@
                     </button>
                     <p>Twenty members can no longer speak for the whole Party.</p>
                     <p class="meta">Competes with <a class="id" href="#proposal">#4.3</a>.</p>
-                    <div class="toolbar">
-                      <button type="button" class="btn">Change the wording</button
-                      ><button type="button" class="btn is-plain">Withdraw</button>
+                    <p class="meta"><a class="id" href="#proposal">#5</a> and <a class="id" href="#proposal">#6</a>, both still to decide, also change this section. <a href="#combined">Read them together</a></p>
+                    <div class="toolbar note-actions">
+                      <button type="button" class="btn">Comment</button>
+                      <div class="note-tail">
+                        <button type="button" class="btn">Change the wording</button>
+                        <button type="button" class="btn is-plain is-icon" popovertarget="demo-note-menu" aria-label="More for #4.2" title="More for #4.2"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+                      </div>
                     </div>
-                    <div class="toolbar">
-                      <button type="button" class="btn is-plain">Show only this</button
-                      ><button type="button" class="btn is-plain">Hide</button><a class="btn is-plain" href="#proposal">Open proposal</a>
+                    <div id="demo-note-menu" class="menu" popover>
+                      <button type="button">Show only this</button>
+                      <button type="button">Hide</button>
+                      <a href="#proposal">Open proposal</a>
+                      <button type="button" class="is-danger">Withdraw proposal</button>
                     </div>
                   </div>
                 </div>
@@ -625,10 +641,17 @@ Fifteen members in good standing are a quorum.</textarea>
                   <div class="margin-card">
                     <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span></button>
                     <p>Twenty has not been reached since 2024.</p>
+                    <div class="toolbar note-actions">
+                      <button type="button" class="btn">Comment</button>
+                      <div class="note-tail">
+                        <button type="button" class="btn">Change the wording</button>
+                        <button type="button" class="btn is-plain is-icon" popovertarget="demo-note-menu" aria-label="More for #4.2" title="More for #4.2"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+                      </div>
+                    </div>
                     <div class="step" role="group" aria-label="Decision on #4.2">
                       <p class="meta">Chair</p>
-                      <div class="toolbar">
-                        <button type="button" class="btn">Open the vote</button><button type="button" class="btn is-plain">Hold over</button>
+                      <div class="toolbar choices">
+                        <button type="button" class="btn">Open the vote</button><button type="button" class="btn">Hold over</button>
                       </div>
                       <p class="meta">Opening the vote freezes the wording until you record the result. Members see it here; nobody is emailed.</p>
                     </div>
@@ -643,18 +666,26 @@ Fifteen members in good standing are a quorum.</textarea>
                     <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span> <span class="chip">Vote open</span></button>
                     <p>Twenty has not been reached since 2024.</p>
                     <p class="meta">Vote open since 20 Dec 2026. The wording is frozen.</p>
+                    <div class="toolbar note-actions">
+                      <button type="button" class="btn">Comment</button>
+                      <button type="button" class="btn is-plain is-icon" popovertarget="demo-note-menu" aria-label="More for #4.2" title="More for #4.2"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+                    </div>
                     <div class="step" role="group" aria-label="Decision on #4.2">
                       <p class="meta">Chair</p>
-                      <div class="toolbar">
+                      <div class="toolbar choices">
                         <button type="button" class="btn">Recommended</button><button type="button" class="btn">Not recommended</button>
                       </div>
-                      <div class="toolbar">
+                      <div class="toolbar choices">
                         <button type="button" class="btn is-plain">Hold over</button><button type="button" class="btn is-plain">Close the vote</button>
                       </div>
                     </div>
                   </div>
                   <div class="margin-card">
                     <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span> <span class="chip">Vote open</span></button>
+                    <div class="toolbar note-actions">
+                      <button type="button" class="btn">Comment</button>
+                      <button type="button" class="btn is-plain is-icon" popovertarget="demo-note-menu" aria-label="More for #4.2" title="More for #4.2"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+                    </div>
                     <div class="step" role="group" aria-label="Decision on #4.2">
                       <p class="meta">Chair</p>
                       <div class="fields">
@@ -688,6 +719,10 @@ Fifteen members in good standing are a quorum.</textarea>
                     <button type="button" class="note-head" aria-expanded="true"><span class="meta">Wren Ashby</span> <span class="id">#4.2</span> <span class="note-title">Raise the quorum</span> <span class="chip is-decided">Recommended</span></button>
                     <p>Twenty has not been reached since 2024.</p>
                     <p class="meta">Recommended, 7 yes, 2 no, 0 abstain. Decided 20 Dec 2026, Ballot 12.</p>
+                    <div class="toolbar note-actions">
+                      <button type="button" class="btn">Comment</button>
+                      <button type="button" class="btn is-plain is-icon" popovertarget="demo-note-menu" aria-label="More for #4.2" title="More for #4.2"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+                    </div>
                     <div class="step" role="group" aria-label="Decision on #4.2">
                       <p class="meta">Chair</p>
                       <div class="toolbar">
@@ -706,6 +741,10 @@ Fifteen members in good standing are a quorum.</textarea>
                     <p class="meta">Not shown in the text: the committee decided against it.</p>
                     <p>Attendance falls off after the third month in a row.</p>
                     <p class="meta">Not recommended, 2 yes, 7 no, 0 abstain. Decided 20 Dec 2026.</p>
+                    <div class="toolbar note-actions">
+                      <button type="button" class="btn">Comment</button>
+                      <button type="button" class="btn is-plain is-icon" popovertarget="demo-note-menu" aria-label="More for #6" title="More for #6"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -716,20 +755,26 @@ Fifteen members in good standing are a quorum.</textarea>
                   <div class="margin-card">
                     <button type="button" class="note-head" aria-expanded="true"><span class="meta">Imogen Vale</span> <span class="id">#7</span> <span class="note-title">Hold the convention in May</span></button>
                     <p>April clashes with the state filing deadline.</p>
+                    <div class="toolbar note-actions">
+                      <button type="button" class="btn">Comment</button>
+                      <button type="button" class="btn is-plain is-icon" popovertarget="demo-note-menu" aria-label="More for #7" title="More for #7"><svg class="icon" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h.01M10 10h.01M15 10h.01" /></svg></button>
+                    </div>
                     <div class="step" role="group" aria-label="Decision on #7">
                       <p class="meta">Chair</p>
                       <p>Decide <a class="id" href="#proposal">#7a</a> first: it changes this proposal.</p>
                     </div>
-                    <div class="amendment" role="group" aria-label="Amendment #7a">
-                      <p><a class="id" href="#proposal">#7a</a> <span class="chip">Vote open</span> <del>May</del> <ins>June</ins></p>
-                      <p class="meta">Vote open since 20 Dec 2026. The wording is frozen.</p>
-                      <div class="step" role="group" aria-label="Decision on #7a">
-                        <p class="meta">Chair</p>
-                        <div class="toolbar">
-                          <button type="button" class="btn">Adopted</button><button type="button" class="btn">Rejected</button>
-                        </div>
-                        <div class="toolbar">
-                          <button type="button" class="btn is-plain">Hold over</button><button type="button" class="btn is-plain">Close the vote</button>
+                    <div class="note-amendments">
+                      <div class="amendment" role="group" aria-label="Amendment #7a">
+                        <p><a class="id" href="#proposal">#7a</a> <span class="chip">Vote open</span> <del>May</del> <ins>June</ins></p>
+                        <p class="meta">Vote open since 20 Dec 2026. The wording is frozen.</p>
+                        <div class="step" role="group" aria-label="Decision on #7a">
+                          <p class="meta">Chair</p>
+                          <div class="toolbar choices">
+                            <button type="button" class="btn">Adopted</button><button type="button" class="btn">Rejected</button>
+                          </div>
+                          <div class="toolbar choices">
+                            <button type="button" class="btn is-plain">Hold over</button><button type="button" class="btn is-plain">Close the vote</button>
+                          </div>
                         </div>
                       </div>
                     </div>

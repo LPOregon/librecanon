@@ -122,7 +122,7 @@
   import { fittingSteps, passagesToday, placesToday, restatedOn } from "../../core/earlierText";
   import { heldText, loadFiled, loadRevisions } from "../../core/filedWording";
   import { markSeen } from "../../core/news";
-  import { passageMates } from "../../core/passageMates";
+  import { passageMates, sharedStanding } from "../../core/passageMates";
   import { beforeRewording, meetable, reasonsBy, revisedSinceFiling, rewordedAt, standingChip, wasAssigned } from "../../core/proposalPage";
   import { draftsLine, revisionRows, type Revision } from "../../core/revisions";
   import { sameWords } from "../../core/sameWords";
@@ -609,6 +609,9 @@
   );
   const typing = $derived(commentForm?.typing() ?? false);
   const pagePrimary = $derived(!dialogOpen && !typing);
+  // Gold says "this is the thing to do here", and for the chair that is the decision, which has no expected outcome (DESIGN §8).
+  const deciding = $derived(isChair && !!chairStep?.offered());
+  const isGold = (a: Action) => pagePrimary && !(deciding && a.label === "Comment");
   const stage = $derived(p ? stageOf(set, p) : null);
   // Read in context: this proposal alone, or added to the selection the reader already holds (SPEC §8 item 3).
   const held = $derived(selectableIds(set, $remembered[set.id]?.ids ?? []));
@@ -1293,7 +1296,7 @@
       {/each}
       {#if mates.beside.length}
         <p class="meta">
-          {@render names(mates.beside)}
+          {@render names(mates.beside, sharedStanding(mates.beside))}
           {mates.beside.length === 1 ? "also changes" : "also change"} this {mates.unit}.{#if together}{" "}<a href={together}>
               Read them together
             </a>{/if}
@@ -1806,7 +1809,7 @@
                 type="button"
                 class="btn"
                 data-action={a.id}
-                class:is-primary={a.primary && pagePrimary}
+                class:is-primary={a.primary && isGold(a)}
                 class:is-danger={a.danger}
                 disabled={(busy || blocked) && !a.read}
                 title={(!a.read && stuck) || a.title}
@@ -2024,7 +2027,7 @@
             type="button"
             class="btn"
             data-action={primary.id}
-            class:is-primary={pagePrimary}
+            class:is-primary={isGold(primary)}
             bind:this={primaryBtn}
             disabled={(busy || blocked) && !primary.read}
             title={stuck ?? primary.title}
@@ -2079,13 +2082,12 @@
         </section>
       {/if}
     {/snippet}
-    {#snippet names(list: ReturnType<typeof passageMates>["mates"])}
+    {#snippet names(list: ReturnType<typeof passageMates>["mates"], shared: string | null = null)}
       {#each list as m, i (m.p.id)}{i === 0 ? "" : i === list.length - 1 ? " and " : ", "}<a
           href={hashFor({ kind: "proposal", set: set.id, id: m.p.id })}
         >
           #{m.p.id}
-        </a>
-        ({m.words}){/each}
+        </a>{#if !shared}{" "}({m.words}){/if}{/each}{#if shared}, {shared},{/if}
     {/snippet}
     {#snippet chipOf(q: SnapProposal)}
       {@const own = standingChip(set, q)}
@@ -2260,7 +2262,7 @@
     content: none;
   }
   /* A plain button's words start where the lines around it do, on a line of its own, not run into the note before it. */
-  /* Clear of the rule the step above ends with. */
+  /* Clear of the rule the step above ends with, and its button as wide as those below it. */
   .meet:not(:empty) {
     margin-top: var(--s-3);
   }

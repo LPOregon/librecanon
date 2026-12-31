@@ -1261,7 +1261,8 @@ note?, was?}`:
     (recommended) also changes this section. Read them together”, the last words opening Combined with both; one
     that says the same there: “#Q makes the same change here.” “Also on this passage”
     names the other open proposals there, each with its standing; the meeting's bar names what the item amends
-    and the amendments to it as well.
+    and the amendments to it as well. A standing that all of those listed share is said once, after their
+    numbers: “#3 and #7, both still to decide, also change this section.”
 - **The chair's change of title.** The set's chair may change the title, and only the title, of an open
   proposal, a decided one included (`POST /api/proposal/<n>/title {set, expectedRev, title}`). The revisions
   list shows it as `Revision N · title changed by the chair: was “…”`. It appends a revision, reason
@@ -2448,7 +2449,8 @@ one not on the list), forgets that selection and the Proposals list's search and
    - a recorded decision, with its tally; its wording is under History.
 
    The step has no gold button, because it offers several outcomes and none is the expected one (#182; DESIGN §8).
-   The chair's gold button is Comment, as for a member.
+   While a decision can be taken there (the vote can be opened, or is open), the chair's Comment is quiet as well: the thing to do there is
+   the decision (decided 2026-12-31). A member's gold button is Comment.
 
    **Take part and read** holds every other action. In view:
    - **Read in context** (opens Combined with this proposal selected, or **Add to combination** when a selection is
@@ -2519,8 +2521,10 @@ one not on the list), forgets that selection and the Proposals list's search and
      in** under 64rem) is the way in.
    - **Notes.** Each drawn proposal has a note beside the passage it changes (under the paragraph
      on a narrow screen): author, `#id` and title, which opens to the reason (“No reason yet.”),
-     what it competes with, the agreed-wording date, a comment link, **Show only this**, **Hide**,
-     **Open proposal**, and, for those who may, **Change the wording** and **Withdraw proposal** (§9).
+     what it competes with, the agreed-wording date, its comments, and one row of actions: **Comment** and
+     **Change the wording** (§9) for those who may, and behind the row's “…” **Show only this**, **Hide**,
+     **Open proposal** and, for those who may, **Withdraw proposal**. A reader with neither button has those as
+     plain buttons in the row instead.
      - A note also says where the vote stands, and holds the chair's step (§5; #182).
      - Each amendment has its own row in the note: its number, its word changes, where it stands and its own step.
        The row stays once the amendment is decided, and reads “Not yet folded into #7, so the text does not show
@@ -3406,9 +3410,11 @@ both lists, nothing is emailed and nothing is stored on the server.
 - More than three held-over items due are one line, “11 held-over items are due”.
 - Comments on proposals are scanned across the set, adopted-text comments in the open document
   only.
-- With nothing waiting, once everything the list is made from has been read, it reads “Nothing is waiting for
-  you.”; in a set of more than one document, where only the document on screen was read, “Nothing is waiting
-  for you in this document.”
+- With nothing waiting, the list is not drawn: no label and no line stands above the text for it (decided
+  2026-12-31). Only in the visit where the person has just cleared their last item (“Done”, or “Mark all as
+  seen”) does it say so, once everything the list is made from has been read: “Nothing is waiting for you.”; in a
+  set of more than one document, where only the document on screen was read, “Nothing is waiting for you in this
+  document.” Until then it says “Done.” A read that failed is always said.
 - A suggestion's card draws the whole sentence with the change marked, so nobody accepts words out of their
   place.
 - Where the list of people is needed (a comment holds an “@”, or a chair has unfiled wording to sort), the

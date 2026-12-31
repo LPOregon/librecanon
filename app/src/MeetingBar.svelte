@@ -3,7 +3,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { isDecided, standingDecision } from "../core/decision";
   import { decidedSince, foldPending, joinItems, lastEvent, leftToDecide, undoable, withItem, type Meeting } from "../core/meeting";
-  import { meetingMates } from "../core/passageMates";
+  import { meetingMates, sharedStanding } from "../core/passageMates";
   import { heldOver, standingState } from "../core/proposalView";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
@@ -295,12 +295,15 @@
       </p>
     {/if}
     {#if mates.length}
+      {@const shared = sharedStanding(mates)}
       <p class="meta state">
         Also on this passage:
         {#each mates as mate, i (mate.p.id)}
-          <button type="button" class="btn is-plain mate" disabled={off} onclick={() => void goTo(mate.p.id)}>#{mate.p.id}</button>
-          ({mate.words}){i < mates.length - 1 ? ", " : ""}
+          <button type="button" class="btn is-plain mate" disabled={off} onclick={() => void goTo(mate.p.id)}>
+            #{mate.p.id}
+          </button>{#if !shared}{" "}({mate.words}){/if}{i < mates.length - 1 ? ", " : ""}
         {/each}
+        {#if shared}({shared}){/if}
       </p>
     {/if}
     {#if item}

@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { meetingMates, passageMates, type Mate } from "./passageMates";
+import { meetingMates, passageMates, sharedStanding, type Mate } from "./passageMates";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 const text = "## Rule 1\n\n### 1.1 Quiet hours\n\nQuiet for sixty minutes.\n";
@@ -57,4 +57,16 @@ it("in a meeting names its own family first", () => {
     "#AC (competing version of #Z)",
   ]);
   expect(said(meetingMates(set, of("Z")))[0]).toBe("#Z.a1 (amends #Z)");
+});
+
+it("says a standing once only where two or more mates share one that names no other proposal", () => {
+  const mates = (...words: string[]) => words.map((w): Mate => ({ p: of("Z"), words: w }));
+  expect(sharedStanding(mates("still to decide", "still to decide"))).toBe("both still to decide");
+  expect(sharedStanding(mates("recommended", "recommended", "recommended"))).toBe("all recommended");
+  expect(sharedStanding(mates("vote open", "vote open"))).toBe("both with the vote open");
+  expect(sharedStanding(mates("vote open again", "vote open again", "vote open again"))).toBe("all with the vote open again");
+  expect(sharedStanding(mates("still to decide"))).toBeNull();
+  expect(sharedStanding(mates("still to decide", "recommended", "still to decide"))).toBeNull();
+  expect(sharedStanding(mates("competing version of #Z", "competing version of #Z"))).toBeNull();
+  expect(sharedStanding([])).toBeNull();
 });

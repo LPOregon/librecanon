@@ -136,10 +136,12 @@
   const keyOf = (w: WaitingRow) =>
     `${w.kind}:${"ideaId" in w ? w.ideaId : "proposal" in w ? w.proposal : ""}:${"comment" in w ? w.comment : "suggestionId" in w ? w.suggestionId : ""}`;
   let group = $state<HTMLElement>();
-  /** Everything the list is made from has been read, so an empty one can say so. */
+  /** Everything the list is made from has been read. */
   const checked = $derived(!!suggestions && ideasRead && !unread && !unchecked);
-  /** The last Done leaves a line to say so, and to hold the focus. */
-  let cleared = $state(false);
+  /** Whose list this visit is about. */
+  const visit = $derived(`${owner} ${set.id} ${docId}`);
+  /** At rest an empty list is not drawn (SPEC §9). One the person has just emptied says so for the visit, and holds the focus. */
+  let cleared = $state<string>();
   /** Past five, four show and the rest fold: the text comes first, and a fold never holds a single line. An opened fold is that set's. */
   let unfolded = $state<Record<"waiting" | "updated", string | undefined>>({ waiting: undefined, updated: undefined });
   const folded = (list: readonly unknown[], which: "waiting" | "updated", at: number) =>
@@ -164,13 +166,16 @@
       }
     }
     // The pressed button leaves with its line: the next Done takes the focus, or the group once none is left.
-    cleared = true;
+    // Said before the page is redrawn, or the group would go with its last line.
+    if (!waiting?.length) cleared = visit;
     await tick();
     const left = dones();
     (left[at] ?? left.at(-1) ?? group)?.focus();
   }
   async function seenAll() {
+    const had = !!waiting?.length;
     markAllNews(owner, set, news);
+    if (had && !waiting?.length) cleared = visit;
     // The list leaves with its button, and nothing near it is sure to stay.
     await tick();
     document.getElementById("content")?.focus({ preventScroll: true });
@@ -210,8 +215,8 @@
   </li>
 {/snippet}
 
-<div class="above no-print">
-  {#if waiting && (waiting.length > 0 || checked || unread || unchecked || cleared)}
+<div class="above no-print" data-nothing-waiting={checked && waiting && !waiting.length ? "" : undefined}>
+  {#if waiting && (waiting.length > 0 || unread || unchecked || cleared === visit)}
     <div role="group" aria-label="Waiting for you" tabindex="-1" bind:this={group}>
       <span class="meta">Waiting for you</span>
       <ul class="above-rows">
@@ -249,9 +254,9 @@
           </li>
         {:else}
           <!-- Not everything read yet: the line cannot say nothing is waiting, only that the press landed. -->
-          {#if checked}<li class="meta">
+          {#if checked && cleared === visit}<li class="meta">
               Nothing is waiting for you{set.documents.length > 1 ? " in this document" : ""}.
-            </li>{:else if cleared && !unread && !unchecked}<li class="meta">Done.</li>{/if}
+            </li>{:else if cleared === visit && !unread && !unchecked}<li class="meta">Done.</li>{/if}
         {/each}
         {#if unread}<li class="meta">
             Couldn’t check {[named && "who is named in comments", unfiled && "whose wording is waiting to be filed"]
