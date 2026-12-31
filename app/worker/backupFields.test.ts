@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex as sha } from "../core/hash";
 import { originText } from "../core/newTerm";
+import { filled } from "./backup";
 import {
   builtArchive,
   call,
@@ -230,7 +231,7 @@ describe("restore holds each field to its write route", { timeout: 60_000 }, () 
     });
   });
 
-  it("names a broken character, a hidden one and a missing column in suggested wording", async () => {
+  it("names a broken character, a hidden one, a missing column and a reason nothing stores yet in suggested wording", async () => {
     const own = (JSON.parse(String(revision(a)["changes_json"])) as { docId: string; text: string }[])[0]!;
     const sourceSha = await sha(own.text);
     const suggested = (replacement: string) => (c: Archive) =>
@@ -264,9 +265,41 @@ describe("restore holds each field to its write route", { timeout: 60_000 }, () 
     await refused((c) => {
       suggested("Un.")(c);
       const row = rowsOf(c, "passageSuggestions").at(-1)!;
-      delete row["start_column"];
-      delete row["end_column"];
-    }, /passageSuggestions has no column start_column\npassageSuggestions has no column end_column/);
+      delete row["source_rev"];
+      delete row["excerpt"];
+    }, /passageSuggestions has no column source_rev\npassageSuggestions has no column excerpt/);
+    await refused((c) => {
+      suggested("Un.")(c);
+      rowsOf(c, "passageSuggestions").at(-1)!["reason"] = "Clearer.";
+    }, /passageSuggestions\[1\]\.reason is set, and nothing stores one yet/);
+  });
+
+  it("reads a column the archive's release did not have yet as null, and restores the same record", async () => {
+    // Columns that may be null and are null in every row: what a backup from before a step added them lacks.
+    const older = tampered(a, (c) => {
+      for (const row of rowsOf(c, "statusEvents")) for (const key of ["question", "held_to"]) delete row[key];
+      for (const row of rowsOf(c, "proposalRevisions")) delete row["report_number"];
+    });
+    const res = await restore(older);
+    expect(res.status === 201 ? "" : await listed(res)).toBe("");
+    const { instanceSettings: _, auditLog: __, ...now } = await dump();
+    expect(a).toMatchObject(now);
+  });
+
+  it("fills only the columns that may be null, and over nothing the row has", () => {
+    expect(filled({ a: "x", c: 1, z: 2 }, { a: "t?", b: "i?", c: "i", d: "t" })).toEqual({ a: "x", b: null, c: 1, z: 2 });
+  });
+
+  it("still checks a row whose missing column mattered", async () => {
+    await refused((c) => void delete rowsOf(c, "statusEvents")[0]!["bound_rev"], /breaks a database rule/);
+  });
+
+  it.each(["bogus", ""])("refuses the event kind and the revision reason %j", async (value) => {
+    await refused((c) => {
+      const rows = rowsOf(c, "statusEvents");
+      rows.push({ ...rows[0]!, id: 9, event_kind: value });
+    }, /statusEvents\[3\] has an unknown event kind/);
+    await refused((c) => void (revision(c)["reason"] = value), /proposalRevisions\[1\] has an unknown reason/);
   });
 
   it("holds a carried proposal's reason to the hold it was carried from", async () => {

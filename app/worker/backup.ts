@@ -1,5 +1,5 @@
 // What the paged export and the staged restore share (SPEC.md §7, Portable backups; §10, §20): the tables, row checks and restore statements. Admin only (a route flag in write.ts).
-// The archive is the tables as they are, with the columns they have, so a restore is a replacement and never a migration.
+// The archive is the tables as they are, with the columns they have: a restore is a replacement, and reads a column a later step added as null.
 // A restore is validated page by page over private staging tables (shape, hashes, keys between tables, the status and lock each
 // proposal's events derive) and then replaces the instance in ONE db.batch at finish: a refused archive changes nothing, and a lost race fails whole.
 import type { StatusConfig } from "../core/deriveState";
@@ -147,6 +147,7 @@ export const TABLES: Record<string, Table> = {
       applied_rev: "i?",
       offered_id: "t?",
       withdrawn: "i",
+      reason: "t?",
     },
   },
   minorityReports: {
@@ -296,6 +297,12 @@ export const pageRange = (column: string, page: string[]): [string, (string | nu
 const str = (r: Row, k: string): string => String(r[k]);
 const idOf = (r: Row, cols: readonly string[]): string => cols.map((c) => str(r, c)).join("/");
 export const HEX64 = /^[0-9a-f]{64}$/;
+
+/** The row with null for each column it lacks that may be null: a backup made before a step added the column restores (SPEC §7). */
+export const filled = (r: Row, cols: Cols): Row => ({
+  ...r,
+  ...Object.fromEntries(Object.keys(cols).flatMap((c) => (cols[c]!.endsWith("?") && !Object.hasOwn(r, c) ? [[c, null]] : []))),
+});
 
 /** The row has exactly these columns, of these types (and JSON where a column is `*_json`). */
 export function shapeOk(where: string, r: unknown, cols: Cols, bad: (m: string) => void): r is Row {

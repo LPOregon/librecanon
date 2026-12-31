@@ -13,21 +13,24 @@ export type StatusConfig = {
   roles?: string[];
   [key: string]: unknown;
 };
-export type EventKind =
-  | "status"
-  | "consider"
-  | "return_to_drafting"
-  | "agree"
-  | "withdraw"
-  | "restore"
-  | "fold"
-  | "cycle-closed"
-  | "placement"
-  | "correction"
-  | "held-over"
-  | "hold-undone"
-  | "assigned"
-  | "outcome";
+/** Every kind of status event (SPEC §5): the Worker and a restore hold a row to this list, the table does not (SPEC §7). */
+export const EVENT_KINDS = [
+  "status",
+  "consider",
+  "return_to_drafting",
+  "agree",
+  "withdraw",
+  "restore",
+  "fold",
+  "cycle-closed",
+  "placement",
+  "correction",
+  "held-over",
+  "hold-undone",
+  "assigned",
+  "outcome",
+] as const;
+export type EventKind = (typeof EVENT_KINDS)[number];
 /** One `status_events` row, reduced to what the derivation reads. */
 export type StateEvent = { id: number; kind: EventKind; status: string; /** `reconsiders_event_id` */ reconsiders: number | null };
 

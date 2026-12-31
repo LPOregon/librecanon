@@ -1,10 +1,11 @@
 import { BACKUP_TABLES, isInstant, type BackupRow as Row, type BackupTable } from "../core/backupFile";
-import { advanceOrderedState, type StateEvent, type StatusConfig } from "../core/deriveState";
+import { advanceOrderedState, EVENT_KINDS, type StateEvent, type StatusConfig } from "../core/deriveState";
 import { sha256Hex } from "../core/hash";
 import { branding, minorityRule, organization } from "../core/instanceSettings";
 import { isSafeName } from "../core/members";
 import { cycleArchiveOf, originText } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
+import { REVISION_REASONS } from "../core/revisions";
 import { validateSetConfig } from "../core/setConfig";
 import { applySuggestion } from "../core/edit/suggestionTarget";
 import {
@@ -584,6 +585,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       ]);
       if (!owner) bad(where + " belongs to no proposal");
       named(row.editor_name, where + ".editor_name");
+      if (!(REVISION_REASONS as readonly unknown[]).includes(row.reason)) bad(where + " has an unknown reason");
       checkBackupRevision(where, row, bad);
       if (wrong) bad(where + " names a competing version that is not there, or that it amends or is amended by");
       if (owner && missing) bad(where + " has a baseSha absent from the adopted texts and ancestor revisions");
@@ -629,6 +631,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         select("proposals", "set_id = ? AND id = ?", [set, row.offered_id]),
         baseStmt(row.doc_id, row.source_sha, "text"),
       ]);
+      if (row.reason !== null) bad(where + ".reason is set, and nothing stores one yet"); // #217
       if (HIDDEN.test(str(row, "replacement"))) bad(where + ".replacement has a hidden character");
       if (
         !owner ||
@@ -719,6 +722,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
           "1",
         ),
       ]);
+      if (!(EVENT_KINDS as readonly unknown[]).includes(row.event_kind)) bad(where + " has an unknown event kind");
       checkBackupEvent(
         where,
         row,

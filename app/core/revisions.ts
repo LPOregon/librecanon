@@ -2,6 +2,10 @@
 // opened · revision 4", in the reports and in the editions; so the ones that left the wording alone are listed too. Pure.
 import { fmtLocalDate } from "./format";
 
+/** Why a revision was written (SPEC §5): the Worker and a restore hold a row to this list, the table does not (SPEC §7). */
+export const REVISION_REASONS = ["create", "edit", "file", "rebase", "fold", "seed", "agree", "relate", "title", "condition"] as const;
+export type RevisionReason = (typeof REVISION_REASONS)[number];
+
 /** A row of `GET /api/proposal-wording?revisions=1`, oldest first. `same`: its wording is the one before; `was`: the title before a new one;
  *  `wasLine`: the Depends on line before the chair changed it, "" for none. */
 export type Revision = { rev: number; reason: string; by: string; date: string; same?: true; was?: string; wasLine?: string };

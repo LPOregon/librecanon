@@ -1,6 +1,5 @@
 // The admin log (SPEC §7, §10, §20): which requests write a row and what it says, who may read it, and what a restore does with it.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AUDIT_ACTIONS } from "../core/auditLog";
 import { restoreBackup } from "../core/backupTransfer";
 import { fingerprint } from "../core/members";
 import { AccessError, type AccessClient } from "./access";
@@ -466,12 +465,6 @@ describe("GET /api/admin/log", () => {
     const root = await fp(ROOT);
     const demote = () => t.db.prepare("UPDATE members SET admin = 0 WHERE fingerprint = ?").bind(root).run();
     expect((await read("", ROOT, { db: afterBatch(t.db, 1, demote) })).status).toBe(403);
-  });
-
-  it("lists in the schema the actions the engine records", async () => {
-    const table = await t.db.prepare("SELECT sql FROM sqlite_master WHERE name = 'audit_log'").first<{ sql: string }>();
-    const actions = /action IN \(([^)]*)\)/.exec(table!.sql)![1]!;
-    expect([...actions.matchAll(/'([^']+)'/g)].map((m) => m[1]).sort()).toEqual(Object.keys(AUDIT_ACTIONS).sort());
   });
 
   it("refuses a `before` that is not a row's id, and any method but GET and HEAD", async () => {

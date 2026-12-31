@@ -13,6 +13,7 @@ import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
 import { retitle } from "./rebase";
 import { missingRequiredHeadings } from "../core/report";
+import type { RevisionReason } from "../core/revisions";
 import type { TemplateEntry } from "../core/snapshot";
 import { declarationRows, reportAllowed, rulesGuard, targetGuard, targetRefusal } from "./reports";
 import { prepareSuggestionOffer } from "./wordingSuggestions";
@@ -296,7 +297,7 @@ export const revisionRow = (
   set: string,
   id: string,
   rev: number,
-  reason: string,
+  reason: RevisionReason,
   ctx: Ctx,
   d: Draft,
   carried: { origin: string | null; report: string | null },

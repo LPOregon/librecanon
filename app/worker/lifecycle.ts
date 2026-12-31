@@ -4,6 +4,7 @@
 // or make the withdrawal fail. A recorded decision (adopted or rejected) stays as it is. Withdraw and restore change the
 // proposal's state, never its status or lock.
 import { cycleSlug } from "../core/admin";
+import type { EventKind } from "../core/deriveState";
 import { refuse } from "./read";
 import { PROPOSAL_ID, alternativesRefusal, parseAlternatives } from "./propose";
 import { badDate, decisionDate, isDate } from "./status";
@@ -107,7 +108,7 @@ export async function withdraw(ctx: Ctx, [numberText]: string[]): Promise<Respon
   const withdrawing = action === "withdraw";
   // The author's own role must still allow writing; anyone else needs to still be the chair.
   const roles = row.proposer_fingerprint === member.fingerprint ? MAY.propose : (["chair"] as const);
-  const event = (kind: "withdraw" | "restore") =>
+  const event = (kind: Extract<EventKind, "withdraw" | "restore">) =>
     db
       .prepare(
         "INSERT INTO status_events (set_id, proposal_id, status_id, event_kind, recorder_fingerprint, recorder_name, recorded_date, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",

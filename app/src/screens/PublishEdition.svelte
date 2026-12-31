@@ -362,7 +362,8 @@
               href={hashFor({ kind: "proposal", set: set.id, id: p.id, activity: "explanation" })}
             >
               #{p.id}
-            </a>{/each}. They print as written unless the chair accepts new text under Report explanation.
+            </a>{/each}. They print as written. Under Report explanation the chair can accept new text, or the same text again where the
+          reason still holds.
         </p>
       {/if}
     {:else if preview}

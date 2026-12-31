@@ -299,9 +299,9 @@ describe("restore", { timeout: 60_000 }, () => {
       );
     });
     it("is refused whole when the database finds a rule the checks did not: nothing is written, and the old data stays", async () => {
-      // A state the schema's CHECK rejects and the in-memory checks do not look at.
+      // A vote opened on no revision (`bound_rev`), which the schema's CHECK rejects and the in-memory checks do not look at.
       await refused(
-        tampered(a, (c) => void (find(c, "proposalRevisions", { proposal_id: "A" })["reason"] = "vanished")),
+        tampered(a, (c) => void (rowsOf(c, "statusEvents")[0]!["bound_rev"] = null)),
         /A row breaks a database rule \(a key used twice, an invalid value or too large a row\)\. The live record was not changed\./,
       );
       expect(await count("proposals")).toBe(3);

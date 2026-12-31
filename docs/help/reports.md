@@ -38,6 +38,8 @@ The chair or an admin can update all the recommended proposals with **Update all
 
 **Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal's **Report explanation**, where its author or the chair can write the missing reasons after the vote. The list is shown to the chair, who publishes; everyone else sees the draft itself.
 
+**Reasons written before the committee changed the wording**, in the publish dialog, names recommendations whose reasons may explain an earlier wording. They do not stop publication. If the reason still holds, open **Report explanation**, add the text as it stands, and use it in the Report.
+
 ## The interim record
 
 Anyone who can read Reports can download what the committee has approved so far: **Download interim report** gives a Word document to read, and **Download full record** gives the whole record as a zip. Once this year's Final edition is published, only the full record is offered.

@@ -420,7 +420,8 @@ Proposals and their revisions live in two D1 tables (`proposals` and `proposal_r
     import'` on seeded proposals, §10);
   - `reason`: `'create'`, `'edit'`, `'file'`, `'rebase'`, `'fold'`, `'seed'`, `'agree'` (wording the chair
     recorded as agreed), `'relate'` (the chair changed only `alternatives_json`), `'title'` (the chair
-    changed only the title), or `'condition'` (the chair changed only the Depends on line of a decided one);
+    changed only the title), or `'condition'` (the chair changed only the Depends on line of a decided one).
+    The list is `REVISION_REASONS` (`core/revisions.ts`; §7, Closed lists);
   - `title`, `sections_json` (array of `{ heading, text }`), `blanks_json` (map of blank name → `{ label,
     candidates }`), `alternatives_json` (symmetric array of proposal ids), optional `condition_text` (one
     line, displayed, never evaluated), optional `origin_text` (carried-over origin, §17), and optional
@@ -542,7 +543,7 @@ Recording a status or procedural event appends a row to the D1 `status_events` t
 - `event_kind`: `'status'`, `'consider'`, `'return_to_drafting'`, `'agree'`, `'withdraw'`, `'restore'`,
   `'fold'`, `'cycle-closed'`, `'placement'`, `'correction'`, `'held-over'`, `'hold-undone'`, `'assigned'` or
   `'outcome'` (an outcome added or put right after the close, §19: `target_event_id` is the close, `note` the
-  outcome);
+  outcome). The list is `EVENT_KINDS` (`core/deriveState.ts`; §7, Closed lists);
 - `recorder_fingerprint` (server-side), attested `recorder_name`, `recorded_date`, `status_id`, optional
   `note` and `ballot`;
 - `tally_json` (`{ yes, no, abstain }`), `roll_json` (array of `{ member, vote }` where `vote` is `yes | no |
@@ -1904,8 +1905,7 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
      identifiers and records the first formal revision (`filed_rev`) in the same row. Private rows that refer
      to it follow the new ID through cascading keys.
 8. **`proposal_revisions`**: `PRIMARY KEY (set_id, proposal_id, rev)` (append-only `rev = 1, 2, …`),
-   `editor_fingerprint`, `editor_name`, `reason` (`'create' | 'edit' | 'file' | 'rebase' | 'fold' | 'seed' |
-   'agree' | 'relate' | 'title' | 'condition'`), `title`, `sections_json`, `blanks_json`, `alternatives_json`,
+   `editor_fingerprint`, `editor_name`, `reason` (Closed lists, below), `title`, `sections_json`, `blanks_json`, `alternatives_json`,
    `condition_text`, `origin_text`, `report_number`, `changes_json` (array of `{ docId, baseSha, text }` across
    zero or more documents for a preparatory item), `created_at`.
 9. **`comments`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `author_fingerprint`,
@@ -1916,8 +1916,7 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
    - Only an ordinary comment may have `reply_to` (the public comment answered) and `withdrawn_at` (the
      author's withdraw; the row keeps the text, §9).
 10. **`status_events`**: `id INTEGER PRIMARY KEY AUTOINCREMENT`, `set_id`, `proposal_id`, `status_id`,
-    `event_kind` (`'status' | 'consider' | 'return_to_drafting' | 'agree' | 'withdraw' | 'restore' | 'fold' |
-    'cycle-closed' | 'placement' | 'correction' | 'held-over' | 'hold-undone' | 'assigned'`), `bound_rev`,
+    `event_kind` (Closed lists, below), `bound_rev`,
     `from_rev`, `recorder_fingerprint`, `recorder_name`, `recorded_date`, `note`, `ballot`, `tally_json`,
     `roll_json`, `without_objection`, `consensus`, `as_amended`, `reconsiders_event_id`, `target_event_id`,
     `placement`, `carried`, `question`, `held_to`, `created_at`.
@@ -1926,8 +1925,8 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
       (`decided = true`), but the schema and a restore accept a decision without one.
     - `reconsiders_event_id` is a foreign key to the reconsidered `status_events.id`, serialized as the string
       `Recorded.reconsiders` in `Snapshot`.
-    - `target_event_id` is a foreign key to `status_events.id`, set on `placement`, `correction` and
-      `hold-undone` events and only on them.
+    - `target_event_id` is a foreign key to `status_events.id`, set on `placement`, `correction`, `hold-undone` and
+      `outcome` events and only on them.
     - A `placement` event, and no other, has `placement` (`'primary' | 'reserve' | 'cut'`), `carried` (0 or 1)
       and `question`. Its `bound_rev` is its decision's. It has a manner (a count, a roll, `without_objection`
       or `consensus`), belongs to a top-level proposal, and has no reconsideration or `as_amended`.
@@ -1975,6 +1974,7 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
       is the author's own withdrawal.
     - An amendment offer links to the new amendment (`offered_id`). A suggestion that was declined first keeps
       who declined it, and one that was accepted can never be offered.
+    - `reason` (nullable) is reserved for why the author suggests it (#217). Nothing writes it, and a restore refuses one.
 17. **`review_settings`** (singleton row `id = 1`, §20): `enabled` (`0 | 1`, default `0`), `confirmed_host`
     (the endpoint host the admin agreed to send text to), `model`, `instructions`, `mode`
     (`'button' | 'auto'`), `hourly_limit` (1–500, default 20), `person_hourly_limit` (1–100, default 5), and
@@ -2029,12 +2029,19 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
 
     Tables 26 and 27 are not in the archive, and a restore clears them.
 28. **`audit_log`** (§10 "The admin log", §20): `uid TEXT PRIMARY KEY` (lowercase UUID v4), `at`, `actor_id`,
-    `actor_name`, `action` (a `CHECK` lists them), `target_id`, `target_name` (both set or both null),
+    `actor_name`, `action` (Closed lists, below), `target_id`, `target_name` (both set or both null),
     `set_id`, `detail`. People are roster ids and the names they had then, never fingerprints. No foreign key on
     any column: a removed person and a deleted set keep their rows. Rows are added and never changed or removed:
     `delete-set` leaves them, and a restore only adds (below).
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
+
+**Closed lists.** `status_events.event_kind`, `proposal_revisions.reason` and `audit_log.action` each hold a value from a
+list in `app/core/` (`EVENT_KINDS`, `REVISION_REASONS`, `AUDIT_ACTIONS`). The Worker holds them to it, not the table: a
+`CHECK` cannot be widened by an additive step (§15), so a list in the table would make every new kind a fresh setup. No
+request names a value freely, the writers' types and a test (`closedLists.test.ts`) keep every value written on its list, and
+a restore refuses any other. The `CHECK`s across columns (what each kind of event must and may not carry) stay in the table,
+so a new kind cannot use a column they keep to another kind: it gets a nullable one of its own (`steps/README.md`).
 
 ### Immediate read-after-write consistency & portable backups
 
@@ -2100,10 +2107,10 @@ Rules for every write:
 - **1-click portable backups (`librecanon-backup`):** a backup is one JSON object (`{ format:
   "librecanon-backup", v, exportedAt, instanceSettings, sets, documents, baseTexts, members, memberRoles,
   proposals, proposalRevisions, minorityReports, minoritySigners, comments, statusEvents, reportRationales,
-  editions, passageIdeas, passageSuggestions }`). Admin downloads it gzipped, as
+  editions, passageIdeas, passageSuggestions, auditLog }`). Admin downloads it gzipped, as
   `librecanon-backup-YYYY-MM-DD.json.gz`.
-  - `instanceSettings` is the one row, the other tables are lists of rows, and each row has exactly the
-    table's columns under their own names (a test keeps the archive's columns equal to the schema's).
+  - `instanceSettings` is the one row, the other tables are lists of rows, and an export writes each row with
+    exactly the table's columns under their own names (a test keeps the archive's columns equal to the schema's).
   - The archive includes the private passage record and the first filed revision. It holds fingerprints, never
     an email address. The D1 schema list above says which tables it leaves out and what a restore does to
     them.
@@ -2149,7 +2156,10 @@ Rules for every write:
     `wrangler tail`, which drops lines under load): the repeated steps' median CPU was 5–8 ms, 41 of 596
     recorded requests were over the 10 ms allowance (at most 21 ms), and none was stopped.
 - **What a restore checks.** The restore validates the archive before replacing live rows:
-  - each row's columns, types and size (under a database row's 2 MB);
+  - each row's columns, types and size (under a database row's 2 MB). A column that may be null and is not in the
+    archive is read as null, so a backup made before a database step added it restores (§15); any other missing column, and
+    any unknown one, is refused;
+  - that each event kind, revision reason and log action is on its list (Closed lists, above);
   - that each `*_json` column parses **and has the shape its readers take for granted** (sections, blanks,
     alternatives, tally, roll, instance settings, and each edition as the edition route opens it), because a
     column the snapshot assembler or redaction cannot read would break every reader;
@@ -2198,8 +2208,8 @@ Rules for every write:
 - **Known keys only.** Restored archives keep only the known keys of sections and changes, and reads project
   them.
 - **How a refusal reads.** A refusal is `400 invalid-archive`. An uploaded chunk lists at most 10 problems and
-  a validation step at most 20, each cut to 300 characters. A rule the checks do not look at (an enum or a
-  range) is caught by the schema's own constraints, which roll the batch back and give the same `400` without
+  a validation step at most 20, each cut to 300 characters. A rule the checks do not look at (a range,
+  or a value only some kinds of event have) is caught by the schema's own constraints, which roll the batch back and give the same `400` without
   the database's message.
 - **Finish.** The validated rows replace the instance state in one `db.batch(...)`, the admin log apart: the
   archive's log rows the instance lacks are added, a row whose `uid` it already holds stays as it is, none is
@@ -3723,7 +3733,9 @@ Each of these is for a current role in the specified set in every visibility mod
   <heading> (replaces the text above in the Report)”; the chair's button reads “Use in the Report in place of
   <heading>”. Where nothing prints under the heading, the bracket is left out. A person with a text of their own
   waiting finds the box holding that, since sending replaces it. The button to send is off while the box holds what
-  prints or what is waiting. Where the printed text changes under words being typed, the page says “The text above
+  prints or what is waiting. One exception: while the item is listed under “Reasons written before the committee changed
+  the wording”, the chair may send and accept the text unchanged, which records that the reason still holds and ends the
+  notice. Where the printed text changes under words being typed, the page says “The text above
   changed while you were typing.” and keeps them; a send that would replace an acceptance the page has not shown is
   refused. “for revision N” is shown to the chair, and on a text that is out of date.
 - **Report explanations** supplied after the vote (§5, #65): `GET /api/report-rationales?set=&number=`. The
@@ -5018,13 +5030,17 @@ only opt-out; `check` then warns that updates have stopped.
   that drops, renames, replaces or deletes rows. A test, the updater and `librecanon deploy` all refuse anything else. So the
   previous version still runs on the changed database and going back is safe; a rename or removal takes two releases. This
   guards against mistakes, not against a hostile publisher, who could ship any Worker code after the wait.
+- A new column may be null, so that a backup made before it still restores (§7).
+- Going back keeps the site running, but an older version cannot make or restore a backup that holds an event kind, revision
+  reason, log action or column value only the newer one knows. It can again once the site is updated.
 
 **Base.** `schema_steps` also holds one row `base-<id>`: what the steps start from.
 
 - `app/worker/steps/base.sql` is the frozen base, a copy of `schema.sql` made at a release. The id is the first 16 hex
   characters of its SHA-256 (of `schema.sql` while there is no `base.sql`). A test requires base plus steps to produce exactly
   `schema.sql`.
-- Before 1.0 `schema.sql` may still be edited in place and the base frozen again (§20, Pre-release status). That changes the id,
+- Before 1.0 `schema.sql` may still be edited in place and the base frozen again (§20, Pre-release status), after v0.12.0 only
+  with the operator's yes. That changes the id,
   which gives every existing instance the last resort below, so it starts a new release line (Release checklist, below). A schema
   change within a line is a step.
 - A build from a commit (the operator's sandbox) applies no step. When its database holds another base, the deploy first
@@ -5751,7 +5767,8 @@ The committee-flexibility assessment’s remaining proposals have these disposit
   `cp app/worker/schema.sql app/worker/steps/base.sql`. From then on a test requires base plus steps to produce `schema.sql`, and
   a schema change within a release line is a step.
 - **The current freeze.** The base was frozen again after v0.11.0, so an instance of v0.11.0 or earlier needs a
-  fresh setup, and the next tag starts a new release line (not v0.11.x).
+  fresh setup, and the next tag, v0.12.0, starts a new release line (not v0.11.x). It is meant to be the last that does:
+  after it a schema change is a step, and one no step can make needs the operator's yes.
 - **npm, once.** The operator makes a personal npm account with WebAuthn two-factor sign-in, publishes a placeholder
   `librecanon@0.0.0` by hand, and adds this repository's `release.yml` with environment `release` as the package's trusted
   publisher, allowing `npm stage publish` only.
@@ -6624,7 +6641,7 @@ equally.
 | D1 members ↔ Access policy | The members tables govern authority (an admin restore replaces them and leaves the policy as it was, §7). Preserve §10's add/remove ordering, guarded tidy, explicit partial failures, the lease that serializes policy edits and the out-of-step marker (no address or fingerprint in it; #77); private snapshot and API reads require current membership and answer `private, no-store`. Passage-idea reads additionally require a current role in the requested set, even when the instance is public or redacted. |
 | D1 records → snapshot → browser | Provenance comes from role-checked Worker writes (after an admin restore, from the archive the admin vouched for); safe rendering applies afterwards. Snapshot, live view, print and export must not disagree about trust or decision meaning. |
 | D1 records → stored snapshot (#97) | The stored body is the full private record in the same database as its sources. It is served only after the same gate as an assembly, redacted with the allowlist for `redacted`, only while its revision, visibility and engine match, and never copied anywhere else: not into the archive, a log line or a shared cache (the open edge cache holds only the response already allowed). A restore empties it. A write never depends on it, and a write of unknown outcome is never repeated to get around it (§7). |
-| Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations before writing any live row, over private staging (§7 lists them); refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Every gain of rights is confirmed by name first (§7). The archive carries no signature: provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
+| Backup file → admin restore | Validate schema, row shapes the readers rely on, hashes, foreign keys and the §5 derivations before writing any live row, over private staging (§7 lists them). Event kinds, revision reasons and log actions are held to the engine's lists here and by the writers alone, not by the tables; an absent column that may be null is read as null and then checked as any other; refuse an archive that does not leave the **caller** an admin (no self-lockout); replace state atomically, guarded by the caller still being an admin and by `data_version` unchanged. Every gain of rights is confirmed by name first (§7). The archive carries no signature: provenance after a restore is what the admin's archive asserts, and the Access policy is not touched (§7). |
 | D1 restore staging (#96) | A staged upload is a second copy of a record (names, unpublished work, committee-only replies, fingerprints; in a restore test, perhaps another instance's). Only its starting admin's restore steps use it; no read, snapshot or export does. It is emptied on finish or cancel and dropped by a new upload; an expired one is dropped by the site Worker's daily sweep, or sooner by the next backup download or restore. |
 | Instance records → site/publications/downloads | Apply visibility to every derived artifact, not just the snapshot; the admin export (§7) is excepted: it is whole, for admins. See *Visibility in derived outputs*. |
 | Member browser → local storage/export/link | Keep credentials out of all three surfaces. Removal cannot retract a saved copy. One account on a browser is never shown another's drafts, marks or meeting. See *Browser storage, links and exports*. |

@@ -82,8 +82,7 @@ CREATE TABLE audit_log (
   at TEXT NOT NULL,
   actor_id INTEGER NOT NULL,
   actor_name TEXT NOT NULL,
-  action TEXT NOT NULL CHECK (action IN ('add', 'remove', 'set-role', 'set-admin', 'rename', 're-address', 'reveal', 'clear-set', 'settings',
-    'committee-settings', 'report-order', 'review-settings', 'import-set', 'import-document', 'delete-set', 'new-term', 'restore')),
+  action TEXT NOT NULL, -- one of AUDIT_ACTIONS (core/auditLog.ts); the Worker holds the list, so a new action needs no new table
   target_id INTEGER,
   target_name TEXT,
   set_id TEXT,
@@ -152,7 +151,7 @@ CREATE TABLE proposal_revisions (
   rev INTEGER NOT NULL,
   editor_fingerprint TEXT,
   editor_name TEXT NOT NULL,
-  reason TEXT NOT NULL CHECK (reason IN ('create', 'edit', 'file', 'rebase', 'fold', 'seed', 'agree', 'relate', 'title', 'condition')),
+  reason TEXT NOT NULL, -- one of REVISION_REASONS (core/revisions.ts)
   title TEXT NOT NULL,
   sections_json TEXT NOT NULL CHECK (json_valid(sections_json)),
   blanks_json TEXT NOT NULL CHECK (json_valid(blanks_json)),
@@ -229,6 +228,8 @@ CREATE TABLE passage_suggestions (
   offered_id TEXT,
   -- The author took it back (SPEC §9): closed like a dismissal, by the author, text kept.
   withdrawn INTEGER NOT NULL DEFAULT 0 CHECK (withdrawn IN (0, 1)),
+  -- Why the author suggests it. Nothing writes it yet (#217).
+  reason TEXT,
   FOREIGN KEY (set_id, proposal_id, source_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE,
   FOREIGN KEY (set_id, proposal_id, applied_rev) REFERENCES proposal_revisions (set_id, proposal_id, rev) ON UPDATE CASCADE,
   FOREIGN KEY (set_id, doc_id) REFERENCES documents (set_id, id),
@@ -248,7 +249,7 @@ CREATE TABLE status_events (
   set_id TEXT NOT NULL,
   proposal_id TEXT NOT NULL,
   status_id TEXT NOT NULL,
-  event_kind TEXT NOT NULL DEFAULT 'status' CHECK (event_kind IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome')),
+  event_kind TEXT NOT NULL DEFAULT 'status', -- one of EVENT_KINDS (core/deriveState.ts)
   bound_rev INTEGER,
   from_rev INTEGER,
   recorder_fingerprint TEXT,

@@ -3038,3 +3038,101 @@ template:
   await expect(writer.locator('.above:is([data-nothing-waiting], :has([aria-label="Waiting for you"]))')).toHaveCount(1);
   await expect(row).toHaveCount(0);
 });
+
+test("@timing the chair says an old reason still holds after agreed wording, by accepting the same text, and publishing no longer names it", async ({
+  browser,
+  request,
+}) => {
+  const TEXT = "# Hold Bylaws\n\n## Article I – Name\n\nOne.\n";
+  const config = `v: 2
+id: still
+name: Still Committee
+short: STI
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Hold Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+template:
+  - { heading: Justification, role: rationale, required: true }
+`;
+  const ok = async (res: Awaited<ReturnType<typeof post>>) => {
+    expect(res.status(), await res.text()).toBe(201);
+    return res.json();
+  };
+  await ok(await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": TEXT } }));
+  sql(
+    `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', 'still', 'chair'), ('${fingerprint(MEMBER_EMAIL)}', 'still', 'member')`,
+  );
+  const baseSha = createHash("sha256").update(TEXT).digest("hex");
+  const changes = (to: string) => [{ doc: "bylaws", baseSha, text: TEXT.replace("One.", to) }];
+  const { number, id } = await ok(
+    await post(request, MEMBER_EMAIL, "/api/propose", {
+      set: "still",
+      title: "Spanish one",
+      sections: [{ heading: "Justification", text: "The first reason." }],
+      changes: changes("Uno."),
+    }),
+  );
+  await ok(await post(request, ADMIN_EMAIL, `/api/proposal/${number}/agree`, { set: "still", expectedRev: 1, changes: changes("Un.") }));
+  await ok(
+    await post(request, ADMIN_EMAIL, "/api/status", {
+      set: "still",
+      number,
+      event: "status",
+      status: "recommended",
+      expectedRev: 2,
+      tally: { yes: 5, no: 0, abstain: 0 },
+    }),
+  );
+
+  const session = async (email: string) =>
+    (
+      await browser.newContext({
+        baseURL: "http://127.0.0.1:8788",
+        extraHTTPHeaders: { "cf-access-jwt-assertion": await tokenFor(request, email) },
+      })
+    ).newPage();
+  const chair = await session(ADMIN_EMAIL);
+  const publishing = async () => {
+    await chair.goto("/#/still/reports");
+    await chair.reload();
+    const read = chair.waitForResponse((r) => r.url().includes("/api/passage-ideas/activity?set=still"));
+    await chair.getByRole("button", { name: "Publish edition…" }).click();
+    await read;
+    return chair.getByRole("dialog", { name: "Publish edition" });
+  };
+  const notice = "Reasons written before the committee changed the wording:";
+  const dialog = await publishing();
+  await expect(dialog.getByText(notice)).toContainText("or the same text again where the reason still holds.");
+  await dialog
+    .getByText(notice)
+    .getByRole("link", { name: `#${id}` })
+    .click();
+
+  // Its author cannot say so for the committee: the button stays off for them.
+  const author = await session(MEMBER_EMAIL);
+  await author.goto(`/#/still/p/${id}`);
+  await expect(author.getByLabel("Report text for Justification (replaces the text above in the Report)")).toHaveValue("The first reason.");
+  await expect(author.getByRole("button", { name: "Send to the committee (Justification)" })).toBeDisabled();
+
+  const box = chair.getByLabel("Report text for Justification (replaces the text above in the Report)");
+  const add = chair.getByRole("button", { name: "Add to the list (Justification)" });
+  await expect(box).toHaveValue("The first reason.");
+  await expect(add).toBeEnabled();
+  await add.click();
+  const listed = chair.getByRole("list", { name: "Proposed text for Justification" });
+  await expect(listed).toContainText("The first reason.");
+  // It waits: a second press would only replace it.
+  await expect(add).toBeDisabled();
+  await listed.getByRole("button", { name: /^Use in the Report in place of Justification/ }).click();
+  await expect(chair.getByText(/^Accepted after the vote by .+ · /)).toBeVisible();
+  await expect(box).toHaveValue("The first reason.");
+  await expect(add).toBeDisabled();
+
+  const after = await publishing();
+  await expect(after.getByRole("button", { name: "Confirm publication" })).toBeVisible();
+  await expect(after.getByText(notice)).toHaveCount(0);
+});

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { RationaleRecord } from "../../core/snapshot";
-import { boxText, changedUnder, nothingToSend, ownWaiting } from "./rationaleBox";
+import { boxText, changedUnder, mayStillHold, nothingToSend, ownWaiting } from "./rationaleBox";
 
 const record = (over: Partial<RationaleRecord>): RationaleRecord => ({
   id: "1",
@@ -32,6 +32,21 @@ describe("the report explanation box", () => {
     expect(nothingToSend("A new reason.", own, voted)).toBe(true);
     expect(nothingToSend(voted, own, voted)).toBe(true);
     expect(nothingToSend("A better reason.", own, voted)).toBe(false);
+  });
+
+  it("lets the chair send the printed text unchanged where the wording changed after it was written", () => {
+    expect(nothingToSend(voted, undefined, voted, true)).toBe(false);
+    expect(nothingToSend(voted, undefined, voted, false)).toBe(true);
+    expect(nothingToSend(" ", undefined, voted, true)).toBe(true);
+    expect(nothingToSend("A new reason.", "A new reason.", voted, true)).toBe(true);
+  });
+
+  it("offers that to nobody who cannot accept, over nobody's own waiting text, and only while the item is listed", () => {
+    expect(mayStillHold(true, undefined, true)).toBe(true);
+    expect(mayStillHold(false, undefined, true)).toBe(false);
+    expect(mayStillHold(undefined, undefined, true)).toBe(false);
+    expect(mayStillHold(true, "A new reason.", true)).toBe(false);
+    expect(mayStillHold(true, undefined, false)).toBe(false);
   });
 
   it("opens on nobody else's text, nor on one no longer waiting or under another heading", () => {

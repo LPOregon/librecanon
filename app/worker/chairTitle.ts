@@ -5,6 +5,7 @@
 // Before the decision that line is its author's. An amendment has none: it depends on its parent.
 import { PROPOSAL_LIMITS } from "../core/edit/draft";
 import { INVISIBLE, ODD_SPACE } from "../core/edit/paste";
+import type { RevisionReason } from "../core/revisions";
 import { refuse } from "./read";
 import { commitStored, noPatch, shownRefusal } from "./stored";
 import { bump, created, guard, isDeclared, NOT_DECLARED, oneLine, readVersion, roleGuard, roleStill, SET_ID, type Ctx } from "./writeKit";
@@ -104,7 +105,7 @@ async function putRight(
           next,
           member.fingerprint,
           member.name,
-          label ? "title" : "condition",
+          (label ? "title" : "condition") satisfies RevisionReason,
           label ? to.title : checked.title,
           label ? checked.condition_text : to.condition,
           now,

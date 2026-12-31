@@ -347,7 +347,7 @@ describe("schema.sql", () => {
     it("requires a 64-character hex fingerprint, so an email cannot be stored there", async () => {
       await rejects(run("INSERT INTO members (fingerprint, name, created_at) VALUES ('pat@example.com', 'Pat', ?)", now));
     });
-    it("limits event_kind and edition designation", async () => {
+    it("holds each kind of event to its shape, and limits edition designation", async () => {
       await proposal();
       const ev = (kind: string) =>
         run(
@@ -355,7 +355,6 @@ describe("schema.sql", () => {
           kind,
           now,
         );
-      await rejects(ev("bogus"));
       for (const kind of ["status", "consider", "return_to_drafting", "withdraw", "restore", "fold", "cycle-closed"]) await ev(kind);
       await rejects(ev("placement")); // the shape CHECKs: a placement names its target, question and outcome
       const ed = (d: string) =>

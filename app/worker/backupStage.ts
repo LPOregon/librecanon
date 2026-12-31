@@ -12,7 +12,7 @@ import { IDEA_ID } from "../core/passageIdeas";
 import { BACKUP_FORMAT_V } from "../core/snapshot";
 import { auditRows } from "./auditLog";
 import { adminGuard, problems } from "./admin";
-import { SETTINGS, TABLES, backupResponse, shapeOk, restorePreamble, visibilityRank } from "./backup";
+import { SETTINGS, TABLES, backupResponse, filled, shapeOk, restorePreamble, visibilityRank } from "./backup";
 import { deleteValidationIndex, ensureValidationIndex, startValidation, validateStep, type ValidationCursor } from "./backupValidation";
 import type { D1, D1Statement } from "./d1";
 import { withLease } from "./signInState";
@@ -261,8 +261,9 @@ export async function stageChunk(ctx: Ctx): Promise<Response> {
       )
         return refuse(400, "invalid-archive");
       if (key === "instanceSettings") {
-        if (!shapeOk(key, item.value, SETTINGS, bad) || broken(key, item.value)) return problems(400, "invalid-archive", list);
-        settings = JSON.stringify(item.value);
+        const value = isObj(item.value) ? filled(item.value, SETTINGS) : item.value;
+        if (!shapeOk(key, value, SETTINGS, bad) || broken(key, value)) return problems(400, "invalid-archive", list);
+        settings = JSON.stringify(value);
       }
       if (key === "exportedAt") manifest.exportedAt = item.value as string;
       manifest.fields.push(key);
@@ -279,9 +280,9 @@ export async function stageChunk(ctx: Ctx): Promise<Response> {
       manifest.openTable = null;
     } else if (item.kind === "row") {
       if (manifest.openTable !== table) return refuse(400, "invalid-archive");
-      const row = item.row;
       const { cols } = TABLES[table]!;
-      if (!isObj(row) || !shapeOk(table, row, cols, bad) || broken(table, row)) return problems(400, "invalid-archive", list);
+      const row = isObj(item.row) ? filled(item.row, cols) : undefined;
+      if (!row || !shapeOk(table, row, cols, bad) || broken(table, row)) return problems(400, "invalid-archive", list);
       const keys = Object.keys(cols);
       statements.push(
         db

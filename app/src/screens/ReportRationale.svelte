@@ -14,12 +14,12 @@
     type WriteRequest,
   } from "../../core/client";
   import { fmtDateTime, fmtLocalDate } from "../../core/format";
-  import { appliedRationales, reportBody } from "../../core/report";
+  import { appliedRationales, reasonsBeforeChange, reportBody } from "../../core/report";
   import { mayComment, session } from "../../core/session";
   import type { RationaleRecord, RationaleState, RationaleView, SetSnapshot, SnapProposal } from "../../core/snapshot";
   import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
   import { watchPassage } from "../../core/passageUpdates";
-  import { boxText, changedUnder, nothingToSend, ownWaiting } from "./rationaleBox";
+  import { boxText, changedUnder, mayStillHold, nothingToSend, ownWaiting } from "./rationaleBox";
 
   /** `toast`: the page's one toast, for a finished write (DESIGN §8); a failure stays here as a notice. `land`: opened from the Reports
    *  publication blocker, so the heading takes focus when the section first appears (it waits on the committee read). `isAuthor`: the
@@ -111,7 +111,14 @@
   const own = (heading: string) => ownWaiting(view?.rationales ?? [], heading, $session?.name);
   /** The box opens on what the Report prints now: text sent from it replaces that, so a note is typed after the reason, not over it. */
   const boxed = (heading: string) => boxText(drafts[heading], own(heading), textFor(heading));
-  const unsendable = (heading: string) => nothingToSend(boxed(heading), own(heading), textFor(heading));
+  const listed = $derived(reasonsBeforeChange(set).some((p) => p.id === proposal.id));
+  const stillHolds = (heading: string) => mayStillHold(view?.canAccept, own(heading), listed);
+  const unsendable = (heading: string) => nothingToSend(boxed(heading), own(heading), textFor(heading), stillHolds(heading));
+  /** Why the button is on though the box holds what prints. */
+  const unchanged = (heading: string) =>
+    stillHolds(heading) && !unsendable(heading) && boxed(heading).trim() === textFor(heading)
+      ? "Unchanged, it says the reason still holds after the wording changed."
+      : undefined;
   function type(heading: string, text: string) {
     if (drafts[heading] === undefined) began = { ...began, [heading]: textFor(heading) };
     drafts = { ...drafts, [heading]: text };
@@ -256,7 +263,13 @@
         {#if changedUnder(drafts[heading], began[heading], textFor(heading))}
           <p class="meta no-print" role="status">The text above changed while you were typing.</p>
         {/if}
-        <button type="button" class="btn no-print" disabled={busy || blocked || unsendable(heading)} onclick={() => submit(heading)}>
+        <button
+          type="button"
+          class="btn no-print"
+          disabled={busy || blocked || unsendable(heading)}
+          title={unchanged(heading)}
+          onclick={() => submit(heading)}
+        >
           {view?.canAccept ? "Add to the list" : "Send to the committee"}<span class="visually-hidden"> ({heading})</span>
         </button>
       {/if}

@@ -440,7 +440,7 @@ export async function status(ctx: Ctx): Promise<Response> {
     // The rows as written: the stored snapshot's patch builds its entries from them.
     const event = {
       status_id: p.statusId,
-      event_kind: req.event,
+      event_kind: req.event satisfies EventKind,
       bound_rev: p.boundRev,
       recorder_name: member.name,
       recorded_date: req.date,
