@@ -1019,7 +1019,9 @@ for (const [width, height] of [
         ),
       ),
     );
-    expect((await pager.boundingBox())!.x).toBeGreaterThanOrEqual(textRight);
+    // A wrapped line's box takes in the space that hangs at its line end, which can pass the column edge by under a pixel
+    // (it depends on the platform's text shaping). The fault this guards against is the whole gutter, 48px.
+    expect((await pager.boundingBox())!.x).toBeGreaterThanOrEqual(textRight - 1);
   });
 }
 

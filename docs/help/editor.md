@@ -18,6 +18,16 @@ The organization's own rules decide whether a change can be adopted, by what vot
 - **Depends on** is one line saying what else has to pass or fail for this proposal to make sense. It is printed with the proposal, and a number such as #9 links to that proposal. Nothing is selected or decided because of it.
 - **Competing version of** makes a new proposal a competing version of another, a separate proposal for the same place in the text. To change a proposal's wording, amend it: choose **Amend** on that proposal.
 
+## Changing a word everywhere
+**Replace throughout** finds a word or phrase in every document and puts another in its place, as ordinary changes of this draft.
+
+1. Type the words in **Find** and the new words in **Replace with**, then choose **Find**.
+2. Untick any place that should stay as it is, then choose **Replace**.
+3. Check each passage before saving. **Undo** takes the replacement back until you change something else.
+
+Only whole words are found: "Chair" is found in "Vice-Chair", not in "Chairman".
+Leave **Replace with** empty to only find the places; choosing one opens that passage in your draft.
+
 ## Filing separate proposals
 
 When your wording makes more than one change to a passage, you can file the changes as separate proposals, so the committee can decide each by itself.

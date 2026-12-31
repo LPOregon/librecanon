@@ -721,6 +721,11 @@ entries: no file syntax is typed (SPEC §9, decided 2026-11-19; #9).
 same set. Keep one title and explanation; review all changed passages grouped under document
 headings before saving. Each document has one shared draft, including when a passage is revisited.
 Save produces one coherent text revision; a stale save keeps the entire draft and shows what changed.
+**Replace throughout** stands beside it and opens a card of the same kind, one of the two at a time: **Find** and
+**Replace with** one-line fields, an **Ignore capitals** tick, **Find** and **Cancel**, a count, then `.tick-row`s under
+their headings (the hit in `<mark>`, a row that cannot be ticked saying why) in a pane that scrolls on its own, and
+**Replace N places** under it. With **Replace with** empty the rows are plain buttons that open their passage. After
+replacing the card closes and a `p.help` line says what was done, with a plain **Undo** that takes focus.
 
 **In place (Text)** (SPEC §9, decided 2026-11-29; #25). Over several paragraphs, from “Change
 this” or from “Open in the full editor”, Text

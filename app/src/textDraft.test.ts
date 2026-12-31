@@ -207,3 +207,25 @@ test("the card keeps a draft's Depends on line, and leaves a draft whose line di
   // Spaces the Worker stored are not a difference.
   expect(restore(set, d, { ...parent, condition: "If funded " })).not.toBe("full");
 });
+
+test("one passage of a change typed on several opens with the others in the full editor, never alone in the card", () => {
+  const d = draft({ mode: "new", target: null, filingKey: undefined });
+  const alone = { [keyOf(d)]: JSON.stringify({ text: "Typed.", span: d.span, with: "g" }) };
+  const other = (over: Partial<TextDraft>, group: string) => ({
+    [keyOf({ ...d, span: [5, 6], ...over })]: JSON.stringify({ text: "x", with: group }),
+  });
+  const holding = (stored: Record<string, string>) =>
+    vi.stubGlobal("localStorage", Object.assign(Object.create({ getItem: (k: string) => stored[k] ?? null }), stored));
+  holding({ ...alone, ...other({}, "g") });
+  expect(restore(set, d)).toBe("full");
+  // Stored by the card before the change grew, it names no group: the others are kept under it.
+  holding({ [keyOf(d)]: JSON.stringify({ text: "Typed.", span: d.span }), ...other({}, keyOf(d)) });
+  expect(restore(set, d)).toBe("full");
+  // The rest of the change can be in another document of the set.
+  holding({ ...alone, ...other({ doc: "e" }, "g") });
+  expect(restore(set, d)).toBe("full");
+  for (const rest of [{}, other({}, "h"), other({ owner: "b".repeat(64) }, "g")]) {
+    holding({ ...alone, ...rest });
+    expect(restore(set, d)).toMatchObject({ text: "Typed." });
+  }
+});

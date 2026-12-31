@@ -3047,6 +3047,24 @@ revisiting a passage edits that same draft, rather than keeping independent repl
 one another. Keep all changes under one title, explanation and working id when they belong in one motion;
 unrelated recommendations remain separate.
 
+**Replace throughout**
+
+- Beside **Add another change**: the person gives the words to find and the words to put in their place. Every
+  place they stand in the set's documents is listed under its heading, all ticked, as the draft now reads: in open
+  boxes, their wording; elsewhere, the text the change is written on.
+- Only whole words are found, a hyphen or an apostrophe ending one ("Chair" is in "Vice-Chair", not in
+  "Chairman"). Capitals count unless **Ignore capitals** is ticked, and then the replacement takes the capital of
+  the word it replaces where the two typed phrases do not differ in that. A heading's number, a blank's marker
+  and a link's address are never changed.
+- A place that cannot be replaced from the list is shown, not ticked, with why: it already reads that way, its
+  change was removed here, or other unsent words of the person's are kept on it.
+- The ticked places become ordinary changes of the draft: in an open box where one holds them, else in a box on
+  the whole paragraph or heading, widening a box open on part of it. **Undo** puts back what stood before, until
+  something else is changed. If the text reads differently from the list, nothing is changed and the list is read
+  again, a place unticked staying unticked. Nothing is replaced while a blank is being made.
+- With nothing to put in their place the list only finds: each row opens its passage as **Add another change** does.
+- What is typed to find and replace is not kept in the browser.
+
 **Removing and striking a passage**
 
 - On an edit, **Remove this change** on a passage the editor opened on puts it back as it stood before the
@@ -3063,8 +3081,9 @@ unrelated recommendations remain separate.
 
 **What a reload keeps**
 
-- In the editor sheet, passages added, widened, struck or added as new sections are kept with their words over
-  a reload; a new proposal's when it is started again from the same first passage.
+- Passages added, widened, struck or added as new sections are kept with their words over a reload. The
+  passages of one change belong together: opening any of them again, in place or in the sheet, opens them all,
+  and none is opened alone in the card on Text. The sheet editing a proposal opens every passage kept on it.
 - A kept strike or widened box opens in place of wording the editor opened with only when it was made over
   exactly that wording, which its draft records. A draft kept on exactly the lines the editor opens on takes
   their place.

@@ -2641,6 +2641,18 @@ dialog.sheet > .body:has(.editor-context) {
   margin: var(--s-4) 0 0;
   color: var(--ink-2);
 }
+/* The places Replace throughout found, under their headings. */
+.editor-found {
+  display: grid;
+  gap: var(--s-4);
+  overflow-wrap: anywhere;
+}
+.editor-found fieldset {
+  justify-items: start;
+}
+.editor-why {
+  display: block;
+}
 .editor-sources,
 .editor-choice {
   border: 0;

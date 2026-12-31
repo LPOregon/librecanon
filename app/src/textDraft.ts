@@ -66,6 +66,12 @@ function keep(set: SetSnapshot, d: TextDraft, p?: SnapProposal): void {
   }
 }
 
+/** Another passage of this set's drafts was typed in the same change (`SavedDraft.with`). */
+const grouped = (key: string, group: string): boolean =>
+  Object.keys(localStorage).some(
+    (k) => k !== key && k.startsWith(key.split("/").slice(0, 4).join("/") + "/") && readDraft(k, 0, localStorage)?.with === group,
+  );
+
 /** `d` with what this browser already holds for the paragraph; "full" when that is more than the card can show. */
 export function restore(set: SetSnapshot, d: TextDraft, p?: SnapProposal): TextDraft | "full" {
   let saved;
@@ -85,6 +91,9 @@ export function restore(set: SetSnapshot, d: TextDraft, p?: SnapProposal): TextD
     saved.motions ||
     saved.motionsInvalid ||
     saved.filed.length > 0 ||
+    // One of several passages of one change: they are filed together, so none is opened alone.
+    // One kept here alone names no group: the others are then kept under it.
+    grouped(keyOf(d), saved.with ?? keyOf(d)) ||
     // The card has no title box for agreed wording: one typed in the full editor is opened there.
     (d.mode === "agree" && !!saved.title) ||
     // Nor for what the proposal depends on.

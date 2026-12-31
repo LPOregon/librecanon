@@ -2149,7 +2149,12 @@
                 href={hashFor({ kind: "text", set: set.id, doc: unsentAt.doc, line: unsentAt.line })}
                 onclick={(e) => {
                   // Opened in another tab or window, this page does not move, so it opens nothing.
-                  if (!(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) reopening = unsentAt;
+                  if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                  // Gone there first: arriving after the full editor had opened, it asked whether to discard the draft.
+                  e.preventDefault();
+                  const at = unsentAt!;
+                  navigate({ kind: "text", set: set.id, doc: at.doc, line: at.line });
+                  reopening = at;
                 }}
               >
                 {count}

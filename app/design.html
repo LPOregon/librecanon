@@ -930,7 +930,21 @@ Fifteen members in good standing are a quorum.</textarea>
             </div>
             <section class="editor-compare" aria-labelledby="demo-compare"><span class="label" id="demo-compare">With selected proposals</span><p class="meta">Changes from your wording, #4.2.</p><div class="doc"><p>The committee meets <ins>every other</ins> month.</p></div></section>
             <ul class="editor-updates"><li><p>Using revision 1 of #4.2. Revision 2 is available. <button class="btn is-plain" type="button" aria-expanded="false">Review the new wording of #4.2</button></p></li></ul>
-            <div class="editor-actions"><button class="btn">Add another change</button><button class="btn">Make a blank</button></div>
+            <div class="editor-actions"><button class="btn">Add another change</button><button class="btn">Replace throughout</button><button class="btn">Make a blank</button></div>
+            <p class="help"><span>Replaced 3 times in 2 passages.</span> <button type="button" class="btn is-plain">Undo</button></p>
+            <div class="editor-card" role="group" aria-label="Replace throughout">
+              <label class="field">Find<input value="Chairman" /></label>
+              <label class="field">Replace with<input value="Chair" /></label>
+              <span class="help">Leave it empty to only find.</span>
+              <label class="tick-row"><input class="check" type="checkbox" /> Ignore capitals</label>
+              <div class="editor-actions"><button class="btn">Find</button><button class="btn is-plain">Cancel</button></div>
+              <p class="help">2 places found.</p>
+              <div class="editor-preview-pane editor-found"><fieldset><legend class="help">Section 1. Schedule</legend>
+                <label class="tick-row"><input class="check" type="checkbox" checked /> <span>The <mark>Chairman</mark> calls each meeting.</span></label>
+                <label class="tick-row"><input class="check" type="checkbox" disabled /> <span>The <mark>Chairman</mark> votes last.<span class="help editor-why">Other unsent words of yours are kept here. Open or discard them first.</span></span></label>
+              </fieldset></div>
+              <div class="editor-actions"><button class="btn">Replace 1 place</button></div>
+            </div>
             <div class="editor-card" role="group" aria-label="Add another change">
               <div class="chooser">
                 <label class="field">Document<select aria-label="Document"><option>Example bylaws</option></select></label>

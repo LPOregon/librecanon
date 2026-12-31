@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockWrites, patch, proposal, selectSentence, signIn, openMore, fullEditor, openFullEditor } from "./helpers";
+import { chooseSection, mockWrites, patch, proposal, selectSentence, signIn, openMore, fullEditor, openFullEditor } from "./helpers";
 
 // Text's Propose a change opens where the passage sat.
 const MEMBER = { name: "Member", roles: { "birthday-party": "member" } };
@@ -545,4 +545,68 @@ test("reading what was filed meanwhile asks nothing and keeps the typed wording"
   await page.reload();
   await page.getByRole("link", { name: "1 unsent draft" }).click();
   await expect(page.getByRole("textbox", { name: "Wording of this paragraph" })).toHaveValue(/one-half/);
+});
+
+/** The quorum sentence and another section typed on as one change; leaves the page with both stored. */
+async function typeOnTwo(page: Page) {
+  await openOnQuorum(page);
+  await field(page).fill("Typed on the quorum.");
+  await region(page).getByRole("button", { name: "Add another change" }).click();
+  await chooseSection(region(page), "Sec. 7. Secretary");
+  await region(page).getByRole("button", { name: "Change this section" }).click();
+  const added = region(page)
+    .getByLabel(/^Your wording/)
+    .filter({ visible: true });
+  await expect(added).toHaveCount(2);
+  await expect(page.locator("textarea:focus")).toHaveValue(/^The Secretary keeps/);
+  await page.locator("textarea:focus").fill("Typed on the Secretary.");
+}
+
+test("the passages of one change come back together after a reload, whichever is opened", async ({ page }) => {
+  await signIn(page, MEMBER);
+  const sent = await mockWrites(page);
+  await typeOnTwo(page);
+  for (const again of ["link", "sentence"]) {
+    await page.reload();
+    if (again === "link") await page.getByRole("link", { name: "2 unsent drafts" }).click();
+    else {
+      await selectSentence(page, QUORUM);
+      await openFullEditor(page);
+    }
+    const boxes = region(page).getByLabel(/^Your wording/);
+    await expect(boxes).toHaveCount(2);
+    // The box that was asked for has the keyboard, not the first in the document.
+    await expect(page.locator("textarea:focus")).toHaveValue(again === "link" ? "Typed on the Secretary." : "Typed on the quorum.");
+    await expect(region(page).getByLabel("Title")).toHaveValue("Filed from the text");
+  }
+  await region(page).getByRole("button", { name: "Propose", exact: true }).click();
+  await expect.poll(() => sent.filter((s) => s.path === "/api/propose").length).toBe(1);
+  const text = sent.find((s) => s.path === "/api/propose")!.body["changes"][0].text as string;
+  expect(text).toContain("Typed on the quorum.");
+  expect(text).toContain("Typed on the Secretary.");
+  await expect.poll(() => drafts(page)).toBe(0);
+});
+
+test("a second tab opened on a passage added to a change here is read-only", async ({ page, context }) => {
+  await signIn(page, MEMBER);
+  await typeOnTwo(page);
+  const stored = () =>
+    page.evaluate(() =>
+      Object.entries(localStorage)
+        .filter(([k]) => k.startsWith("librecanon/draft/"))
+        .sort(),
+    );
+  const before = await stored();
+  const other = await context.newPage();
+  await signIn(other, MEMBER);
+  await other.goto("/#/birthday-party/text");
+  await other.getByRole("link", { name: "2 unsent drafts" }).click();
+  await expect(
+    region(other)
+      .getByText(/another tab/)
+      .first(),
+  ).toBeVisible();
+  await expect(region(page).getByText(/another tab/)).toHaveCount(0);
+  // Opening it wrote nothing: title and reasons stay where the first tab keeps them.
+  expect(await stored()).toEqual(before);
 });
