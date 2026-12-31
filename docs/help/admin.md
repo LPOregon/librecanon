@@ -2,6 +2,7 @@
 
 Admin is where the chair manages the committee's people and settings, and where an admin (marked **Instance admin** under **People**) manages the whole site.
 The list of sections beside the page (on a phone, the **Sections** button) jumps to each one.
+The software version under the page's title is what to quote when you ask for help.
 
 ## What happens here, and what happens elsewhere
 

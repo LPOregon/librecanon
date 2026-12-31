@@ -2048,7 +2048,9 @@
               {/if}
             {/if}
             {#if !edit && mayComment($session, set.id)}
-              Click or tap a paragraph to {typist.mayPropose ? "change it" : "suggest a change"}, or select text to comment.
+              <span class="help">
+                Click or tap a paragraph to {typist.mayPropose ? "change it" : "suggest a change"}, or select text to comment.
+              </span>
             {/if}
           </p>
         {/if}

@@ -6,7 +6,7 @@ import ledger from "./hints.json" with { type: "json" };
 // The standing hints of the whole app, each with its reason (DESIGN.md section 10, SPEC.md section 18). A hint is a bare
 // `.help`; a line that reports where things stand is `.help.is-state` and is not listed. Anything else that explains a
 // control goes in its `title` (the tooltip) and on the screen's "?" page. A new entry needs the operator's yes.
-const KINDS = ["consequence", "readers", "choice"];
+const KINDS = ["consequence", "readers", "choice", "gesture"];
 
 const SRC = import.meta.dirname;
 const files = (dir: string): string[] =>
@@ -54,10 +54,12 @@ test("every standing hint is in the ledger", () => {
   expect(left, "ledger entries with no hint left in the source: remove them").toEqual([]);
 });
 
-test("a ledger entry is a warning of consequence, of who will read, or the one confused choice", () => {
+test("a ledger entry is a warning of consequence, of who will read, the one confused choice, or the one gesture", () => {
   expect(ledger.filter((entry) => !KINDS.includes(entry.kind))).toEqual([]);
   expect(ledger.filter((entry) => entry.kind === "choice").map((entry) => entry.file)).toEqual([
     "screens/EditPopover.svelte",
     "screens/EditPopover.svelte",
   ]);
+  // The text's own gesture, said once on the screen where it is made.
+  expect(ledger.filter((entry) => entry.kind === "gesture").map((entry) => entry.file)).toEqual(["screens/Bylaws.svelte"]);
 });

@@ -6249,8 +6249,9 @@ ahead, and the dialog renews it when the record is reviewed again.
   interface cannot show: the meeting and convention boundary above, scope-of-notice limits and publishing choices.
 - **Standing hints are kept to a short list** (decided 2026-12-31, replacing the rule of 2026-12-25, which let too
   many lines stand). A line of plain explanation stays on a screen only when it warns what the action cannot undo,
-  freezes or removes, says who will read what is typed or downloaded, or parts Suggest wording from Amend in the menu
-  on selected words (§9). Each such line is listed in `app/src/hints.json` with its kind, and `hints.test.ts` fails on
+  freezes or removes, says who will read what is typed or downloaded, parts Suggest wording from Amend in the menu
+  on selected words (§9), or is the one line on the text saying that a click on a paragraph or a selection begins a
+  change. Each such line is listed in `app/src/hints.json` with its kind, and `hints.test.ts` fails on
   one that is not listed. What a thing is, how a control is used and how two controls differ are said by the
   control's `title` and on that screen's "?" page. The app draws every `title` as its own tooltip (`src/tooltip.ts`):
   at once on keyboard focus and on a tapped field, after a short wait under the pointer. A button on a phone shows

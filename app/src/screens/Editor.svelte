@@ -2975,7 +2975,7 @@
     </div>
   {:else}
     <div class="editor-footer">
-      <p>
+      <p class="help">
         {agreeing
           ? canRecord
             ? "Agreed wording is part of the permanent record."
@@ -2984,7 +2984,6 @@
             ? "Only people on the committee can see this."
             : ""}{#if !agreeing && !open.idea && !asIdea}{@render filingNotice()}{:else if agreeing && canRecord && $snapshot?.visibility === "redacted"}
           Names are hidden on this site, but a name or email address you type here stays visible.{/if}
-        {#if draftOwner && mayWrite && !open.suggestionOffer && !open.agree?.suggestion}Kept on this device until you send or discard it.{/if}
       </p>
       <!-- There from the start, so that what comes into it is announced. -->
       <div role="status">

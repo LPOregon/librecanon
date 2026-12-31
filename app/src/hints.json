@@ -158,5 +158,15 @@
     "file": "screens/WriteMinority.svelte",
     "kind": "consequence",
     "text": "Once filed, the wording cannot be changed; to change it, withdraw the report and file again."
+  },
+  {
+    "file": "screens/Editor.svelte",
+    "kind": "readers",
+    "text": "{agreeing ? canRecord ? \"Agreed wording is part of the permanent record.\" : \"\" : open.idea || asIdea ? \"Only people on the committee can see this.\" : \"\"}{#if !agreeing && !open.idea && !asIdea}{@render filingNotice()}{:else if agreeing && canRecord && $snapshot?.visibility === \"redacted\"} Names are hidden on this site, but a name or email address you type here stays visible.{/if}"
+  },
+  {
+    "file": "screens/Bylaws.svelte",
+    "kind": "gesture",
+    "text": "Click or tap a paragraph to {typist.mayPropose ? \"change it\" : \"suggest a change\"}, or select text to comment."
   }
 ]

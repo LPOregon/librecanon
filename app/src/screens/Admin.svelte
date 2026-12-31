@@ -1071,8 +1071,7 @@
   {/if}
   {#if isAdmin || isChair}
     <p class="meta">
-      Software version: <code>{ENGINE_VERSION.slice(0, 12)}</code>{#if ENGINE_DATE}, dated {fmtDate(ENGINE_DATE)}{/if} — quote this when you ask
-      for help.
+      Software version: <code>{ENGINE_VERSION.slice(0, 12)}</code>{#if ENGINE_DATE}, dated {fmtDate(ENGINE_DATE)}{/if}
     </p>
   {/if}
 

@@ -423,9 +423,8 @@
       </p>
     {/if}
     <p class="no-print">
-      This page drafts the committee’s Report and Notice from the recommended proposals. {#if !canPublish && (entries.length > 0 || illustration)}It
-        shows the draft itself.{:else if canPublish && entries.length > 0}First comes what to settle before publishing, then the downloads
-        and published editions, then the draft itself.{/if}
+      {#if canPublish && entries.length > 0}First comes what to settle before publishing, then the downloads and published editions, then
+        the draft itself.{/if}
     </p>
     <section class="no-print standing" aria-label="Where things stand">
       <p>
