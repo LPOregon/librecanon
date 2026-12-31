@@ -27,6 +27,8 @@
   import ViewWordingSheet from "./ViewWordingSheet.svelte";
   import RecordSheets from "./RecordSheets.svelte";
   import DrawnText from "../DrawnText.svelte";
+  import CitedElsewhere from "./CitedElsewhere.svelte";
+  import { citedElsewhere, ownEdits, type CitedAt } from "../../core/citations";
   import StartMeeting from "../StartMeeting.svelte";
   import { loadPassages, loadPrivateActivity } from "../../core/passageClient";
   import { isWorkerSnapshot } from "../../core/snapshot";
@@ -81,7 +83,7 @@
   import Chooser from "./Chooser.svelte";
   import { ensureWorkerSession, mayComment, mayPropose, notOnList, session } from "../../core/session";
   import { DOT, fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, nextStepLine, unbroken } from "../../core/format";
-  import { mergeEdits, splitlines } from "../../core/merge/merge";
+  import { mergeEdits, splitlines, type Edit } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
   import Redline from "../Redline.svelte";
   import { plainBlanks } from "../../core/redline";
@@ -277,6 +279,18 @@
       (!!p?.behind?.included && comparison === "parent") ||
       (p?.state === "closed" && docs.some((d) => d.base.join("\n") !== splitlines(d.def.base.text).join("\n"))),
   );
+  /** The provisions elsewhere that cite what it changes; an amendment's own changes only (SPEC §8). */
+  const citedHere = $derived.by((): { rows: CitedAt[]; docs: string[] } => {
+    if (!p || p.state === "closed" || p.folded || isWithdrawn(p) || onEarlierText) return { rows: [], docs: [] };
+    const parent = ownParent(set, p);
+    const edited = Object.entries(p.edits).map(([doc, edits]) => ({ doc, edits: edits as unknown as Edit[] }));
+    const own = ({ doc, edits }: (typeof edited)[number]) => {
+      const base = splitlines(set.documents.find((d) => d.id === doc)?.base.text ?? "");
+      return { doc, edits: ownEdits(base, edits, parent?.edits[doc] as unknown as Edit[] | undefined) };
+    };
+    const changes = edited.map(own).filter((c) => c.edits.length > 0);
+    return { rows: citedElsewhere(set, changes, edited), docs: changes.map((c) => c.doc) };
+  });
   /** Withdrawn ones last: the heading counts the others. */
   const children = $derived(
     p ? set.proposals.filter((q) => q.parentId === p.id).sort((a, b) => Number(isWithdrawn(a)) - Number(isWithdrawn(b))) : [],
@@ -1433,6 +1447,12 @@
             </section>
           {/each}
         {/each}
+        <CitedElsewhere
+          {set}
+          rows={citedHere.rows}
+          docs={citedHere.docs}
+          href={({ doc, line }) => hashFor({ kind: "text", set: set.id, doc, line })}
+        />
         {#each outcome as o, i (i)}
           {@const plain = (text: string) =>
             text

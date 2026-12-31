@@ -149,6 +149,11 @@ function headings(lines: string[], structure: DocDef["structure"]): Heading[] {
   return out;
 }
 
+export type AdoptedHeading = { line: number; label: string };
+/** The numbered headings of a text: what a citation can name. */
+export const adoptedHeadings = (lines: string[], structure: DocDef["structure"]): AdoptedHeading[] =>
+  headings(lines, structure).flatMap((h) => (h.number ? [{ line: h.line, label: h.number.label }] : []));
+
 const sameFormat = (a: Format, b: Format) =>
   a.style === b.style && a.prefix.toLowerCase() === b.prefix.toLowerCase() && a.suffix === b.suffix;
 

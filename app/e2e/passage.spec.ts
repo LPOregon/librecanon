@@ -1351,7 +1351,11 @@ for (const [ids, view] of [
 
 test("Present shortcuts stay off while typing in Combined's inline editor", async ({ page }) => {
   await signIn(page, CHAIR);
-  await page.goto("/#/birthday-party/combine?sel=2&present=1&passage=bylaws:246");
+  // Signed in first: Present hides the account menu, and a selection made before the app knows the person offers nothing.
+  await page.goto("/#/birthday-party/combine?sel=2&passage=bylaws:246");
+  await expect(page.getByRole("button", { name: /Open account menu/ })).toBeVisible();
+  await page.evaluate(() => (location.hash = "#/birthday-party/combine?sel=2&present=1&passage=bylaws:246"));
+  await expect(page.getByRole("button", { name: /Open account menu/ })).toHaveCount(0);
   await selectSentence(page, L246);
   await page.locator(".selection-menu").getByRole("button", { name: "Propose a change" }).click();
   const wording = field(page.getByRole("region", { name: "Propose a change" }));

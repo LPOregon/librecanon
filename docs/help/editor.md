@@ -12,6 +12,7 @@ The organization's own rules decide whether a change can be adopted, by what vot
 
 - Type the text as it should read. The comparison below shows what changes.
 - If other proposals change the same passage, the editor shows their changes beside yours so you can see how they combine. Choosing them for comparison does not change their wording.
+- **Cited in 3 other places**, under **In this proposal**, means other provisions refer to the one you are changing. Open it to read each sentence; **Add another change** opens that passage in the same draft. Whether it needs a change is for you to judge. If there is no such line, the app found no written reference such as "Article V, Section 2"; something else in the text may still depend on it.
 - Unsaved wording is kept on this device until you save or discard it. Signing out discards it.
 - A **blank** is a gap filled in later by choosing between options, such as an amount. Select the words, then choose **Make a blank**.
 - **Depends on** is one line saying what else has to pass or fail for this proposal to make sense. It is printed with the proposal, and a number such as #9 links to that proposal. Nothing is selected or decided because of it.

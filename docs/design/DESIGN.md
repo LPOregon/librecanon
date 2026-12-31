@@ -750,6 +750,9 @@ line (“N conflicts to reconcile”, “All conflicts reconciled.”). When the
 Above the preview, **In this proposal** names the target in one plain sentence and, when there are two or more word-level changes (or one
 is already filed), lists them with **Include in this proposal** checkboxes and “Filed as #N” on those already filed; the preview is
 headed “Preview of this proposal”. While suggested wording is written nothing is filed, so the two headings read **In this wording** and “Preview of this wording”. An Edit shows the target sentence only: it replaces the whole revision, so no change is left out. After a filing that left changes out, a status line reads “Filed as #N.” with **Go to #N**.
+**Cited elsewhere** `.cited` (#201): under it, and under the wording on a proposal page, a native `<details>` whose summary is “Cited in 3 other places”
+(“Art. IV §7: cited in 1 other place” with several passages open). Rows are the place and the citing sentence; the page links the place, the editor
+adds a plain **Add another change** instead. Over 20 rows, a plain **Show all N**. No explanation inside, no colour or count elsewhere, not printed; nothing at all when nothing cites the passage.
 
 **Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, in two parts by role (SPEC §8, decided
 2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and

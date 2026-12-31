@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 import { createHash } from "node:crypto";
 import {
   chooseSection,
@@ -2037,3 +2037,80 @@ test("a second tab says it is read-only above the first field", async ({ page, c
   const [at, field] = [await line.boundingBox(), await dialog.getByRole("textbox").first().boundingBox()];
   expect(at!.y).toBeLessThan(field!.y);
 });
+
+const CHARGE = "The charge shall be stated in writing to the member and to the Appeals Committee and shall otherwise remain confidential.";
+
+/** From a "Cited in" row: the citing passage opens in the same draft, and its row goes once its wording is changed. */
+const followCitation = async (dialog: Locator, summary: string) => {
+  await expect(dialog.locator("details.cited")).toHaveCount(1);
+  const line = dialog.locator("details.cited").filter({ hasText: summary });
+  await line.getByText(summary, { exact: true }).click();
+  await expect(line.getByRole("listitem")).toHaveText(/Art\. IX §4.*Every disciplinary case under Article IV, Section 7;/s);
+  await line.getByRole("button", { name: "Add another change: Art. IX §4" }).click();
+  const added = dialog.getByLabel(/^Your wording/).last();
+  await expect(added).toHaveValue("(a) Every disciplinary case under Article IV, Section 7;");
+  await expect(added).toBeFocused();
+  // Open and untouched, it is still a place that cites the change.
+  await expect(line).toHaveCount(1);
+  await added.fill("(a) Every disciplinary case under Article IV;");
+  await expect(line).toHaveCount(0);
+};
+
+test("the review says who cites a changed section, and opens that passage in the same draft", async ({ page }) => {
+  await signIn(page, MEMBER);
+  await page.goto("/#/birthday-party/text");
+  await selectSentence(page, CHARGE);
+  await fullEditor(page);
+  const dialog = page.getByRole("region", { name: "Propose a change" });
+  await expect(dialog.locator("details.cited")).toHaveCount(0);
+  await dialog
+    .getByLabel(/^Your wording/)
+    .first()
+    .fill("The charge shall be stated in writing.");
+  await expect(dialog.getByText("Cited in 1 other place", { exact: true })).toBeVisible();
+  // Nothing cites Article V: its change adds no line, and the one there is says whose it is.
+  await dialog.getByRole("button", { name: "Add another change", exact: true }).click();
+  const chooser = dialog.getByRole("group", { name: "Add another change" });
+  await chooseSection(chooser, "Sec. 1. State Chapters");
+  await chooser.getByRole("button", { name: "Change this section" }).click();
+  await dialog
+    .getByLabel(/^Your wording/)
+    .last()
+    .fill("The Party charters one chapter in each state.");
+  await followCitation(dialog, "Art. IV §7: cited in 1 other place");
+});
+
+test("a citing passage is found where the edited proposal has moved the lines", async ({ page }) => {
+  await signIn(page, CHAIR);
+  await page.goto("/#/birthday-party/p/2");
+  await recordAction(page, "Edit");
+  const dialog = page.getByRole("dialog", { name: "Edit #2" });
+  await dialog.getByRole("button", { name: "Add another change", exact: true }).click();
+  const chooser = dialog.getByRole("group", { name: "Add another change" });
+  await chooseSection(chooser, "Sec. 7. Termination of Membership");
+  await chooser.getByRole("button", { name: "Change this section" }).click();
+  await dialog
+    .getByLabel(/^Your wording/)
+    .first()
+    .fill("A member may be suspended.");
+  await followCitation(dialog, "Art. IV §7: cited in 1 other place");
+});
+
+for (const [what, lines] of [
+  ["strikes a sentence", []],
+  ["adds a section to a cited article", null],
+] as const)
+  test(`an edit of a proposal that ${what} says who cites the place before anything is typed`, async ({ page }) => {
+    await signIn(page, CHAIR);
+    await patch(page, (json) => {
+      const text = birthdayParty(json).documents[0].base.text.split("\n");
+      const at = text.indexOf(CHARGE);
+      const end = text.findIndex((l: string) => l.startsWith("## Article X "));
+      proposal(json, "2").edits = { bylaws: [lines ? [at, at + 1, []] : [end, end, ["### Records", "The Secretary keeps them.", ""]]] };
+    });
+    await page.goto("/#/birthday-party/p/2");
+    await recordAction(page, "Edit");
+    const dialog = page.getByRole("dialog", { name: "Edit #2" });
+    await expect(dialog.getByLabel(/^Your wording/)).toHaveCount(1);
+    await expect(dialog.getByText("Cited in 1 other place", { exact: true })).toBeVisible();
+  });

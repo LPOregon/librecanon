@@ -74,7 +74,7 @@
   } from "../../core/edit/passageSources";
   import { votedBelow } from "../../core/chairStep";
   import { recordable, recordWaitsWords } from "../../core/proposalActions";
-  import { articlesTouched, combineSet, isSwappable, shortCite, softText, subUnitOf } from "../../core/compute";
+  import { articlesTouched, combineSet, isSwappable, placeOf, shortCite, softText, subUnitOf } from "../../core/compute";
   import { docTitle, missingRequiredHeadings } from "../../core/report";
   import {
     adoptedRange,
@@ -102,9 +102,12 @@
   import Chooser from "./Chooser.svelte";
   import EditorBlankCard from "./EditorBlankCard.svelte";
   import { headingPrefix, projectNumbering, proposalLocations, provisionAt } from "../../core/structuralNumbering";
-  import { plainLine } from "../../core/outline";
+  import { paragraphAt, plainLine } from "../../core/outline";
   import { capitalize, placesOf, setUnitWords, unitWords } from "../../core/edit/sections";
   import CitationWarnings from "./CitationWarnings.svelte";
+  import CitedElsewhere from "./CitedElsewhere.svelte";
+  import { citationQuery, citedBy, ownEdits, type CitationQuery, type CitedAt } from "../../core/citations";
+  import { lineNow, passageEdits, type Place } from "../../core/edit/cited";
   import EditorSources from "./EditorSources.svelte";
   import EditorReview from "./EditorReview.svelte";
   import EditorMotions from "./EditorMotions.svelte";
@@ -1628,28 +1631,82 @@
         )
       : "",
   );
+  /** Every open document as it now reads, as edits of the adopted text. */
+  // shortcut: each keystroke compares the changed documents whole, as the preview does; wait for a pause in typing if a long text lags.
+  const made = $derived(new Map(docs.map((d) => [d.id, editsOf(adoptedLines(d.id), d.built)])));
   /** The vote this edit now asks for, where that is not the one the proposal asked for before it. */
   const voteChange = $derived(
     proposal && !open.idea && proposal.parentId === undefined && docs.some((d) => d.changed)
       ? voteNeeded(set, proposal.edits, {
           ...proposal.edits,
-          ...Object.fromEntries(docs.map((d) => [d.id, editsOf(adoptedLines(d.id), d.built)])),
+          ...Object.fromEntries(made),
         })
       : "",
   );
   /** The proposals the wording about to be sent competes with (SPEC §9). */
-  // shortcut: each keystroke compares the changed documents whole, as the preview does; wait for a pause in typing if a long text lags.
   const rivals = $derived(
     (mode === "edit" || canRecord) && !open.idea
-      ? [
-          ...new Set(
-            docs
-              .filter((d) => d.changed)
-              .flatMap((d) => rivalsOf(set, d.id, proposal, adoptedLines(d.id), editsOf(adoptedLines(d.id), d.built))),
-          ),
-        ]
+      ? [...new Set(docs.filter((d) => d.changed).flatMap((d) => rivalsOf(set, d.id, proposal, adoptedLines(d.id), made.get(d.id)!)))]
       : [],
   );
+  // Who cites what each passage changes (SPEC §9 In this proposal). An amendment's own changes are those its parent does not make: the
+  // parent as it was when an Amend opened, and as it is for an amendment being edited. A string, so the lookup runs only when it differs.
+  const placeIn = (p: Passage): Place => ({
+    range: p.kind === "section" ? [p.seed.start, p.seed.end] : fspan(p),
+    struck: struckOf(p),
+  });
+  const citedKey = $derived.by(() => {
+    const parentOf = proposal && ownParent(set, proposal);
+    const edited = set.documents.map((d) => ({
+      doc: d.id,
+      // A document not open here is not read through `working`: that would fix its text now.
+      edits: made.get(d.id) ?? (((proposal ? editedOn(set, proposal, d.id) : parent)?.edits[d.id] ?? []) as unknown as Edit[]),
+    }));
+    return JSON.stringify(
+      ordered.map((p): [number, CitationQuery] => {
+        const { docId } = p.seed;
+        const base = adoptedLines(docId);
+        const targetEdits = targetEditsOf(docId);
+        const others = [
+          ...ordered.filter((x) => x !== p && x.seed.docId === docId).map(placeIn),
+          ...reverted
+            .filter((r) => r.docId === docId)
+            .map(({ start, end }): Place => ({ range: [start, end], struck: struckRange(targetEdits, [start, end], base) })),
+        ];
+        const alone = ordered.every((x) => x === p || x.seed.docId !== docId || !dirty(x)) && !reverted.some((r) => r.docId === docId);
+        const edits = !dirty(p)
+          ? targetEdits
+          : alone
+            ? made.get(docId)!
+            : editsOf(base, spliceRange(splitlines(working(docId)), ...placeIn(p).range, wordingFor(p)));
+        const mine = passageEdits({ base, edits, targetEdits, place: placeIn(p), others });
+        const theirs = proposal ? (parentOf?.edits[docId] as unknown as Edit[] | undefined) : parent ? targetEdits : [];
+        return [p.key, citationQuery(set, [{ doc: docId, edits: ownEdits(base, mine, theirs) }], edited)];
+      }),
+    );
+  });
+  const cited = $derived.by(() => {
+    const list = (JSON.parse(citedKey) as Array<[number, CitationQuery]>).map(([key, { units, edited }], i) => {
+      const [first] = units;
+      // One section by its own name; several by their article's.
+      const at = first && (units.length > 1 ? first.hits.at(-1)! : first.hits[0]!);
+      const place = first ? placeOf(set, first.doc, at!, docIds.length > 1) : "";
+      return { key, n: i + 1, doc: first?.doc, place, rows: citedBy(set, { units, edited }) };
+    });
+    // Two passages of one section are told apart by the number their boxes carry.
+    return list.map((c) => ({ ...c, of: list.some((x) => x !== c && x.place === c.place) ? `${c.place}, change ${c.n}` : c.place }));
+  });
+  /** A line the proposal struck, whose strike was removed here, is not in the text the draft is written on: there is no passage to open. */
+  const opens = ({ doc, line }: CitedAt): boolean =>
+    !made.has(doc) || !targetEditsOf(doc).some(([i, j, lines]) => lines.length === 0 && i <= line && line < j);
+  /** Open the paragraph a citing line sits in, in this draft. */
+  const addCiting = ({ doc, line }: CitedAt) => {
+    const lines = splitlines(working(doc));
+    const at = lineNow(targetEditsOf(doc), line);
+    const [start, end] = paragraphAt(lines, at) ?? [at, at + 1];
+    const sha = set.documents.find((d) => d.id === doc)?.base.sha;
+    void addPassage({ docId: doc, start, end, ...(sha && { baseSha: sha }) });
+  };
   const contexts = $derived(
     docs.map((d) => {
       const typed = proposal ? editsOf(d.base, splitlines(working(d.id))) : undefined;
@@ -3364,6 +3421,17 @@
     </p>{/if}
   {#if filedNote}<p role="status">Filed as #{filedNote.id}. <a href={filedNote.href}>Go to #{filedNote.id}</a></p>{/if}
   <EditorReview target={targetSentence} passages={reviewPassages} canChoose={!proposal} noun={written} onToggle={toggleChange} />
+  {#each cited as c (c.key)}
+    <CitedElsewhere
+      {set}
+      rows={c.rows}
+      docs={c.doc ? [c.doc] : []}
+      of={ordered.length > 1 ? c.of : ""}
+      onAdd={addCiting}
+      {opens}
+      disabled={frozen}
+    />
+  {/each}
   {#if canSplit && reviewPassages[0] && reviewPassages[0].changes.filter((c) => c.filedAs === undefined && c.spacing !== "none").length > 1}
     <p class="help">Untick changes to put them in a separate proposal. The checked changes go in the first one.</p>
     <button type="button" class="btn" disabled={!splitReady || busy} onclick={prepareMotions}>Prepare separate proposals</button>

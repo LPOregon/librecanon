@@ -123,7 +123,9 @@ export async function failSnapshot(page: Page, times = 1) {
 
 /** Select one rendered sentence (a `.line` span) as a reader would, and let the selection menu see it. Sentences flow inside a paragraph, so a click position is not stable. */
 export async function selectSentence(page: Page, text: string) {
-  if (signedIn.has(page)) await expect(page.getByRole("button", { name: /Open account menu/ })).toBeVisible();
+  // Present mode has no account menu: a test that goes there waits for it before it does.
+  if (signedIn.has(page) && !page.url().includes("present=1"))
+    await expect(page.getByRole("button", { name: /Open account menu/ })).toBeVisible();
   // Found and selected in one step, on screen only: Proposals holds a print-only copy of the document, and Back swaps screens a frame
   // after the URL.
   await page.waitForFunction((t) => {

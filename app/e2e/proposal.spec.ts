@@ -2373,3 +2373,47 @@ test("an amendment behind, under a withdrawn grandparent, is not offered Update"
   await expect(offered(page, "Comment")).not.toHaveCount(0);
   await expect(offered(page, "Update to the current text")).toHaveCount(0);
 });
+
+/** #2 rewrites a sentence of Article IV, Section 7, which one provision cites, and `more` lines after it. */
+const rewriteCited = (json: any, more = 0) => {
+  const base = birthdayParty(json).documents[0].base;
+  const lines = base.text.trimEnd().split("\n");
+  const at = lines.findIndex((l: string) => l.startsWith("The charge shall be stated in writing"));
+  base.text = [...lines, ...Array.from({ length: more }, (_, i) => `Rule ${i + 1} follows Article IV, Section 7.`), ""].join("\n");
+  proposal(json, "2").edits = { bylaws: [[at, at + 1, ["The charge shall be stated in writing."]]] };
+};
+
+test("the page says who cites what it changes, and links each place to the text", async ({ page }) => {
+  await patch(page, (json) => rewriteCited(json));
+  await page.goto("/#/birthday-party/p/2");
+  const cited = page.locator("details.cited");
+  await cited.getByText("Cited in 1 other place", { exact: true }).click();
+  await expect(cited.getByRole("listitem")).toContainText("Every disciplinary case under Article IV, Section 7;");
+  await expect(cited.getByRole("button")).toHaveCount(0);
+  await cited.getByRole("link", { name: "Art. IX §4" }).click();
+  await expect(page).toHaveURL(/#\/birthday-party\/text.*[?&]line=\d+/);
+  await expect(page.getByText("Every disciplinary case under Article IV, Section 7;")).toBeInViewport();
+});
+
+test("a long list of citing places shows twenty, then all", async ({ page }) => {
+  await patch(page, (json) => rewriteCited(json, 24));
+  await page.goto("/#/birthday-party/p/2");
+  const cited = page.locator("details.cited");
+  await cited.getByText("Cited in 25 other places", { exact: true }).click();
+  await expect(cited.getByRole("listitem")).toHaveCount(20);
+  await cited.getByRole("button", { name: "Show all 25" }).click();
+  await expect(cited.getByRole("listitem")).toHaveCount(25);
+  await expect(cited.getByRole("listitem").nth(20).getByRole("link")).toBeFocused();
+  await expect(cited.getByRole("button")).toHaveCount(0);
+});
+
+for (const state of ["closed", "withdrawn"])
+  test(`a ${state} proposal shows no citing places`, async ({ page }) => {
+    await patch(page, (json) => {
+      rewriteCited(json);
+      proposal(json, "2").state = state;
+    });
+    await page.goto("/#/birthday-party/p/2");
+    await expect(page.locator("#proposal-wording .doc").first()).toContainText("The charge shall be stated in writing.");
+    await expect(page.locator("details.cited")).toHaveCount(0);
+  });

@@ -162,6 +162,16 @@ export function articlesTouched(baseLines: string[], edits: Edit[], unit?: strin
   return out;
 }
 
+/** Where a line of the adopted text is, for a list of places: "Art. IV §3 of The Birthday Party Bylaws", without the title unless `named`;
+ *  the title alone before the first article. */
+export function placeOf(set: SetSnapshot, docId: string, line: number, named = true): string {
+  const def = set.config.documents.find((d) => d.id === docId);
+  const lines = splitlines(set.documents.find((d) => d.id === docId)?.base.text ?? "");
+  const [at] = articlesTouched(lines, [[line, line + 1, []]], subUnitOf(def?.structure));
+  const [place, title] = [at && shortCite(at), def?.title ?? docId];
+  return !place ? title : named ? `${place} of ${title}` : place;
+}
+
 /** First amendment_rules entry (config order = strictest first) matching any touched article; else default_rule. */
 export function procedureFor(
   set: SetSnapshot,

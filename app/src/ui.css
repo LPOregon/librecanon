@@ -2643,6 +2643,30 @@ dialog.sheet > .body:has(.editor-context) {
   margin: 0;
   color: var(--ink-2);
 }
+/* The provisions that cite what a proposal changes, folded under its wording. */
+.cited {
+  max-width: var(--measure);
+  overflow-wrap: anywhere;
+}
+#proposal-wording > .cited {
+  margin-bottom: var(--s-6);
+}
+.cited > summary {
+  cursor: pointer;
+  padding-block: var(--s-2);
+}
+.cited > ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s-3);
+}
+.cited li {
+  display: grid;
+  gap: var(--s-1);
+  justify-items: start;
+}
 .editor-changes {
   list-style: none;
   margin: 0;

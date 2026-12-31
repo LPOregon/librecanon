@@ -92,6 +92,9 @@ They govern the 1.0 target wherever a later section still describes earlier beha
   - **Citations.** For every structural selection (#51), flag recognizable internal citations affected
     by a selected deletion or numbering change and let the reader inspect the referring passage. Members
     decide the intended meaning.
+  - **Cited elsewhere (#201).** The warning above says a cited provision moves or goes. For a provision whose words
+    change, the editor and the proposal page say who points at it (§9 In this proposal, §8). Neither says that a
+    citing provision is affected, and no line is no assurance that nothing depends on the change.
   - **Citations during a conflict (#144).** While a conflict leaves a document's numbering unknown, a
     citation whose target a selected edit deletes is still flagged. For that check the conflicting changes
     are left unapplied, except that a heading every side of a conflict removes counts as deleted. A citation
@@ -2466,6 +2469,13 @@ one not on the list), forgets that selection and the Proposals list's search and
    stands, and **Correct the count** on a placement vote corrects that one; a count that no longer stands is not
    corrected, because nothing reads it (§5).
 
+   **Cited elsewhere** (#201): directly under the wording, one folded line for the whole proposal, "Cited in 3 other
+   places", counting as the editor does (§9 In this proposal). Opened, each row links the place to its line on Text and
+   gives the citing sentence in plain words; the first 20, then **Show all N**. Everyone who can read the proposal
+   sees it, on an open one, vote open and decided included. A closed, withdrawn or folded proposal, one drawn on an
+   earlier text, and one nothing cites show no line. It never prints, and nothing of it is in Combined, the
+   Report, the Notice or a packet.
+
    **Machine review** (#70, §9, §20): on an open proposal, when review is on, a section above Discussion shows its
    latest review to anyone with a role in the set or an admin, labelled "Machine-generated suggestions from <model>,
    for revision <n>. They advise only; nothing has been changed.", with "The wording has changed since this review."
@@ -2860,6 +2870,8 @@ paragraph into a plain text field where it stands. A click that ends a selection
 button, types nothing. Opening the field scrolls the page, where needed, so that the field and its card both
 show when they fit; typing never scrolls. The contents list keeps marking the section being typed in while the
 field has the keyboard.
+The card has no "Cited in" line (#201), by decision: it is for a small change in place, and the full editor and the
+proposal page have it.
 
 Under the field, in the text column, the card **Your change** shows:
 
@@ -3173,6 +3185,18 @@ updates below carry out **Compare while typing** in §1 (#49).
   - The preview and the filed text hold only the ticked changes, so "timing alone" files "50 days’ notice by
     mail" while the field keeps "by email". This word-level step works on the member's own wording only;
     it does not change Combined's merge (§6).
+  - **Cited elsewhere (#201).** Under that, for each changed passage that adopted provisions elsewhere cite, one
+    folded line: "Cited in 3 other places", with the place named first when several passages are open. Each row
+    names the place and gives the citing sentence, with **Add another change** to open that paragraph in the same
+    draft; the first 20, then **Show all N**. It is there for proposals, amendments, agreed wording, trying out a
+    wording and suggested wording. Nothing cites the passage: nothing is shown.
+    - A change to a section finds citations of it and of its whole article. A change to an article's own text
+      finds citations of the article, not of its sections. A new section is a change to its article; a new
+      article finds nothing. A citation inside the changed section or the article's own text is not counted.
+    - An amendment counts only its own changes, not its parent's. Adopted wording put back counts nothing.
+      Known limit: a change that shares a hunk of the diff with one of the parent's counts the whole hunk.
+    - A citing line that the draft, or the proposal it amends, already changes is left out. An opened passage
+      nobody has typed in keeps its row.
   - Filed changes are remembered with the draft, so a reload does not offer them again, and a proposal this
     editor just filed is not offered back as a source.
 - **After filing.** A new proposal or amendment that left a change out keeps the editor open: it says "Filed
@@ -5508,6 +5532,16 @@ The committee-flexibility assessment’s remaining proposals have these disposit
   "Section 2(a) of Article VII", "Sections 3 and 4 of Article II"): never also a citation of the whole article, nor of the citing
   article's own Section 2. Known limit: "Section 2, Article VII", "Section 2 in Article VII" and "Section 2 of Articles II and III"
   still read as two separate citations. Members review conforming citation changes.
+- **Cited elsewhere** (#201). The same parser (`app/core/citations.ts`) finds the adopted lines that cite a changed
+  provision; what is shown where is in §8 and §9.
+  - *Ranges.* Here "Sections 2 through 4" cites 2, 3 and 4 (headings of one level, sections within one article), because a
+    change to Section 3 bears on that sentence. The numbering warnings above keep the two ends: a deletion or insertion in
+    the middle always moves the far one. If one end is not in the text, only the other counts.
+  - *Known limits.* Not read: a reference by name or meaning; level names other than Article, Rule, Section and Plank;
+    "Sections 2–4". "§§ 2-4" reads only 2. "Section 2 and Section 3 of Article VII" reads Section 2
+    without the article, and "Sections 2(a) and 3 of Article II" only the whole article, so a row can name the wrong place.
+  - *Cost.* Computed in the browser from the snapshot already held, with no request and nothing stored. Citations are indexed
+    once per adopted text and looked up again only when the changed headings or replaced lines differ, not on every keystroke.
 - **Checking numbering and citations.** Insert a section before §4 while
   another proposal edits old §4 and a third passage cites it. Toggle the insertion and verify the
   edited provision, displayed number, reference warning and printed wording both ways. Repeat for
@@ -5694,7 +5728,8 @@ v1:
   Published as editions (§18): Draft, Final, Supplement; publishing freezes the edition in D1.
 - **Cross-reference warnings:** when a proposal deletes or renumbers an article, section or
   rule, list every citation of it ("Article 8", "Rule 8 Section 2") in the merged documents
-  and in other proposals.
+  and in other proposals. Built for the adopted texts (#51, and #201 for a provision whose words change); the
+  wording other proposals would add is not read for citations.
 - New term offers carrying forward (the control reads **Carry**: unconsidered or held proposals move to the
   next cycle with `origin:` set) as well as close (§19). Carried proposals are rebased onto the new cycle's
   adopted documents with Update (§5); one that comes out `empty` is suggested for closing as "already adopted".
@@ -6780,6 +6815,8 @@ is deleted when loaded, discarded or swept.
   installed.
 
 ### Information disclosure
+- "Cited in N other places" (#201) is worked out in the browser from adopted text and a draft or proposal the reader already
+  has: no request, nothing stored, and no reader sees more than before.
 
 - A wording suggestion's id and author stay committee-only when the chair records it as agreed: the `agree`
   event, snapshot, editions and interim record name the recorder, never the suggestion or its author.
