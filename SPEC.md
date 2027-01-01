@@ -1663,6 +1663,13 @@ Combined summary name both sources and ask the member to review the sentence.
   out of copy and paste; print omits it, since strike and underline carry the meaning there.
   Markdown strikethrough in comments renders as `<s>`, not `<del>`, so it is not announced as a
   deletion and does not take the redline colours inside `.doc`.
+- Where two or more proposals make a change in Combined, or mark one paragraph on Text, each changed place is
+  followed by the number of the proposal that made it (a struck run and the added run beside it are one place).
+  The number is drawn by CSS from an attribute, so no selection, quote or copy holds it. A sentence several
+  proposals compose is credited word by word; where word marks from each one alone would not read as the merged
+  sentence, it is drawn as merged, credited to all of them, and listed the same way. One that is redrawn (above) is followed by all their numbers,
+  and what each alone made of it is listed under the paragraph, opened by “N changes combined here”. Combined
+  prints that list open. Competing versions carry their numbers already.
 - Attribution (`#id` link and title) and blank candidate pickers sit in the hunk's margin note
   at wide container widths and inline above the hunk when narrower (DESIGN.md §7).
 - Blank definitions and interactive URL choices are keyed by `(proposalId, blankName)` (§4) through
@@ -2708,6 +2715,8 @@ one not on the list), forgets that selection and the Proposals list's search and
        document with one drawn change offers neither.
    - **During a meeting** (§5) the header says so in place of the view switch, the current item's paragraph has the
      gold rule, and its step is in the bar at the bottom.
+   - **Whose words.** Where two or more proposals mark one paragraph, each changed place is followed by its
+     proposal's number, and a sentence redrawn from several lists what each made of it (§6).
    - **Competing versions.** Where proposals hard-conflict, each version is stacked under the paragraph, never
      inside it, under “N proposed versions · #A #B”, and each note says which it conflicts with. A reason over
      six lines is cut there in a note, with **More** to read it. Which are open

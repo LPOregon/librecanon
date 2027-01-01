@@ -175,6 +175,9 @@ type Seen = {
   itemHeadings: string[];
   /** What each button in sight, or in a menu of the page, is called. */
   buttons: string[];
+  /** Paragraphs drawn with the marks of two or more proposals, and the changed places in them that name none or the wrong one. */
+  shared: number;
+  unnamed: string[];
 };
 type DialogSeen = { role: Role; screen: string; title: string; body: string; hasField: boolean; blocks: string[] };
 type FilterSeen = { role: Role; filter: string; header: string; rows: number; ids: string[]; recommended: number; conflicted: number };
@@ -211,6 +214,51 @@ const capture = async (page: Page, role: Who, screen: string): Promise<Seen> => 
       const shown = (e: Element) => !e.closest("dialog") || !!e.closest("dialog[open]");
       const chipEl = main.querySelector(".head .chip")?.cloneNode(true) as HTMLElement | undefined;
       chipEl?.querySelector(".vote")?.remove();
+      // Whose words (SPEC §6): each mark carries its owners, and a place is named after its last mark.
+      const unnamed: string[] = [];
+      let shared = 0;
+      const owned = (el: Element) => el.getAttribute("data-owners")?.split(" ") ?? [];
+      const aside = ".versions, .versions-menu, .conflict, .note, .meta, .insertion-context";
+      type Read = { mark: Element } | { name: string } | { words: true };
+      const readOut = (node: Element, out: Read[]) => {
+        for (const child of node.childNodes) {
+          if (!(child instanceof Element)) {
+            if (child.nodeType === Node.TEXT_NODE && child.textContent!.trim()) out.push({ words: true });
+          } else if (child.matches(".by")) out.push({ name: (child as HTMLElement).dataset["by"]! });
+          else if (child.matches("del, ins")) {
+            if (child.textContent!.trim()) out.push({ mark: child });
+          } else if (child.matches(".contested")) out.push({ words: true });
+          else if (!child.matches(`${aside}, .blank-choice`)) readOut(child, out);
+        }
+        return out;
+      };
+      const judge = (block: Element) => {
+        const read = readOut(block, []);
+        read.forEach((item, i) => {
+          if (!("mark" in item)) return;
+          const owners = item.mark.getAttribute("data-owners");
+          // Marks of the same owners in a row are one place.
+          const after = read.slice(i + 1).find((next) => !("mark" in next) || next.mark.getAttribute("data-owners") !== owners);
+          const due = owners
+            ?.split(" ")
+            .map((id) => `#${id}`)
+            .join(" ");
+          if (!due || !after || !("name" in after) || after.name !== due)
+            unnamed.push(`“${item.mark.textContent!.trim().slice(0, 60)}” is not followed by ${due ?? "its proposal's number"}`);
+        });
+      };
+      const blocks = (root: Element) => [...root.querySelectorAll("p, h2, h3")].filter((b) => !b.closest(aside));
+      for (const hunk of main.querySelectorAll(".doc .hunk[data-owners]"))
+        if (owned(hunk).length > 1 && blocks(hunk).some((b) => b.querySelector("del, ins"))) {
+          shared++;
+          blocks(hunk).forEach(judge);
+        }
+      for (const block of main.querySelectorAll(".doc .text-cell p, .doc .text-cell h2, .doc .text-cell h3")) {
+        if (block.closest(aside)) continue;
+        if (new Set([...block.querySelectorAll("del[data-owners], ins[data-owners]")].flatMap(owned)).size < 2) continue;
+        shared++;
+        judge(block);
+      }
       return {
         role,
         screen,
@@ -241,6 +289,8 @@ const capture = async (page: Page, role: Who, screen: string): Promise<Seen> => 
         buttons: [...main.querySelectorAll("button, a.btn")]
           .filter((b) => b.checkVisibility({ visibilityProperty: true }) || !!b.closest("[popover]"))
           .map((b) => (b.getAttribute("aria-label") ?? b.textContent!).replace(/\s+/g, " ").trim()),
+        shared,
+        unnamed,
       };
     },
     [role, screen] as const,
@@ -403,7 +453,16 @@ let voting = new Set<string>();
 let ids: string[] = [];
 
 /** Combined is crawled for each of these. On another database than the lived-in one: its first selectable proposal, its first two, and all. */
-let SELECTIONS = [["C"], ["C", "B"], ["C", "B", "D"], ["1", "5", "B", "G"], ["4.2", "4.3"], ["5", "5-alt"], ["1", "1c", "2", "5"]];
+let SELECTIONS = [
+  ["C"],
+  ["C", "B"],
+  ["C", "B", "D"],
+  ["1", "5", "B", "G"],
+  ["4.2", "4.3"],
+  ["5", "5-alt"],
+  ["1", "1c", "2", "5"],
+  ["4.0", "4.2"],
+];
 
 let statuses: StatusDef[] = [];
 let reportsAllowed = true;
@@ -1155,7 +1214,7 @@ const ANYONES = new RegExp(
     // finding and reading
     "(All|Awaiting decision|Not yet taken up|Next meeting|Held over|Updated|Decided|Withdrawn) N",
     "Mine.*|Filter by .*|Add them|Jump to .*|See it in the text today|Committee ranking|Clear|Clear selection|Select all|Combine N proposals|Previous change|Next change",
-    "(Load|Replace with the) recommended proposals|· .* ·|More.*|View .*|Show .*|Hide in the text|Read in context|Present",
+    "(Load|Replace with the) recommended proposals|· .* ·|More.*|View .*|Show .*|Hide in the text|Read in context|Present|N changes combined here .*",
     // taking away
     "Copy link|Print|Print N selected|Share|Export|Markdown|Copy as plain text|Download .*",
     // saying something
@@ -1572,6 +1631,15 @@ livedIn(
     none(new Set(days).size === 1 ? [] : [`the rows read ${days.join(", ")}`]);
   },
 );
+
+rule("28 · where two or more proposals mark one paragraph, each changed place names its proposal", undefined, () => {
+  for (const screen of ["Bylaws", "Combined"])
+    needs(
+      seen.some((s) => s.screen.startsWith(screen) && s.shared > 0),
+      `a paragraph two proposals mark on ${screen}`,
+    );
+  none(seen.flatMap((s) => s.unnamed.map((u) => `${where(s)}: ${u}`)));
+});
 
 test("the declared rules failed only for their defects", () => {
   expect(broken).toEqual([]);

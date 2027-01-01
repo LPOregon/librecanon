@@ -9,12 +9,13 @@ import { isDecided } from "./decision";
 import { agendaOf, inNewOrder, leftToDecide, nextItem } from "./meeting";
 import { inputProblems, mergedProblems } from "./merge/blank-lines";
 import { editsOf } from "./merge/difflib";
-import { merge, mergedLines, mergeEdits, rebase, splitlines, statusOf } from "./merge/merge";
+import { merge, mergedLines, mergeEdits, rebase, splitlines, statusOf, type Edit } from "./merge/merge";
 import { textBlocks } from "./outline";
 import { heldOver } from "./proposalView";
 import {
   bodyStart,
   cleanPieces,
+  composedLine,
   diffWithBlanks,
   editBlocks,
   gathered,
@@ -492,5 +493,48 @@ describe("the meeting's agenda", () => {
         }
       }),
     );
+  });
+});
+
+describe("a line two proposals compose", () => {
+  // Few words, so they repeat: the merge then places a change where a plain word diff of one side would not.
+  const word = fc.constantFrom("the", "state", "and", "vote", "secretary", "by", "of", "[[fee]]");
+  const change = fc.record({ at: fc.nat(20), kind: fc.constantFrom("swap", "drop", "add"), word });
+  type Change = { at: number; kind: string; word: string };
+  const apply = (words: string[], c: Change) => {
+    const i = c.at % words.length;
+    return words.toSpliced(i, c.kind === "add" ? 0 : 1, ...(c.kind === "drop" ? [] : [c.word]));
+  };
+  /** Composes the two sides where the merge can, and holds each composed line to both texts; how many lines it held. */
+  const holds = (adopted: string, sides: string[]): number => {
+    const base = [adopted];
+    const proposals = new Map(sides.map((line, i): [string, Edit[]] => [["A", "B"][i]!, editsOf(base, [line]) as Edit[]]));
+    const composed = mergeEdits(base, [...proposals]).segments.flatMap((s) => (s.kind === "edit" && s.composed ? [s] : []));
+    for (const s of composed) {
+      const { parts } = composedLine(adopted, s, 0, proposals);
+      expect([sideOf(parts, "del"), sideOf(parts, "ins")]).toEqual([s.lines[0], adopted]);
+    }
+    return composed.length;
+  };
+
+  it("reads as the merged line without its strikes and as the adopted one without its additions", () => {
+    let held = 0;
+    fc.assert(
+      fc.property(fc.array(word, { minLength: 6, maxLength: 14 }), change, change, change, (words, shared, a, b) => {
+        // A change both make, and one of each one's own: the sides that put the two word diffs at odds share an edit.
+        const line = (changes: Change[]) => `${changes.reduce(apply, words).join(" ")}.`;
+        held += holds(`${words.join(" ")}.`, [line([shared, a]), line([shared, b])]);
+      }),
+    );
+    expect(held).toBeGreaterThan(0);
+  });
+
+  it("does so where a plain word diff of each side would add words twice", () => {
+    expect(
+      holds("state state and the state and secretary vote.", [
+        "state state by secretary state and secretary vote.",
+        "state state by secretary state and vote vote.",
+      ]),
+    ).toBe(1);
   });
 });

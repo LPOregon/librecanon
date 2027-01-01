@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { drawnBlocks, type DrawnBlock, type DrawnPiece, type OwnedPart } from "./drawn";
 import { mergedLines, mergeEdits, splitlines, type Edit } from "./merge/merge";
 import { paragraphAt, plainLine } from "./outline";
-import { bodyStart, passageBlocks } from "./redline";
+import { bodyStart, editBlocks, passageBlocks } from "./redline";
 import type { Snapshot } from "./snapshot";
 
 const set = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets.find(
@@ -163,5 +163,34 @@ describe("bullets in proposed wording", () => {
   it("nothing joins an added bullet", () => {
     const blocks = drawWith(["## A", "One.", "Two."], [2, 2, ["• Bullet."]]);
     expect(blocks.map((b) => text(b))).toEqual(["A", "One.", "• Bullet.", "Two."]);
+  });
+});
+
+describe("a sentence two proposals compose", () => {
+  const changesOf = (...ids: string[]) => partsPieces(draw(only(...ids))).filter((p) => p.parts.some((x) => x.owners.length > 0));
+
+  it("credits each change to the proposal that made it", () => {
+    // The notice sentence is the one both change; each changes other sentences alone.
+    const [shared] = changesOf("4.2", "4.4").filter((p) => ["4.2", "4.4"].every((id) => p.parts.some((x) => x.owners.join() === id)));
+    const parts = shared!.parts;
+    const by = (id: string) => textOf(parts.filter((p) => p.change === "ins" && p.owners.join() === id));
+    expect([by("4.2"), by("4.4")]).toEqual(["forty-five", "email"]);
+  });
+
+  it("redraws one with too little left standing, and gives each proposal's own wording of it", () => {
+    const [piece] = changesOf("4.0", "4.2").filter((p) => p.sides);
+    expect(piece!.sides!.map((s) => s.id)).toEqual(["4.0", "4.2"]);
+    const changed = piece!.parts.filter((p) => p.change !== "same");
+    expect(changed.map((p) => p.change)).toEqual(["del", "ins"]);
+    expect(changed.every((p) => p.owners.join() === "4.0,4.2")).toBe(true);
+    expect(changesOf("4.2", "4.4").some((p) => p.sides)).toBe(false);
+  });
+
+  it("is credited the same way where Combined draws it", () => {
+    const chosen = only("4.2", "4.4");
+    const s = mergeEdits(base, chosen).segments.find((x) => x.kind === "edit" && x.composed);
+    if (s?.kind !== "edit") throw new Error("no composed edit");
+    const parts = editBlocks(base.slice(...s.base), s, true, undefined, new Map(chosen)).flatMap((b) => b.parts);
+    expect(textOf(parts.filter((p) => p.change === "ins" && p.owners?.join() === "4.4") as OwnedPart[])).toBe("email");
   });
 });

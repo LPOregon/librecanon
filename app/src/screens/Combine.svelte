@@ -231,15 +231,15 @@
       const merged = numbering.cleanLines ? fillMergedBlanks(base, segments, cur.blanks, blanks) : null;
       const edits: Edit[] = mergeIds.flatMap((id) => (byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[]);
       const touched = articlesTouched(base, edits, subUnitOf(set.config.documents.find((c) => c.id === d.id)?.structure));
-      const locations = proposalLocations(
-        base,
-        numbering,
-        mergeIds.map((id) => [id, [...(byId.get(id)?.edits[d.id] ?? [])]]),
+      const proposals = new Map(
+        mergeIds.map((id): [string, Edit[]] => [id, [...((byId.get(id)?.edits[d.id] ?? []) as unknown as Edit[])]]),
       );
+      const locations = proposalLocations(base, numbering, [...proposals]);
       return {
         def: d,
         base,
         edits,
+        proposals,
         result: r,
         numbering,
         segments,
@@ -939,6 +939,8 @@
           scopedPicks={cur.blanks}
           onScopedPick={inlineSeed ? undefined : pick}
           onDrop={inlineSeed ? undefined : drop}
+          numbered
+          proposals={d.proposals}
           {titles}
           linkFor={(id) => hashFor({ kind: "proposal", set: set.id, id })}
           idPrefix={`hunk-${d.def.id}`}

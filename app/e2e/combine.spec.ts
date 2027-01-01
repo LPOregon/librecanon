@@ -10,8 +10,9 @@ test("sharing a Combined passage lands a fresh reader on that change", async ({ 
   await signIn(page);
   await page.goto("/#/birthday-party/combine?sel=4.0,4.2");
   const hunk = page.locator(".doc [data-composed]");
+  // Only what is drawn: the changes a redrawn sentence combines are in the change too, listed closed.
   await hunk
-    .locator("ins")
+    .locator("ins:visible")
     .last()
     .evaluate((el) => {
       const range = document.createRange();

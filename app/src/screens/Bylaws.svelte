@@ -2307,6 +2307,7 @@
                         after={paraTools}
                         current={itemRoot?.id}
                         keptAs={`${textKey}/${row.lo}`}
+                        numbered
                       />
                       {#each row.own ? blocks.slice(u.first, u.last + 1) : [] as ub, k (k)}
                         {#if ub.kind === "para"}{@render thread(ub.start)}{/if}

@@ -1,13 +1,18 @@
 // A merge result as the Text screen draws it: headings and paragraphs, every changed word credited to its proposals.
-import { editsOf } from "./merge/difflib";
-import { tokens, type Edit, type Segment } from "./merge/merge";
+import type { Edit, Segment } from "./merge/merge";
 import { blocksOf, HEADING, plainLine, startsBlock } from "./outline";
-import { editBlocks, gathered, lineParts, paragraphsOf, struckEnd, type BlankPart, type DiffPart } from "./redline";
+import { composedLine, editBlocks, lineParts, paragraphsOf, struckEnd, type ComposedLine, type DiffPart, type OwnedPart } from "./redline";
 
-export type OwnedPart = { change: "same" | "del" | "ins"; tokens: BlankPart[]; owners: string[] };
+export type { OwnedPart };
 
 export type DrawnPiece =
-  | { kind: "parts"; base: [number, number]; parts: OwnedPart[] }
+  | {
+      kind: "parts";
+      base: [number, number];
+      parts: OwnedPart[];
+      /** A sentence several proposals compose and too changed for word marks: what each alone makes of it. */
+      sides?: ComposedLine["sides"];
+    }
   | {
       kind: "versions";
       base: [number, number];
@@ -28,35 +33,6 @@ export type DrawnBlock = { level: 0 | 2 | 3; line: number | null; pieces: DrawnP
 
 const levelOf = (line: string): 0 | 2 | 3 => (HEADING.exec(line)?.[1]!.length as 2 | 3 | undefined) ?? 0;
 const structural = (lines: string[]): boolean => lines.some((l) => !l.trim() || HEADING.test(l));
-
-/** One adopted line with every side's word changes on it, for sides that do not collide. */
-function ownedWords(base: string, sides: ReadonlyArray<{ id: string; line: string }>): OwnedPart[] {
-  // shortcut: tokens() cuts a `[[two words]]` marker, so a change inside one draws as text; keep markers whole if names with spaces appear.
-  const words = tokens(base);
-  const changes = new Map<string, { edit: Edit; owners: string[] }>();
-  for (const { id, line } of sides) {
-    for (const edit of editsOf(words, tokens(line))) {
-      const key = JSON.stringify(edit);
-      const change = changes.get(key);
-      if (change) change.owners.push(id);
-      else changes.set(key, { edit, owners: [id] });
-    }
-  }
-  const out: OwnedPart[] = [];
-  const push = (change: OwnedPart["change"], run: string[], owners: string[]) => {
-    if (run.length) out.push({ change, tokens: lineParts(run.join("")), owners });
-  };
-  let pos = 0;
-  for (const { edit, owners } of [...changes.values()].sort((a, b) => a.edit[0] - b.edit[0] || a.edit[1] - b.edit[1])) {
-    const [i1, i2, rep] = edit;
-    push("same", words.slice(pos, i1), []);
-    push("del", words.slice(Math.max(pos, i1), i2), owners);
-    push("ins", rep, owners);
-    pos = Math.max(pos, i2);
-  }
-  push("same", words.slice(pos), []);
-  return gathered(out, (a, b) => a.owners.join() === b.owners.join());
-}
 
 const owned = (parts: DiffPart[], from: string[]): OwnedPart[] => parts.map((p) => ({ ...p, owners: p.change === "same" ? [] : from }));
 
@@ -169,11 +145,12 @@ export function drawnBlocks(
     para = null;
   };
   /** One adopted line, untouched or composed; `lines` is every wording of it. */
-  const sentence = (n: number, lines: string[], parts: OwnedPart[]) => {
+  const sentence = (n: number, lines: string[], parts: OwnedPart[], sides?: ComposedLine["sides"]) => {
     const text = lines.find((l) => l.trim());
+    const piece: DrawnPiece = { kind: "parts", base: [n, n + 1], parts, ...(sides && { sides }) };
     if (!text || base[n]!.startsWith("# ")) para = null;
-    else if (levelOf(text)) alone({ level: levelOf(text), line: n, pieces: [{ kind: "parts", base: [n, n + 1], parts }] });
-    else inPara(n, startsBlock(text, base[n - 1]), { kind: "parts", base: [n, n + 1], parts });
+    else if (levelOf(text)) alone({ level: levelOf(text), line: n, pieces: [piece] });
+    else inPara(n, startsBlock(text, base[n - 1]), piece);
   };
 
   // An insertion belongs to the range it opens; one at the very end of the text to the last range.
@@ -205,21 +182,15 @@ export function drawnBlocks(
       alone(...adopted);
     } else if (s.composed) {
       for (let n = start; n < end; n++) {
-        const sides = s.from.map((id) => {
-          const edit = edits.get(id)?.find(([i1, i2]) => i1 <= n && n < i2);
-          return { id, line: edit ? edit[2][n - edit[0]]! : base[n]! };
-        });
         let blank = 0;
         const owners = s.blankOwners?.[n - start];
-        const parts = ownedWords(
-          plainLine(base[n]!),
-          sides.map(({ id, line }) => ({ id, line: plainLine(line) })),
-        ).map((p) =>
+        const line = composedLine(base[n]!, s, n - start, edits);
+        const parts = line.parts.map((p) =>
           p.change === "del" || !owners
             ? p
             : { ...p, tokens: p.tokens.map((t) => ("blank" in t ? { ...t, owners: owners[blank++]! } : t)) },
         );
-        sentence(n, [base[n]!, ...sides.map((side) => side.line)], parts);
+        sentence(n, [base[n]!, s.lines[n - start]!], parts, line.sides);
       }
     } else {
       const old = base.slice(start, struckEnd(base, s));

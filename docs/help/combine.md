@@ -18,6 +18,11 @@ When you have selected only recommended proposals, and at least half of them, Co
 
 A **blank** is a figure or name that a proposal leaves open, with candidate values; choose a value here to see the text filled in. A blank you leave unfilled prints as a blank.
 
+## Reading the marks
+Added words are underlined and removed words are struck through.
+Where two or more proposals make a change, each changed place is followed by the number of the proposal that made it.
+Where too much of a sentence changed to mark word by word, the old sentence is struck and the new one added; if two proposals made that sentence together, **2 changes combined here** under it shows what each one changed, and a printed copy lists them.
+
 ## What happens in meetings
 
 Which proposals the committee recommends, and in what order, is decided in its meetings or by its authorized procedures, then recorded on each proposal.

@@ -2,6 +2,9 @@
 
 This screen shows the adopted text with every open proposal drawn in it, and the contents list beside it.
 Added words are underlined and removed words are struck through.
+Where too much of a sentence changed to mark word by word, the old sentence is struck and the new one added.
+Where two or more proposals change one paragraph, each change is followed by the number of the proposal that made it.
+Where two of them together rewrote a sentence, **2 changes combined here** under the paragraph shows what each one changed.
 A note beside each changed passage says who proposed it; open the note for the reason and what else you can do.
 Choose **Adopted text only** to read the text without the changes.
 

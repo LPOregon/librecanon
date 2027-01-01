@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
+import { editsOf } from "../core/merge/difflib";
 import { mergeEdits, splitlines, type Edit, type Segment } from "../core/merge/merge";
 import { numberedSegments, projectNumbering } from "../core/structuralNumbering";
 import Redline from "./Redline.svelte";
@@ -146,5 +147,47 @@ describe("a new plank on its proposal's page", () => {
     expect(all(page, "h3").slice(0, 2)).toEqual(["3.10 Museums", "3.11 Science"]);
     expect(page).not.toContain("3.9 Libraries");
     expect(page).not.toContain("insertion-context");
+  });
+});
+
+describe("whose words", () => {
+  /** Two proposals' own changes of `adopted`, merged, as Combined draws them. */
+  const both = (adopted: string[], a: string[], b: string[]) => {
+    const proposals = new Map([
+      ["A", editsOf(adopted, a) as Edit[]],
+      ["B", editsOf(adopted, b) as Edit[]],
+    ]);
+    return html({ base: adopted, segments: mergeEdits(adopted, [...proposals]).segments, proposals, numbered: true });
+  };
+
+  it("is said only where asked", () => {
+    const segments: Segment[] = [{ ...rewrite, from: ["2"] }, add(4, ["Added."])];
+    expect(attrsOf(html({ base, segments }), "data-by")).toEqual([]);
+    expect(attrsOf(html({ base, segments, numbered: true }), "data-by")).toEqual(["#2", "#1"]);
+  });
+
+  it("names the last of the lines one proposal adds in a row", () => {
+    const segments: Segment[] = [{ ...rewrite, from: ["2"] }, add(4, ["Added.", "More."])];
+    expect(attrsOf(html({ base, segments, numbered: true }), "data-by")).toEqual(["#2", "#1"]);
+  });
+
+  it("credits each word of a composed heading to its own proposal", () => {
+    const page = both(
+      ["### 4. Officers and duties of the board", "Text."],
+      ["### 4. Leaders and duties of the board", "Text."],
+      ["### 4. Officers and duties of the council", "Text."],
+    );
+    expect(attrsOf(page, "data-by")).toEqual(["#A", "#B"]);
+  });
+
+  it("lists what each proposal made of a sentence redrawn from both", () => {
+    const page = both(
+      ["Every registered member may vote for offices in the member's home district."],
+      ["Every member registered for a month may vote for offices in the member's home district."],
+      ["Every registered member may vote for every office."],
+    );
+    expect(attrsOf(page, "data-by")).toEqual(["#A #B"]);
+    expect(flat(page)).toContain("2 changes combined here · #A #B");
+    expect(attrsOf(page, "class")).toContain("versions is-closed");
   });
 });

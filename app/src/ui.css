@@ -2552,6 +2552,20 @@ html:has(dialog.sheet[open]) {
 .version > button {
   display: inline-flex;
 }
+/* The changes a redrawn sentence combines stay closed on screen until asked for, and print open: paper has no button. */
+@media screen {
+  .versions.is-closed {
+    display: none;
+  }
+}
+/* Whose a changed place is (SPEC §6): the number is drawn from the attribute, so no selection, quote or copy holds it. */
+.by::after {
+  content: attr(data-by);
+  white-space: nowrap;
+  margin-inline-start: var(--s-1);
+  font: 600 var(--t-micro) var(--sans);
+  color: var(--ink-2);
+}
 /* Typing on the text (SPEC §9): the field stands where the paragraph did, the card under it. */
 .change-field textarea {
   width: 100%;

@@ -34,6 +34,7 @@ import {
   proposedHunks,
   unchangedLabel,
   separated,
+  creditedAfter,
 } from "./redline";
 import type { Edit, Segment } from "./merge/merge";
 
@@ -1047,4 +1048,27 @@ it("says unchanged policies, not policys", () => {
   const structure = { level1: "Part", level2: "Policy" } as unknown as Parameters<typeof unchangedLabel>[3];
   expect(unchangedLabel(lines, 1, 7, structure)).toBe("2 unchanged policies");
   expect(unchangedLabel(lines, 1, 3, structure)).toBe("1 unchanged policy");
+});
+
+describe("naming who made each changed place", () => {
+  const part = (change: DiffPart["change"], text: string, owners?: string[]): DiffPart => ({
+    change,
+    tokens: [{ text }],
+    ...(owners && { owners }),
+  });
+
+  it("names a struck and added pair once, after the added words", () => {
+    const parts = [part("same", "by "), part("del", "mail", ["4.4"]), part("same", " "), part("ins", "email", ["4.4"])];
+    expect(creditedAfter(parts)).toEqual([null, null, null, ["4.4"]]);
+  });
+
+  it("does not name a struck run of spaces alone, which is drawn as nothing", () => {
+    expect(creditedAfter([part("del", "  ", ["7"]), part("same", "ballot.")])).toEqual([null, null]);
+  });
+
+  it("names a lone strike, each of two owners side by side, and nothing unowned", () => {
+    expect(creditedAfter([part("del", "paper", ["7"]), part("same", " ballot.")])).toEqual([["7"], null]);
+    expect(creditedAfter([part("ins", "one", ["4.0"]), part("same", " "), part("ins", "two", ["4.2"])])).toEqual([["4.0"], null, ["4.2"]]);
+    expect(creditedAfter([part("ins", "one")])).toEqual([null]);
+  });
 });

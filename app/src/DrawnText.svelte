@@ -6,7 +6,17 @@
   import type { Edit } from "../core/merge/merge";
   import { plainLine } from "../core/outline";
   import { openVersions, toggleVersions } from "./openVersions";
-  import { blankWords, lineParts, markedDiff, besideOf, peeled, separated, type BlankDef, type BlankPart } from "../core/redline";
+  import {
+    blankWords,
+    creditedAfter,
+    lineParts,
+    markedDiff,
+    besideOf,
+    peeled,
+    separated,
+    type BlankDef,
+    type BlankPart,
+  } from "../core/redline";
 
   let {
     blocks,
@@ -20,6 +30,7 @@
     current,
     blankDefs = {},
     keptAs,
+    numbered = false,
   }: {
     blocks: DrawnBlock[];
     base: string[];
@@ -38,6 +49,8 @@
     blankDefs?: Record<string, Record<string, BlankDef>>;
     /** Names the passage: which of its versions are open is then kept while the tab lives. Without it, while this is drawn. */
     keptAs?: string;
+    /** Where two or more proposals mark one paragraph, say whose each changed place is (the proposals' numbers are the owners). */
+    numbered?: boolean;
   } = $props();
 
   const uid = $props.id();
@@ -48,6 +61,9 @@
   const toggle = (key: string) => toggleVersions(passage, key);
   const owners = (p: DrawnPiece): string[] =>
     p.kind === "versions" ? p.sides.map((s) => s.id) : [...new Set(p.parts.flatMap((x) => x.owners))];
+  /** Whether two or more proposals mark this paragraph, so that each changed place needs its proposal's number. */
+  const shared = (b: DrawnBlock) => numbered && new Set(b.pieces.flatMap(owners)).size > 1;
+  const byline = (ids: string[]) => ids.map((id) => `#${id}`).join(" ");
   const paraOf = (b: DrawnBlock) =>
     b.line === null || idPrefix ? undefined : `${b.line}-${Math.max(b.line + 1, ...b.pieces.map((p) => p.base[1]))}`;
   const inBase = (p: DrawnPiece) => !idPrefix && p.base[1] > p.base[0];
@@ -64,15 +80,18 @@
         {blankWords(t.blank, defFor(t.blank, t.owners ?? from))}
       </span>{:else}{t.text}{/if}{/each}{/snippet}
 
-{#snippet version(piece: DrawnPiece, side: { id: string; lines: string[] })}{@const shown = separated(
-    markedDiff(base.slice(...piece.base), side.lines, besideOf(base, piece.base)),
-  )}{#each shown as part, k (k)}{@const [lead, run, tail] = peeled(shown, k)}{#if part.change === "del"}{lead}<del>
+{#snippet version(piece: DrawnPiece, side: { id: string; lines: string[] }, old: string[] = base.slice(...piece.base))}{@const shown =
+    separated(markedDiff(old, side.lines, besideOf(base, piece.base)))}{#each shown as part, k (k)}{@const [lead, run, tail] = peeled(
+      shown,
+      k,
+    )}{#if part.change === "del"}{lead}<del>
         {@render words(run)}
       </del>{tail}{:else if part.change === "ins"}{lead}<ins>{@render words(run, [side.id])}</ins>{tail}{:else}{@render words(part.tokens, [
         side.id,
       ])}{/if}{/each}{/snippet}
 
-{#snippet marked(parts: OwnedPart[])}
+{#snippet marked(parts: OwnedPart[], number = false)}
+  {@const credit = number ? creditedAfter(parts) : []}
   {#each parts as part, k (k)}{@const [lead, run, tail] = peeled(
       parts,
       k,
@@ -81,9 +100,11 @@
         data-owners={part.owners.join(" ")}
       >
         {@render words(run)}
-      </del>{tail}{:else if part.change === "ins"}{lead}<ins data-owners={part.owners.join(" ")}>
+      </del>{#if credit[k]}<span class="by" data-by={byline(credit[k])}></span>{/if}{tail}{:else if part.change === "ins"}{lead}<ins
+        data-owners={part.owners.join(" ")}
+      >
         {@render words(run, part.owners)}
-      </ins>{tail}{:else}{@render words(part.tokens)}{/if}{/each}
+      </ins>{#if credit[k]}<span class="by" data-by={byline(credit[k])}></span>{/if}{tail}{:else}{@render words(part.tokens)}{/if}{/each}
 {/snippet}
 
 {#snippet pieces(b: DrawnBlock, key: number)}
@@ -96,7 +117,7 @@
       data-base-end={ids.length && !idPrefix ? piece.base[1] : undefined}
     >
       {#if piece.kind === "parts"}
-        {@render marked(piece.parts)}
+        {@render marked(piece.parts, shared(b))}
       {:else}
         {@const stack = `${key}:${i}`}
         {@const now = piece.of ? undefined : piece.sides.find((s) => s.id === current)}
@@ -117,7 +138,37 @@
 <!-- Under the paragraph, never inside it: a button and a list between two sentences broke the reading of both. -->
 {#snippet versions(b: DrawnBlock, key: number)}
   {#each b.pieces as piece, i (i)}
-    {#if piece.kind === "versions"}
+    {#if piece.kind === "parts" && piece.sides && numbered}
+      {@const stack = `combined:${key}:${i}`}
+      {@const sides = piece.sides}
+      <!-- A sentence redrawn whole no longer shows whose words are whose: each proposal's own change to it is listed on request. -->
+      <span class="versions-menu no-print">
+        <button type="button" class="btn is-plain" aria-expanded={openStacks.has(stack)} onclick={() => toggle(stack)}>
+          {sides.length} changes combined here · {byline(sides.map((s) => s.id))}
+        </button>
+      </span>
+      {#if openStacks.has(stack)}
+        <span class="versions no-print">
+          {#each sides as side (side.id)}
+            <span class="version" data-owners={side.id}>
+              <span class="meta">{authorOf(side.id)} · <span class="id">#{side.id}</span></span>
+              <span class="version-text">
+                {@render version(piece, { id: side.id, lines: [side.line] }, base.slice(...piece.base).map(plainLine))}
+              </span>
+              {#if onShowOnly}
+                <button
+                  type="button"
+                  class="btn is-plain"
+                  onclick={() => onShowOnly(sides.map((s) => s.id).filter((id) => id !== side.id))}
+                >
+                  Show only this
+                </button>
+              {/if}
+            </span>
+          {/each}
+        </span>
+      {/if}
+    {:else if piece.kind === "versions"}
       {@const stack = `${key}:${i}`}
       {@const ids = owners(piece)}
       {#if !piece.quiet}<span class="versions-menu no-print">

@@ -3,9 +3,9 @@
 import { wordDiff } from "./wordDiff";
 import type { Selection } from "./select";
 import { editsOf } from "./merge/difflib";
-import { BLANK_SRC, type Edit, type Segment } from "./merge/merge";
+import { BLANK_SRC, tokens as wordTokens, type Edit, type Segment } from "./merge/merge";
 import { MD_BLOCK } from "./edit/split";
-import { blocksOf, paragraphAt, startsBlock } from "./outline";
+import { blocksOf, paragraphAt, plainLine, startsBlock } from "./outline";
 import { pluralWord, unitWords } from "./edit/sections";
 import type { DocDef } from "./snapshot";
 
@@ -486,7 +486,12 @@ export type RunChunk =
 export type RunBlock = { level: 0 | 2 | 3; chunks: RunChunk[] };
 
 /** The adopted paragraph `[from, to)` and what `edits` do to it, broken where the stored lines would be. */
-export function continuedBlocks(base: string[], [from, to]: [number, number], edits: Applied[]): RunBlock[] {
+export function continuedBlocks(
+  base: string[],
+  [from, to]: [number, number],
+  edits: Applied[],
+  proposals?: ReadonlyMap<string, readonly Edit[]>,
+): RunBlock[] {
   const out: RunBlock[] = [];
   let open = false; // whether the next line may run on in the last block
   const push = (chunk: RunChunk, line: string, level: RunBlock["level"] = 0) => {
@@ -519,7 +524,7 @@ export function continuedBlocks(base: string[], [from, to]: [number, number], ed
     const first = segment.lines[0];
     const last = segment.lines.at(-1);
     if (first !== undefined && !first.trim()) open = false;
-    editBlocks(base.slice(start, end), segment, true, splits(segment))
+    editBlocks(base.slice(start, end), segment, true, splits(segment), proposals)
       .flatMap((b) => (b.level ? [b] : paragraphsOf(b.parts)))
       .forEach((b, k) => {
         if (k) open = false;
@@ -631,7 +636,9 @@ export const plainBlanks = (line: string, words: (name: string) => string | unde
     (_m, name: string) => words(name) ?? `[${blankWords(name, Object.hasOwn(defs, name) ? defs[name] : undefined)}]`,
   );
 
-export type DiffPart = { change: "same" | "del" | "ins"; tokens: BlankPart[] };
+/** `owners` are the proposals that made a change, where a line holds more than one's (`composedLine`). */
+export type DiffPart = { change: "same" | "del" | "ins"; tokens: BlankPart[]; owners?: string[] };
+export type OwnedPart = DiffPart & { owners: string[] };
 
 /**
  * Word diff of two line lists in which every `[[name]]` marker stays one whole
@@ -673,6 +680,11 @@ export function diffWithBlanks(oldLines: string[], newLines: string[]): DiffPart
  * run at its very start or end, however much of the rest changed. Notices keep `diffWithBlanks`.
  */
 export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[] {
+  return drawSentences(oldLines, newLines).parts;
+}
+
+/** `sentenceDiff`, and whether it redrew any sentence. */
+function drawSentences(oldLines: string[], newLines: string[]): { parts: DiffPart[]; redrawn: boolean } {
   type Atom = { change: DiffPart["change"]; token: BlankPart; ends: boolean };
   const atoms: Atom[] = [];
   for (const part of diffWithBlanks(oldLines, newLines)) {
@@ -692,6 +704,7 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
     else out.push({ change, tokens: [token] });
   };
   let group: Atom[] = [];
+  let redrawn = false;
   // The words left unchanged are one run, of three or more, with nothing changed before it or nothing changed after it.
   const keepsAnEnd = () => {
     const same = group.flatMap((a, i) => (a.change === "same" && wordCount(a.token) ? [i] : []));
@@ -731,8 +744,10 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
     const changed = group.filter((a) => a.change !== "same").reduce((n, a) => n + size(a), 0);
     const total = group.reduce((n, a) => n + size(a) * (a.change === "same" ? 2 : 1), 0);
     const mixed = group.some((a) => a.change === "del") && group.some((a) => a.change === "ins");
-    if (mixed && !keepsAnEnd() && (changed * 2 > total || fewStand())) redraw();
-    else for (const p of gathered(group.map(asPart))) for (const t of p.tokens) push(p.change, t);
+    if (mixed && !keepsAnEnd() && (changed * 2 > total || fewStand())) {
+      redraw();
+      redrawn = true;
+    } else for (const p of gathered(group.map(asPart))) for (const t of p.tokens) push(p.change, t);
     group = [];
   };
   // A changed sentence whose own last word or mark changed has no terminator-plus-space inside one part; it ends where each changed side
@@ -758,7 +773,94 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
     if (a.ends && !splits(a)) flush();
   }
   flush();
-  return out;
+  return { parts: out, redrawn };
+}
+
+/** One adopted line with every side's word changes on it, for sides that do not collide, each change credited to who made it. */
+function ownedWords(base: string, sides: ReadonlyArray<{ id: string; line: string }>): OwnedPart[] {
+  // shortcut: tokens() cuts a `[[two words]]` marker, so a change inside one draws as text; keep markers whole if names with spaces appear.
+  const words = wordTokens(base);
+  const changes = new Map<string, { edit: Edit; owners: string[] }>();
+  for (const { id, line } of sides) {
+    for (const edit of editsOf(words, wordTokens(line))) {
+      const key = JSON.stringify(edit);
+      const change = changes.get(key);
+      if (change) change.owners.push(id);
+      else changes.set(key, { edit, owners: [id] });
+    }
+  }
+  const out: OwnedPart[] = [];
+  const push = (change: OwnedPart["change"], run: string[], owners: string[]) => {
+    if (run.length) out.push({ change, tokens: lineParts(run.join("")), owners });
+  };
+  let pos = 0;
+  for (const { edit, owners } of [...changes.values()].sort((a, b) => a.edit[0] - b.edit[0] || a.edit[1] - b.edit[1])) {
+    const [i1, i2, rep] = edit;
+    push("same", words.slice(pos, i1), []);
+    push("del", words.slice(Math.max(pos, i1), i2), owners);
+    push("ins", rep, owners);
+    pos = Math.max(pos, i2);
+  }
+  push("same", words.slice(pos), []);
+  return gathered(out, (a, b) => a.owners.join() === b.owners.join());
+}
+
+/** A line several proposals compose. `sides` is each one's own wording of it, given where the line is redrawn. */
+export type ComposedLine = { parts: OwnedPart[]; sides?: Array<{ id: string; line: string }> };
+
+/**
+ * Line `k` of a composed edit, as `line` (adopted) became, with each change credited to who made it. Too much changed to read by word
+ * marks, it is redrawn as one sentence credited to all of them, and what each made of it alone is given beside it.
+ */
+export function composedLine(line: string, edit: Applied, k: number, proposals: ReadonlyMap<string, readonly Edit[]>): ComposedLine {
+  const n = edit.base[0] + k;
+  const old = plainLine(line);
+  const sides = edit.from.map((id) => {
+    const own = proposals.get(id)?.find(([i1, i2]) => i1 <= n && n < i2);
+    return { id, line: plainLine(own ? own[2][n - own[0]]! : line) };
+  });
+  const changed = sides.filter((side) => side.line !== old);
+  const merged = plainLine(edit.lines[k]!);
+  const drawn = drawSentences([old], [merged]);
+  if (!drawn.redrawn) {
+    // The merge can place a change where a word diff of one side alone would not, and the two sides' marks then add words twice.
+    const parts = ownedWords(old, sides);
+    const reads = (without: "del" | "ins") =>
+      parts
+        .filter((p) => p.change !== without)
+        .flatMap((p) => p.tokens)
+        .map((t) => ("blank" in t ? `[[${t.blank}]]` : t.text))
+        .join("");
+    if (reads("del") === merged && reads("ins") === old) return { parts };
+  }
+  const owners = changed.map((side) => side.id);
+  return {
+    parts: drawn.parts.map((p) => ({ ...p, owners: p.change === "same" ? [] : owners })),
+    ...(changed.length > 1 && { sides: changed }),
+  };
+}
+
+/** `composedLine` for each line of a composed edit of `old`; null for one drawn otherwise (a blank line in it, or a heading's level changed). */
+export function composedLines(old: string[], edit: Applied, proposals: ReadonlyMap<string, readonly Edit[]>): ComposedLine[] | null {
+  const other =
+    old.length !== edit.lines.length || old.some((l, k) => !l.trim() || !edit.lines[k]!.trim() || levelOf(l) !== levelOf(edit.lines[k]!));
+  return !edit.composed || other ? null : old.map((line, k) => composedLine(line, edit, k, proposals));
+}
+
+/**
+ * For each part, who to name after it, or null. A changed place is the struck and added parts of the same owners with only spaces
+ * between them, and they are named once, after its last part.
+ */
+export function creditedAfter(parts: readonly DiffPart[]): Array<string[] | null> {
+  const blank = (p: DiffPart) => p.tokens.every((t) => "text" in t && !t.text.trim());
+  return parts.map((p, i) => {
+    // A run of spaces alone is drawn as nothing, so it is no place of its own.
+    if (p.change === "same" || !p.owners?.length || blank(p)) return null;
+    let j = i + 1;
+    while (j < parts.length && blank(parts[j]!)) j++;
+    const next = parts[j];
+    return next && next.change !== "same" && next.owners?.join() === p.owners.join() ? null : p.owners;
+  });
 }
 
 /** How many words a piece of a redline holds; a blank stands for one. */
@@ -868,8 +970,8 @@ export function gathered<T extends DiffPart>(parts: T[], together: (a: T, b: T) 
  *  Not so after a struck sentence, which ends in its own full stop: "given. , signed", not "given., signed". */
 export function separated(parts: DiffPart[]): DiffPart[] {
   const space: DiffPart = { change: "same", tokens: [{ text: " " }] };
-  const trimmed = ({ change, tokens }: DiffPart): DiffPart => ({
-    change,
+  const trimmed = ({ tokens, ...part }: DiffPart): DiffPart => ({
+    ...part,
     tokens: tokens.map((t, i) => (i === tokens.length - 1 && "text" in t ? { text: t.text.slice(0, -1) } : t)),
   });
   const out: DiffPart[] = [];
@@ -977,7 +1079,13 @@ function alignedLines(o: string[], n: string[]): Array<[number | undefined, numb
  * left as it was is drawn once, a changed one as a word diff (level from the new line), an added or struck one where it falls.
  * Null when the passage has no such line: the caller draws one paragraph from `diffWithBlanks`.
  */
-export function passageBlocks(oldLines: string[], newLines: string[], joined = true): PassageBlock[] | null {
+export function passageBlocks(
+  oldLines: string[],
+  newLines: string[],
+  joined = true,
+  /** The marks of a line changed in its place, where they are known (a composed line). */
+  marks?: (line: number) => DiffPart[],
+): PassageBlock[] | null {
   // Each line with words, and whether it runs on the line before: no blank line, heading or list marker between them.
   const filled = (lines: string[]) =>
     lines.flatMap((l, i) => {
@@ -1001,7 +1109,9 @@ export function passageBlocks(oldLines: string[], newLines: string[], joined = t
         ? [{ change: "ins", tokens: lineParts(strip(n[b!]!)) }]
         : b === undefined
           ? [{ change: "del", tokens: lineParts(strip(o[a]!)) }]
-          : sentenceDiff([strip(o[a]!)], [strip(n[b]!)]);
+          : marks && before[a]!.i === after[b]!.i
+            ? marks(before[a]!.i)
+            : sentenceDiff([strip(o[a]!)], [strip(n[b]!)]);
     const last = out.at(-1);
     const runs = b === undefined ? before[a!]!.runs && lastOld === a! - 1 : after[b]!.runs && lastNew === b - 1;
     if (runs && last && !last.level) last.parts.push({ change: "same", tokens: [{ text: " " }] }, ...parts);
@@ -1028,7 +1138,7 @@ export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
   let newEnded = false;
   let alone = false; // the line being read is one nothing joins
   let oldLine = 0;
-  for (const { change, tokens } of parts)
+  for (const { change, tokens, owners } of parts)
     for (const token of tokens)
       for (const piece of "text" in token ? (token.text.match(/[^\n]*\n|[^\n]+/g) ?? []) : [null]) {
         const block = out[out.length - 1]!;
@@ -1052,15 +1162,28 @@ export function paragraphsOf(parts: DiffPart[]): PassageBlock[] {
         const into = target.parts;
         const last = into[into.length - 1];
         const t = piece === null ? token : { text: piece };
-        if (last?.change === change) last.tokens.push(t);
-        else into.push({ change, tokens: [t] });
+        if (last?.change === change && last.owners?.join() === owners?.join()) last.tokens.push(t);
+        else into.push({ change, tokens: [t], ...(owners && { owners }) });
       }
   return out;
 }
 
 /** Keep marker ownership on the new text of a redline, even when one name occurs multiple times. */
-export function editBlocks(old: string[], edit: Extract<Segment, { kind: "edit" }>, joined = false, beside?: Beside): PassageBlock[] {
-  const blocks = passageBlocks(old, edit.lines, joined) ?? [{ level: 0, parts: markedDiff(old, edit.lines, beside) }];
+export function editBlocks(
+  old: string[],
+  edit: Extract<Segment, { kind: "edit" }>,
+  joined = false,
+  beside?: Beside,
+  proposals?: ReadonlyMap<string, readonly Edit[]>,
+): PassageBlock[] {
+  const composed = proposals && composedLines(old, edit, proposals);
+  const credited = composed?.flatMap((line, k): DiffPart[] => [
+    ...(k ? [{ change: "same" as const, tokens: [{ text: "\n" }] }] : []),
+    ...line.parts,
+  ]);
+  const blocks = passageBlocks(old, edit.lines, joined, composed ? (k) => composed[k]!.parts : undefined) ?? [
+    { level: 0, parts: credited ?? markedDiff(old, edit.lines, beside) },
+  ];
   if (!edit.blankOwners) return blocks;
   const owners = edit.blankOwners.flat();
   let occurrence = 0;

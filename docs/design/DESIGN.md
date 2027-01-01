@@ -387,6 +387,10 @@ its lines do (`--text-width`, the measure resolved in the document's serif; `.do
   text. Never draw old and new versions as two stacked blocks. Where struck and added text meet,
   the struck text comes first. A sentence with too little left standing is redrawn inside that same paragraph:
   one struck run, then one added run, between the words it keeps at either end (SPEC §6).
+- **Whose words** (SPEC §6): where two or more proposals mark one paragraph, `.by` follows each changed place
+  with the proposal's number, sans `--t-micro` in `--ink-2`, outside the `del`/`ins` ground. A sentence redrawn
+  from several lists each one's change below, in the versions stack (`.versions`, `.is-closed` until opened;
+  print shows it).
 - `ins`: `--ins-fg` on `--ins-bg`, underline 1.5 px, offset 3 px. `del`: `--del-fg` on
   `--del-bg`, line-through. Both get 1 px horizontal padding and radius 2 px; they never
   change line-height.

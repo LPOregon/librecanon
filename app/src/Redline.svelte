@@ -3,6 +3,8 @@
     markedDiff,
     besideOf,
     editBlocks,
+    composedLines,
+    creditedAfter,
     paragraphsOf,
     bodyStart,
     groupHunks,
@@ -36,8 +38,8 @@
   } from "../core/redline";
   import { composedText, conflictText } from "../core/compute";
   import { placedInsertion } from "../core/edit/workbench";
-  import { tokens, type Segment } from "../core/merge/merge";
-  import { blocksOf, paragraphAt, textBlocks, type TextBlock } from "../core/outline";
+  import { tokens, type Edit, type Segment } from "../core/merge/merge";
+  import { blocksOf, plainLine, paragraphAt, textBlocks, type TextBlock } from "../core/outline";
   import type { DocDef } from "../core/snapshot";
   import { tick, type Snippet } from "svelte";
   import Icon from "./Icon.svelte";
@@ -71,6 +73,8 @@
     editorAnchor,
     coverage,
     editor,
+    numbered = false,
+    proposals = undefined,
   }: {
     base: string[];
     segments: Segment[];
@@ -107,7 +111,14 @@
     editorAnchor?: [number, number];
     coverage?: [number, number];
     editor?: Snippet;
+    /** Where two or more proposals mark one change, say whose each changed place is. */
+    numbered?: boolean;
+    /** Each proposal's own edits of this text: what credits the words of a sentence several of them compose. */
+    proposals?: ReadonlyMap<string, readonly Edit[]>;
   } = $props();
+
+  /** Sentences redrawn from several proposals whose own changes are listed open, keyed by line and proposals. */
+  let opened = $state<Set<string>>(new Set());
 
   /** Expanded gaps (changes-only), keyed by the gap's first base line: reassigned, never mutated in place. */
   let expanded = $state<Set<number>>(new Set());
@@ -256,6 +267,27 @@
   const hunkIds = (h: Hunk): string[] => [
     ...new Set(h.segments.flatMap((s) => (s.kind === "conflict" ? s.sides.map((side) => side.id) : s.from))),
   ];
+  /** Two or more proposals make this change, so each changed place needs its proposal's number. */
+  const several = (h: Hunk): boolean => numbered && hunkIds(h).length > 1;
+  const byline = (ids: string[]) => ids.map((id) => named?.[id] ?? idLabel(id)).join(" ");
+  /** The change's sentences redrawn from several proposals, each with what every one of them alone makes of it. */
+  const combinedIn = (h: Hunk) =>
+    !numbered || !proposals
+      ? []
+      : h.segments.flatMap((s) =>
+          s.kind !== "edit"
+            ? []
+            : (composedLines(base.slice(...s.base), s, proposals) ?? []).flatMap((line, k) =>
+                line.sides
+                  ? [{ at: s.base[0] + k, sides: line.sides, key: `${s.base[0] + k} ${line.sides.map((x) => x.id).join(" ")}` }]
+                  : [],
+              ),
+        );
+  const toggleCombined = (key: string) => {
+    const next = new Set(opened);
+    if (!next.delete(key)) next.add(key);
+    opened = next;
+  };
   const possibleWords = (line: string, indices: number[]) => {
     const marked = new Set(indices);
     let word = 0;
@@ -412,21 +444,26 @@
   {/if}
 {/snippet}
 
-{#snippet diffParts(parts: DiffPart[], owners: string[])}
+<!-- Whose a changed place is: drawn by CSS from the attribute, so no selection, quote or copy holds it. -->
+{#snippet by(ids: string[] | null | undefined)}{#if ids}<span class="by" data-by={byline(ids)}></span>{/if}{/snippet}
+
+{#snippet diffParts(parts: DiffPart[], owners: string[], number = false)}
   {@const shown = separated(parts)}
+  {@const markOwners = (p: DiffPart) => (number ? (p.owners ?? owners).join(" ") : undefined)}
+  {@const credit = number ? creditedAfter(shown.map((p) => (p.change === "same" ? p : { ...p, owners: p.owners ?? owners }))) : []}
   {#each shown as p, i (i)}
     {@const [lead, run, tail] = peeled(shown, i)}
-    {#if p.change === "ins"}{lead}<ins>{@render marks(run, owners)}</ins>{tail}
-    {:else if p.change === "del"}{lead}<del>{@render marks(run, [], true)}</del>{tail}
+    {#if p.change === "ins"}{lead}<ins data-owners={markOwners(p)}>{@render marks(run, owners)}</ins>{@render by(credit[i])}{tail}
+    {:else if p.change === "del"}{lead}<del data-owners={markOwners(p)}>{@render marks(run, [], true)}</del>{@render by(credit[i])}{tail}
     {:else}{@render marks(p.tokens, owners)}{/if}
   {/each}
 {/snippet}
 
-{#snippet editPara(s: Extract<Changed, { kind: "edit" }>)}
-  {#each editBlocks(base.slice(...s.base), s, true, besideOf(base, s.base)).flatMap( (b) => (b.level ? [b] : paragraphsOf(b.parts)) ) as b, i (i)}
-    {#if b.level === 2}<h2>{@render diffParts(b.parts, s.from)}</h2>
-    {:else if b.level === 3}<h3>{@render diffParts(b.parts, s.from)}</h3>
-    {:else}<p>{@render diffParts(b.parts, s.from)}</p>{/if}
+{#snippet editPara(s: Extract<Changed, { kind: "edit" }>, number: boolean)}
+  {#each editBlocks(base.slice(...s.base), s, true, besideOf(base, s.base), proposals).flatMap( (b) => (b.level ? [b] : paragraphsOf(b.parts)) ) as b, i (i)}
+    {#if b.level === 2}<h2>{@render diffParts(b.parts, s.from, number)}</h2>
+    {:else if b.level === 3}<h3>{@render diffParts(b.parts, s.from, number)}</h3>
+    {:else}<p>{@render diffParts(b.parts, s.from, number)}</p>{/if}
   {/each}
 {/snippet}
 
@@ -487,7 +524,7 @@
     segments
       .slice(0, segments.indexOf(s))
       .reduce((n, x) => (x.kind === "edit" ? n + x.lines.length - (x.base[1] - x.base[0]) : n), s.base[0] + index)}
-  {#each continuedBlocks( base, para, h.segments.filter((s) => s.kind === "edit") ) as b, i (i)}
+  {#each continuedBlocks( base, para, h.segments.filter((s) => s.kind === "edit"), proposals ) as b, i (i)}
     {#if b.level}
       {@const head = b.chunks[0]!}
       <svelte:element
@@ -495,35 +532,40 @@
         data-suggestion-line={proposed && head.kind === "added" ? wordingLine(head.segment, head.index) : undefined}
         data-line-prefix={b.level + 1}
       >
-        {@render chunk(head)}
+        {@render chunk(head, several(h), several(h))}
       </svelte:element>
     {:else}
       <p data-para={!proposalView && b.chunks.some((c) => c.kind !== "added") ? `${para[0]}-${para[1]}` : undefined}>
         {#each b.chunks as c, k (k)}
+          {@const after = b.chunks[k + 1]}
+          <!-- Lines one change adds in a row are one place: the last of them names it. -->
+          {@const number = several(h) && !(c.kind === "added" && after?.kind === "added" && after.segment === c.segment)}
           <!-- data-kept: adopted words redrawn inside a change; a selection of them alone is a selection of adopted text (EditPopover). -->
           {#if k > 0}{" "}{/if}{#if c.kind === "added"}<span
               class="line"
               data-suggestion-line={proposed ? wordingLine(c.segment, c.index) : undefined}
             >
-              {@render chunk(c)}
+              {@render chunk(c, number, several(h))}
             </span>{:else if c.kind === "adopted"}<span
               class={["line", proposalView && "insertion-context"]}
               data-line={c.line}
               data-kept={proposalView ? undefined : ""}
             >
               {@render chunk(c)}
-            </span>{:else}{@render chunk(c)}{/if}
+            </span>{:else}{@render chunk(c, number, several(h))}{/if}
         {/each}
       </p>
     {/if}
   {/each}
 {/snippet}
 
-{#snippet chunk(c: RunChunk)}
+{#snippet chunk(c: RunChunk, number = false, owned = false)}
   {#if c.kind === "adopted"}{@render marks(lineParts(base[c.line]!))}
-  {:else if c.kind === "diff"}{@render diffParts(c.parts, c.segment.from)}
+  {:else if c.kind === "diff"}{@render diffParts(c.parts, c.segment.from, number)}
   {:else if proposed}{@render marks(lineParts(c.text, c.segment.blankOwners?.[c.index]), c.segment.from)}
-  {:else}<ins>{@render marks(lineParts(c.text, c.segment.blankOwners?.[c.index]), c.segment.from)}</ins>{/if}
+  {:else}<ins data-owners={owned ? c.segment.from.join(" ") : undefined}>
+      {@render marks(lineParts(c.text, c.segment.blankOwners?.[c.index]), c.segment.from)}
+    </ins>{@render by(number ? c.segment.from : null)}{/if}
 {/snippet}
 
 {#snippet hunkBlock(h: Hunk, index: number, headed = proposalView)}
@@ -598,13 +640,44 @@
       {#if was.length}<p class="meta">{renamed ? "Renamed" : "Renumbered"} (was {was.join("; ")}).</p>{/if}
     {:else}
       {#each h.segments as s, j (s.kind + ":" + j)}
-        {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s)}{/if}
+        {#if s.kind === "conflict"}{@render conflictBlock(s)}{:else}{@render editPara(s, several(h))}{/if}
       {/each}
     {/if}
+    {#if !wording}{@render combinedLists(h)}{/if}
     {#if context && context[1] > h.baseStart}<p class="insertion-context">
         {base.slice(Math.max(context[0], h.baseStart), context[1]).join(" ")}
       </p>{/if}
   </div>
+{/snippet}
+
+<!-- A sentence redrawn whole no longer shows whose words are whose: each proposal's own change to it, open on request and in print. -->
+{#snippet combinedLists(h: Hunk)}
+  {#each combinedIn(h) as c (c.key)}
+    {@const old = plainLine(base[c.at]!)}
+    <p class="versions-menu no-print">
+      <button type="button" class="btn is-plain" aria-expanded={opened.has(c.key)} onclick={() => toggleCombined(c.key)}>
+        {c.sides.length} changes combined here · {byline(c.sides.map((s) => s.id))}
+      </button>
+    </p>
+    <div class={["versions", !opened.has(c.key) && "is-closed"]}>
+      {#each c.sides as side (side.id)}
+        <div class="version">
+          {#if named?.[side.id] !== undefined}<span class="id">{named[side.id]}</span>
+          {:else if linkFor}<a class="id" href={linkFor(side.id)}>{idLabel(side.id)}</a>{:else}<span class="id">
+              {idLabel(side.id)}
+            </span>{/if}
+          <p class="text">{@render diffParts(markedDiff([old], [side.line], besideOf(base, [c.at, c.at + 1])), [side.id])}</p>
+          {#if onDrop && named?.[side.id] === undefined}<button
+              type="button"
+              class="btn no-print"
+              onclick={() => onDrop(c.sides.map((s) => s.id).filter((id) => id !== side.id))}
+            >
+              Show only {idLabel(side.id)}
+            </button>{/if}
+        </div>
+      {/each}
+    </div>
+  {/each}
 {/snippet}
 
 <div class="doc">
