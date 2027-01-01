@@ -235,13 +235,15 @@ describe("restore", { timeout: 60_000 }, () => {
     await t.db.batch(rows.filter((line) => line && !line.startsWith("--")).map((line) => t.db.prepare(line)));
     await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
     const before = await snapshot();
-    const archive = await exported();
+    // After both were worked in: a log row later than the backup's own day is refused.
+    const later = deps({ now: () => "2027-01-15T09:00:00Z" });
+    const archive = await exported(ROOT, later);
     await t.reset();
     await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
-    const res = await restore(archive);
+    const res = await restore(archive, ROOT, later);
     expect([res.status, await res.text()]).toEqual([201, expect.any(String)]);
     expect(JSON.stringify({ ...(await snapshot()), revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
-    const again = await exported();
+    const again = await exported(ROOT, later);
     // The order of rows is the database's own.
     const sorted = (a: object) =>
       Object.entries({ ...a, exportedAt: 0, instanceSettings: 0, auditLog: 0 }).map(([k, v]) => [
@@ -249,6 +251,9 @@ describe("restore", { timeout: 60_000 }, () => {
         Array.isArray(v) ? v.map((r) => JSON.stringify(r)).sort() : v,
       ]);
     expect(sorted(again)).toEqual(sorted(archive));
+    const log = archive["auditLog"] as object[];
+    if (name === "lived-in") expect(log.length).toBeGreaterThan(0);
+    expect(again["auditLog"]).toEqual([...log, expect.objectContaining({ action: "restore" })]);
   });
 
   const staged = (archive: unknown) =>

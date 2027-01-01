@@ -4672,6 +4672,8 @@ notice sentence. Every name, rule and argument in it is invented.
   - It visits the screens it names as each committee role, then walks the in-app links those screens show (one
     page for each screen and kind of parameter, and each view of a published edition). It also opens the app as
     an instance admin, as someone not on the list and signed out.
+  - It opens what a screen keeps folded before it reads it (the admin log loads only then), and reads a dialog once it
+    has loaded.
   - It reads the Word and plain-text files those screens offer to download, and the report inside the record's
     zip, for markup that belongs to Markdown, and compares the items each one heads with the screen it came
     from. Combined's Markdown file is not read.
@@ -4680,6 +4682,8 @@ notice sentence. Every name, rule and argument in it is invented.
     the first of each name, with writes cut off, and fails where the focus is left nowhere. What a menu or a sheet
     holds is not pressed.
   - What a nonvoting member may be offered is a list in the crawl: a button that is not on it fails.
+  - What the lived-in database was given for a rule to judge (placement votes, rankings, a report order, one result
+    for two items, admin log rows) must be seen on the screens, or the crawl fails. That file is also the hosted sample: what is added to it is written for a visitor.
   - CI runs it a second time with `CRAWL_STATE=larkspur-closed-2028`, on the second database in `fixtures/`.
     Rules written for the lived-in round's own proposals are skipped there, and so is a rule the database holds
     no case for (it has no minority report).
@@ -4982,8 +4986,8 @@ the real app, built with no Worker by `npm --prefix app run sample` (`app/vite.s
 touches them; CI builds both and `e2e:site` covers them.
 
 - **Data.** `fixtures/lived-in.sql`, a simulated round on the Birthday Party set, so a visitor sees decisions by
-  consensus, by count, by roll call and without objection, one reopened, an item held over, minority reports, an
-  amendment out of date and a published edition.
+  consensus, by count, by roll call and without objection, one reopened, an item held over, placement votes, one
+  result for two items, Depends on lines, minority reports, an amendment out of date and a published edition.
 - **Generation.** `app/worker/sample.gen.ts` loads that file on a local D1, makes the instance `public`, takes
   out the round's test text, and records the roll call (#6) and the hold-over (#9) through the Worker's own
   routes. It saves the answers to what a signed-out visitor may read: the snapshot, each published edition,

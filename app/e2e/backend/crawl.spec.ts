@@ -61,6 +61,9 @@ const FIXTURE_DAY = STATE.now.slice(0, 10);
 const tokenFor = async (request: APIRequestContext, email: string) =>
   (await (await request.get(`${ISSUER}/token?email=${encodeURIComponent(email)}`)).text()).trim();
 
+/** What the app says while it waits for an answer. */
+const LOADING = /\b(Loading|Reading)\b[^.]*…/;
+
 /** Wait for the screen the last `go` asked for: network quiet, a beat for Svelte to paint, and nothing still loading. */
 /** Each page's requests with no answer yet, so a crawl that waits for one says which. */
 const unanswered = new WeakMap<Page, Set<string>>();
@@ -74,6 +77,11 @@ async function settle(page: Page) {
   await expect(page.locator('[role="status"][aria-label^="Loading"]'), `${page.url()} stayed on Loading`).toHaveCount(0, {
     timeout: 15_000,
   });
+  // The ones with their words in sight: "Loading the people…", "Reading the log…".
+  await expect(page.locator("main").getByText(LOADING).filter({ visible: true }), `${page.url()} is still loading something`).toHaveCount(
+    0,
+    { timeout: 15_000 },
+  );
 }
 
 /** Move within the already-open app (a hash change, not a reload) and let the screen draw. */
@@ -185,8 +193,19 @@ type Proposal = {
   statusHistory: { id: string; note?: string; reconsiders?: string }[];
 };
 
-const capture = (page: Page, role: Who, screen: string): Promise<Seen> =>
-  page.evaluate(
+/** Opens what is folded away, or no rule reads it: the admin log loads only then. Not a "More" menu, which would cover the screen. */
+async function unfold(page: Page) {
+  const opened = await page.evaluate(() => {
+    const folded = [...document.querySelectorAll<HTMLDetailsElement>("main details:not([open], .more)")];
+    for (const d of folded) d.open = true;
+    return folded.length;
+  });
+  if (opened) await settle(page);
+}
+
+const capture = async (page: Page, role: Who, screen: string): Promise<Seen> => {
+  await unfold(page);
+  return page.evaluate(
     ([role, screen]) => {
       const main = document.querySelector("main") ?? document.body;
       const shown = (e: Element) => !e.closest("dialog") || !!e.closest("dialog[open]");
@@ -226,6 +245,7 @@ const capture = (page: Page, role: Who, screen: string): Promise<Seen> =>
     },
     [role, screen] as const,
   );
+};
 
 const snapshot = async (request: APIRequestContext) =>
   (await (
@@ -257,8 +277,9 @@ async function closeDialogs(page: Page, at?: string) {
 }
 
 /** What the topmost open dialog says: its title, its body without header/footer/buttons, whether it has a field, its lines. */
-const readDialog = (page: Page, role: Role, screen: string): Promise<DialogSeen> =>
-  page.evaluate(
+const readDialog = async (page: Page, role: Role, screen: string): Promise<DialogSeen> => {
+  await expect(page.locator("dialog[open]").last(), `${role} · ${screen} has loaded`).not.toContainText(LOADING, { timeout: 15_000 });
+  return page.evaluate(
     ([role, screen]) => {
       const d = [...document.querySelectorAll<HTMLElement>("dialog[open]")].at(-1)!;
       const bare = d.cloneNode(true) as HTMLElement;
@@ -274,6 +295,7 @@ const readDialog = (page: Page, role: Role, screen: string): Promise<DialogSeen>
     },
     [role, screen] as const,
   );
+};
 
 /** Openers that were on the page and clicked but showed no dialog: rule 5 can't judge a dialog that never opened. */
 const noDialog: string[] = [];
@@ -1147,7 +1169,121 @@ rule("22 · someone who may not propose is offered nothing but what anyone on th
   for (const name of LIVED ? ["Open the vote", "Change title", "Change the wording", "New proposal"] : [])
     expect(chairs, "offered to the chair").toContain(name);
   if (LIVED) expect(theirs.filter((s) => s.screen.startsWith("Bylaws, note on ")).length, "notes read as a nonvoting member").toBe(2);
-  none(theirs.flatMap((s) => s.buttons.filter((b) => b && !ANYONES.test(plainName(b))).map((b) => `${where(s)}: "${b}"`)));
+  // The contents list names the document's own headings.
+  const headings = new Set(
+    whole.sets[0]!.documents.flatMap((d) =>
+      d.base.text.split("\n").flatMap((l) => (l.startsWith("#") ? [l.replace(/^#+ /, "").trim()] : [])),
+    ),
+  );
+  none(
+    theirs.flatMap((s) => s.buttons.filter((b) => b && !headings.has(b) && !ANYONES.test(plainName(b))).map((b) => `${where(s)}: "${b}"`)),
+  );
+});
+
+// Counted in two places, by two pieces of code, and once not the same.
+rule("24 · a count is the number of rows it stands for, wherever it is said", undefined, () => {
+  let totals = 0;
+  const bad = filters.flatMap((f) => {
+    // "Next meeting" lists under its own rows those held over to a later day, and does not count them.
+    const own = f.filter.startsWith("Next meeting") ? undefined : / (\d+)$/.exec(f.filter)?.[1];
+    const all = filters.find((x) => x.role === f.role && /^All \d+$/.test(x.filter))!.rows;
+    const total = /\b(\d+) in all\b/.exec(f.header)?.[1] ?? /^\d+ of (\d+)/.exec(f.header)?.[1];
+    if (total) totals++;
+    return [
+      ...(own && Number(own) !== f.rows ? [`${f.role}: the filter says "${f.filter}" and lists ${f.rows}`] : []),
+      ...(total && Number(total) !== all ? [`${f.role} · ${f.filter}: "${f.header}" says ${total} in all, and All lists ${all}`] : []),
+    ];
+  });
+  if (LIVED) expect(totals, "filters that say how many there are in all").toBeGreaterThan(Object.keys(ROLES).length * 2);
+  // What Reports says of all of them, against what Proposals lists: each proposal is decided, held over or still to decide.
+  const judged = new Set<Who>();
+  for (const s of seen.filter((s) => /^Reports( · Report)?$/.test(s.screen))) {
+    // What is in brackets names some of those counted.
+    const line = /Where things stand: ([^\n]*)/
+      .exec(s.text)?.[1]
+      ?.replace(/ ?\([^)]*\)/g, "")
+      .split(/\.(?: |$)/)[0];
+    if (line === undefined) continue;
+    judged.add(s.role);
+    const said = [...line.matchAll(/(\d+) ([^,]*)/g)].map((m) => ({ n: Number(m[1]), of: m[2]! })).filter((x) => !/amendment/.test(x.of));
+    const sum = (of: (words: string) => boolean) => said.filter((x) => of(x.of)).reduce((n, x) => n + x.n, 0);
+    const [open, held] = [/still to decide/, /held over/].map((re) => sum((w) => re.test(w)));
+    const header = (filter: RegExp) => filters.find((f) => f.role === s.role && filter.test(f.filter))?.header ?? "";
+    const listed = (filter: RegExp) => Number(/(\d+) proposals?/.exec(header(filter))?.[1] ?? 0);
+    // A vote took these out of the report: Proposals says so, and the line leaves them out.
+    const removed = Number(/(\d+) removed from report/.exec(header(/^Decided /))?.[1] ?? 0);
+    const says = { decided: sum((w) => !/still to decide|held over/.test(w)), held, open };
+    const lists = { decided: listed(/^Decided /) - removed, held: listed(/^Held over /), open: listed(/^Awaiting decision /) };
+    if (JSON.stringify(says) !== JSON.stringify(lists))
+      bad.push(`${where(s)}: "${line}" makes ${JSON.stringify(says)}, and Proposals lists ${JSON.stringify(lists)}`);
+  }
+  if (LIVED) expect([...judged].sort(), "who read where things stand").toEqual(Object.keys(ROLES).sort());
+  none(bad);
+});
+
+// Two blocks under one bare title, and nothing to say which passage either was.
+rule(
+  "25 · the interim report says, of an item that changes several places in one document, which place each change is in",
+  undefined,
+  () => {
+    const textOf = (doc: string) => whole.sets[0]!.documents.find((d) => d.id === doc)?.base.text.split("\n") ?? [];
+    // From the record: the headings its edits stand under.
+    const placesIn = (doc: string, edits: unknown[]) => {
+      const lines = textOf(doc);
+      return new Set(
+        (edits as [number, number, string[]][]).map(([start, end]) =>
+          lines.findLastIndex((l, i) => (i < start || (i === start && end > start)) && l.startsWith("#")),
+        ),
+      ).size;
+    };
+    const many = new Map(
+      proposals.flatMap((p) => {
+        const most = p.parentId ? 0 : Math.max(0, ...Object.entries(p.edits).map(([doc, edits]) => placesIn(doc, edits)));
+        return most > 1 ? [[p.id, most] as const] : [];
+      }),
+    );
+    let judged = 0;
+    const bad = downloads
+      // Not a published edition: it prints what the item was on its day. The same code places the changes in both.
+      .filter((d) => d.kind === "docx" && d.name.includes("-interim-"))
+      .flatMap((d) => {
+        const heads = d.paras.filter((para) => para.heading).map((para) => para.text.trim());
+        const itemOf = (h: string) => /^(?:\d+\. )?(?:Minority report:? )?#(\S+) —/.exec(h)?.[1];
+        return heads.flatMap((h, at) => {
+          const [id, rest] = [itemOf(h), heads.slice(at + 1)];
+          // One short of signers is listed with its reasons alone.
+          const group = heads
+            .slice(0, at)
+            .findLast((x) => /^(Recommended proposals|Minority reports|Minority reports waiting for signers)$/.test(x));
+          const due = id && group !== "Minority reports waiting for signers" && many.get(id);
+          if (!due) return [];
+          judged++;
+          const end = rest.findIndex((x) => itemOf(x));
+          const places = new Set(rest.slice(0, end < 0 ? undefined : end).filter((x) => / · .*(§|\d|new )/.test(x)));
+          return places.size >= due ? [] : [`${where(d)} › ${d.name}: #${id} changes ${due} places and names ${places.size}`];
+        });
+      });
+    needs(judged > 0, "printed item that changes several places in one document");
+    none(bad);
+  },
+);
+
+// What the saved database was given so that the rules have something to judge: gone from the screens, they would all still pass.
+livedIn("26 · the crawl saw what the database holds", undefined, () => {
+  const text = (role: Who) =>
+    seen
+      .filter((s) => s.role === role)
+      .map((s) => s.text)
+      .join("\n");
+  expect(text("chair"), "a placement vote that carried").toMatch(/Only if there is time\s·\scarried/);
+  expect(text("chair"), "and one that did not").toMatch(/did not carry/);
+  expect(text("admin"), "the admin log").toContain("changed the role of");
+  const ranking = dialogs.find((d) => d.title === "Committee ranking")?.body ?? "";
+  for (const name of ["Hal Okafor", "Rosa Delgado", "Theo Brandt"]) expect(ranking, "each member's ranking").toContain(name);
+  expect(text("chair"), "one result recorded for two items").toMatch(/Taken together with #(8|E)\b/);
+  const report = seen.find((s) => s.role === "chair" && s.screen === "Reports · Report")!;
+  const order = report.itemHeadings.flatMap((h) => /^#(\S+) —/.exec(h)?.[1] ?? []).slice(0, 3);
+  expect(order, "the order the chair set for the report").toEqual(["5", "B", "1"]);
 });
 
 // Every button in sight on the main screens, found by looking: one added later is pressed without a change here. As the chair, who has the
