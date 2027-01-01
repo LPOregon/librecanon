@@ -1227,20 +1227,35 @@ function tieOffers(snap: Snapshot, p: SnapProposal, who: Person): Offer[] {
   ];
 }
 
-/** Proposals tied and taken apart as often as filed ones need it, for the writes a group bears on. */
+/**
+ * Proposals tied and taken apart as often as filed ones need it, for the writes a group bears on. A join needs two groups standing, which
+ * chance seldom leaves: while it is wanted, the chair makes both and joins them here, where there are proposals enough.
+ */
 const together = (pick: number) =>
   new Command("together", [pick], async (m) => {
-    const snap = asServed(await snapshot());
-    const who = pick % 4 ? chairOf(m) : by(m, pick >> 2);
-    const offers = snap.sets[0]!.proposals.flatMap((p) => tieOffers(snap, p, who));
-    // A redacted instance offers the authors' buttons to everyone who may propose.
-    const unsure = snap.visibility === "redacted";
-    await send(
-      m,
-      "together",
-      ofOneKind(offers, pick >> 4).map((o) => ({ ...o, unsure })),
-      pick >> 8,
-    );
+    const joining = wanted.includes("action: join two groups of");
+    for (let turn = 0; turn < (joining ? 3 : 1); turn++) {
+      const snap = asServed(await snapshot());
+      const who = joining || pick % 4 ? chairOf(m) : by(m, pick >> 2);
+      const { proposals } = snap.sets[0]!;
+      let offers = proposals.flatMap((p) => tieOffers(snap, p, who));
+      if (joining) {
+        const alone = new Set<unknown>(proposals.filter((p) => !p.goesWith).map((p) => p.id));
+        const joins = offers.filter((o) => actionOf(o.label) === "join two groups of");
+        const pairs = offers.filter((o) => alone.has(o.on) && alone.has(o.body["add"]));
+        offers = joins.length ? joins : pairs.length ? pairs : offers;
+      }
+      // A redacted instance offers the authors' buttons to everyone who may propose.
+      const unsure = snap.visibility === "redacted";
+      await send(
+        m,
+        "together",
+        ofOneKind(offers, pick >> 4).map((o) => ({ ...o, unsure })),
+        pick >> 8,
+      );
+      // Joined, or nothing to offer.
+      if (offers.every((o) => actionOf(o.label) === "join two groups of")) break;
+    }
   });
 
 /** Any button of a proposal's page, pressed by someone who is shown it. */
