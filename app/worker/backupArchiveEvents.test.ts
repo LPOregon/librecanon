@@ -25,6 +25,71 @@ describe("restore", { timeout: 60_000 }, () => {
     let a: Archive;
     beforeEach(async () => void (a = await t.fixture(builtArchive)));
 
+    describe("one result for several", () => {
+      /** A second top-level proposal, and the decision on A and it recorded as one: events 11 and 12. */
+      const together = (c: Archive, over: [Row, Row] = [{}, {}]) => {
+        rowsOf(c, "proposals").push({ ...find(c, "proposals", { id: "A" }), id: "Z", number: 90, filing_key_hash: null });
+        rowsOf(c, "proposalRevisions").push({ ...find(c, "proposalRevisions", { proposal_id: "A" }), proposal_id: "Z" });
+        const base = {
+          ...find(c, "statusEvents", { proposal_id: "A" }),
+          event_kind: "status",
+          status_id: "recommended",
+          consensus: 1,
+          note: null,
+        };
+        rowsOf(c, "statusEvents").push(
+          { ...base, id: 11, ...over[0] },
+          { ...base, id: 12, proposal_id: "Z", group_event_id: 11, ...over[1] },
+        );
+        for (const id of ["A", "Z"]) Object.assign(find(c, "proposals", { id }), { status_id: "recommended", lock_state: "decided" });
+      };
+      it("round-trips", async () => {
+        const res = await restore(tampered(a, (c) => together(c)));
+        expect([res.status, res.status === 201 ? "" : await res.text()]).toEqual([201, ""]);
+        const z = (await snapshot()).sets[0]!.proposals.find((p) => p.id === "Z");
+        expect(z?.statusHistory.at(-1)?.together).toEqual({ group: "11", with: ["A"] });
+      });
+      it.each<[string, [Row, Row], RegExp]>([
+        ["a group whose first event names another", [{ group_event_id: 2 }, {}], /group_event_id 2 is no first event/],
+        [
+          "a group with two counts",
+          [
+            { consensus: 0, tally_json: '{"yes":3,"no":0,"abstain":0}' },
+            { consensus: 0, tally_json: '{"yes":2,"no":1,"abstain":0}' },
+          ],
+          /group_event_id 11 is no first event/,
+        ],
+        ["a group further apart than one write makes it", [{}, { id: 60 }], /group_event_id 11 is no first event/],
+        ["a group that names no event", [{}, { group_event_id: 77 }], /group_event_id 77 is no first event/],
+        ["a group of two results", [{}, { consensus: 0, without_objection: 1 }], /group_event_id 11 is no first event/],
+      ])("refuses %s", async (_, over, problem) => {
+        await refused(
+          tampered(a, (c) => together(c, over)),
+          problem,
+        );
+      });
+      it("refuses a proposal taken together with itself, and one in the same result twice", async () => {
+        const problem = /^statusEvents\[\d+\]: group_event_id 11 is no first event/;
+        const itself = tampered(a, (c) => {
+          together(c, [{}, { proposal_id: "A" }]);
+          Object.assign(find(c, "proposals", { id: "Z" }), { status_id: "discussing", lock_state: "draft" });
+        });
+        await refused(itself, problem);
+        const twice = tampered(a, (c) => {
+          together(c);
+          rowsOf(c, "statusEvents").push({ ...find(c, "statusEvents", { id: 12 }), id: 13 });
+        });
+        await refused(twice, problem);
+      });
+      it("refuses an amendment's decision in a group", async () => {
+        const archive = tampered(a, (c) => {
+          const e = find(c, "statusEvents", { proposal_id: "A.a1" });
+          e["group_event_id"] = e["id"];
+        });
+        await refused(archive, /group_event_id belongs to a decision on a top-level proposal/);
+      });
+    });
+
     describe("agreed wording and consensus", () => {
       /** A (under consideration on revision 1) gets agreed wording as revision 2, event 3. */
       const agreed = (c: Archive) => {

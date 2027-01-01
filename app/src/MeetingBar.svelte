@@ -1,8 +1,25 @@
 <script lang="ts">
   // The meeting's bar (SPEC §5): one agenda item at a time, with the chair's step on it. Where the chair is, is kept in this browser; the rest is the record.
   import { onMount, tick, untrack } from "svelte";
+  import { groupOutcomes } from "../core/chairStep";
   import { isDecided, standingDecision } from "../core/decision";
-  import { decidedSince, foldPending, joinItems, lastEvent, leftToDecide, undoable, withItem, type Meeting } from "../core/meeting";
+  import {
+    decidedSince,
+    foldPending,
+    inNewOrder,
+    joinItems,
+    lastEvent,
+    lastOfResult,
+    leftToDecide,
+    MAX_GROUP,
+    nextItem,
+    orderOf,
+    reordered,
+    standingGroup,
+    undoable,
+    withItem,
+    type Meeting,
+  } from "../core/meeting";
   import { meetingMates, sharedStanding } from "../core/passageMates";
   import { heldOver, standingState } from "../core/proposalView";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
@@ -62,17 +79,20 @@
   );
   const waiting = $derived(item ? unanswered(item.number) : 0);
   const nothingLeft = $derived(`Nothing is left to decide.${heldBack ? ` ${heldBack} held over.` : ""}`);
-  // Said on the last item, where Next stops: what is still to do is behind the chair.
-  const atEnd = $derived.by(() => {
-    if (at < 0 || at < m.items.length - 1) return null;
-    const earlier = left.filter((x) => x !== m.cur).length;
-    if (earlier) return `${earlier} earlier ${earlier === 1 ? "item is" : "items are"} left to decide.`;
-    return left.length ? null : nothingLeft;
-  });
+  /** Where Next goes: named on the button, never an item already settled (SPEC §5). */
+  const upcoming = $derived(nextItem(m, left));
+  /** The item in the bar is done with, or there is none: going on is the chair's next step. */
+  const settledHere = $derived(m.cur === null || !left.includes(m.cur));
 
-  // What came up since joins the agenda; nothing already on it leaves or moves.
+  // What came up since joins the agenda, and nothing already on it leaves. Only a new order from the chair moves it (SPEC §5).
   $effect(() => {
-    const items = joinItems(set, m.items, today(), $snapshot ?? undefined);
+    const snap = $snapshot ?? undefined;
+    const revision = snap?.revision ?? 0;
+    if (reordered(set, m, revision)) {
+      const items = inNewOrder(set, m.items, today(), snap);
+      return untrack(() => onKeep({ ...m, items, order: orderOf(set), orderAt: revision }));
+    }
+    const items = joinItems(set, m.items, today(), snap);
     if (items.length > m.items.length) untrack(() => onKeep({ ...m, items }));
   });
 
@@ -80,6 +100,31 @@
   let head = $state<HTMLElement>();
   let agenda = $state(false);
   let leaving = $state(false);
+  /** Ticked in the open list, for one result on all of them (SPEC §5, Several at once); gone with the list. */
+  let ticks = $state<string[]>([]);
+  let forming = $state(false);
+  const ticked = $derived(
+    m.items.flatMap((id) => (agenda && ticks.includes(id) && mayTick(id) ? [set.proposals.find((p) => p.id === id)!] : [])),
+  );
+  const mayTick = (id: string) =>
+    left.includes(id) &&
+    groupOutcomes(
+      set,
+      set.proposals.find((p) => p.id === id)!,
+    ).length > 0;
+  let several = $state<ReturnType<typeof NoteChair>>();
+  $effect(() => {
+    if (!agenda) ticks = [];
+  });
+  // The step for several goes when fewer than two are left to take, often under the chair's hands: the keyboard goes back to the list's button.
+  const choosing = $derived(ticked.length > 1);
+  $effect(() => {
+    if (!choosing) return;
+    return () =>
+      void tick().then(() => {
+        if (agenda && document.activeElement === document.body) opener?.focus();
+      });
+  });
   /** The amendment whose fold was refused: said once, and going on again leaves it. */
   let refused: string | null = null;
   /** A write from the bar is out. Here, not in the step: another tab can move this one to another item meanwhile. */
@@ -107,7 +152,7 @@
   onMount(() => () => document.documentElement.style.removeProperty("--meeting-h"));
   // A reloaded meeting says where it is again (SPEC §5); one left open from another day does not, or reading it would announce it.
   onMount(() => {
-    if (m.day === new Date().toLocaleDateString("en-CA")) onHere(m.cur);
+    if (m.cur !== null && m.day === new Date().toLocaleDateString("en-CA")) onHere(m.cur);
   });
 
   const toHead = async () => {
@@ -115,6 +160,7 @@
     head?.focus({ preventScroll: true });
   };
   const toggle = (e: MouseEvent) => {
+    if (agenda && unsentSeveral()) return;
     opener = e.currentTarget as HTMLButtonElement;
     agenda = !agenda;
   };
@@ -122,12 +168,6 @@
   const toCurrent = (list: HTMLElement) => {
     const row = list.querySelector<HTMLElement>("[aria-current]")?.closest("li");
     if (row) list.scrollTop = row.offsetTop - (list.clientHeight - row.offsetHeight) / 2;
-  };
-  /** The next item still to settle after `id`, then any passed over before it. */
-  const after = (id: string | null, open = left) => {
-    const from = id === null ? -1 : m.items.indexOf(id);
-    const others = open.filter((x) => x !== id);
-    return others.find((x) => m.items.indexOf(x) > from) ?? others[0] ?? null;
   };
   const move = (cur: string | null) => {
     agenda = false;
@@ -137,10 +177,24 @@
     return toHead();
   };
 
+  const TYPED = "Record what you typed, or press Back, first.";
+  /** Only what closing the list would lose: words in the item's own form, or in the text, are kept under it. */
+  const unsentSeveral = () => {
+    if (!several?.typed()) return false;
+    toast(TYPED);
+    return true;
+  };
   const unsent = () => {
-    if (blocked()) return true;
+    if (blocked() || unsentSeveral()) return true;
     if (!step?.typed()) return false;
-    toast("Record what you typed, or press Back, first.");
+    toast(TYPED);
+    return true;
+  };
+  /** One result for several takes the bar's own item with it, and what was typed on it. */
+  const blockedSeveral = () => {
+    if (blocked()) return true;
+    if (!step?.typed() || !ticked.some((p) => p.id === m.cur)) return false;
+    toast(`Close the list, and record what you typed on #${m.cur}, or press Back, first.`);
     return true;
   };
   /** Leaves the current item, folding in an amendment adopted on it. False when it has to be looked at first, or another tab went on meanwhile. */
@@ -172,8 +226,9 @@
       if (listed) opener?.focus();
     }
   };
-  const next = async () => {
-    if (await leave()) await move(at < 0 ? (left[0] ?? null) : (m.items[at + 1] ?? m.cur));
+  /** `id`: what the button named when it was pressed, whatever the record says once the item before is left. */
+  const next = async (id: string) => {
+    if (await leave()) await move(id);
   };
   const end = async () => {
     if (!(await leave())) return;
@@ -181,36 +236,46 @@
     leaving = true;
     await refreshSnapshot().catch(() => {});
     leaving = false;
-    if (running()) onKeep({ ...m, cur: null, until: lastEvent(recordNow()) });
+    if (running()) onKeep({ ...m, until: lastEvent(recordNow()) });
   };
   const undo = async () => {
     const id = last?.p.id;
-    const hold = last?.hold;
+    const { hold, group } = last ?? {};
     if (id === undefined || off || unsent()) return;
     if (id !== m.cur) {
       if (!(await leave())) return;
       await move(id);
     }
-    step?.undo(hold);
+    step?.undo(hold, group);
   };
 
+  /** What a step in the bar asks of it. */
+  const doing = $derived({
+    blocked,
+    done,
+    busy: sending,
+    sending: (on: boolean) => void (sending = on),
+    go: (id: string) => void goTo(id),
+  });
   function done(id: string, became: string, found: Found) {
     if (!running()) return;
     if (became === "uncertain" || became === "saved-refresh-failed") unknown = { id, found };
     else if (became === "saved") settled(id);
   }
-  /** The record shows what was sent for `id`: go on, unless another tab already did. */
+  /** The record shows what was sent for `id`. The bar stays on it: the chair says what comes next (SPEC §5). */
   function settled(id: string) {
     refused = null;
     const now = recordNow();
     const p = now.proposals.find((x) => x.id === id);
     const held = p && standingState(p).at(-1);
-    const recorded = (p && standingDecision(now, p)) ?? (held?.event === "held-over" ? held : null);
-    const kept = { ...m, ...(recorded && { last: Number(recorded.id) }) };
-    if (m.cur !== id) return onKeep(kept);
-    // An adopted amendment stays until the chair goes on, so Undo still works.
-    onKeep({ ...kept, cur: foldPending(now, id) ? id : after(id, leftToDecide(now, m, today(), snapshot.get() ?? undefined)) });
-    void toHead();
+    const decision = p && standingDecision(now, p);
+    const last = decision ? lastOfResult(now, decision) : held?.event === "held-over" ? Number(held.id) : undefined;
+    // One result for several: the bar stands on the first of them, unless it is on an item that was not among them.
+    const all = decision ? standingGroup(now, decision) : null;
+    const cur = all && (m.cur === null || all.includes(m.cur)) ? id : m.cur;
+    agenda = false;
+    onKeep({ ...m, cur, ...(last !== undefined && { last }) });
+    if (cur === id || all) void toHead();
   }
 </script>
 
@@ -220,17 +285,19 @@
   class="meeting-bar no-print"
   aria-label="Meeting"
   class:is-listing={agenda}
+  class:is-forming={agenda && forming && choosing}
   bind:offsetHeight={height}
   onkeydown={(e) => {
     // Only from the list or its button: Escape in the reason field is that field's own.
     if (e.key !== "Escape" || !agenda || !(e.target as Element).closest("#meeting-agenda, [aria-controls='meeting-agenda']")) return;
+    if (unsentSeveral()) return;
     agenda = false;
     opener?.focus();
   }}
 >
   {#if last}
     <p class="meta">
-      Last recorded: #{last.p.id}, {last.label}.
+      Last recorded: {(last.group?.items ?? [last.p.id]).map((id) => `#${id}`).join(", ")}, {last.label}.
       <button type="button" class="btn is-plain" disabled={off} onclick={() => void undo()}>Undo</button>
     </p>
   {/if}
@@ -242,7 +309,7 @@
       aria-controls={agenda ? "meeting-agenda" : undefined}
       onclick={toggle}
     >
-      {at < 0 ? `${m.items.length} ${m.items.length === 1 ? "item" : "items"}` : `Item ${at + 1} of ${m.items.length}`} · {decided} decided
+      {left.length} left · {decided} decided
     </button>
     <button
       type="button"
@@ -258,6 +325,18 @@
         {#each m.items as id (id)}
           {@const p = set.proposals.find((x) => x.id === id)!}
           <li>
+            {#if mayTick(id)}
+              <label class="tick">
+                <input
+                  class="check"
+                  type="checkbox"
+                  value={id}
+                  aria-label="Take #{id} together with others"
+                  disabled={off || (ticks.length >= MAX_GROUP && !ticks.includes(id))}
+                  bind:group={ticks}
+                />
+              </label>
+            {:else}<span class="tick"></span>{/if}
             <button
               type="button"
               class="btn is-plain is-wrap"
@@ -279,6 +358,21 @@
           </li>
         {/each}
       </ol>
+      <!-- There before its words are, so that they are read out as a second one is ticked. -->
+      <p class="visually-hidden" role="status">{choosing ? `${ticked.length} items ticked. Their results are under the list.` : ""}</p>
+      {#if choosing}
+        <div class="several">
+          <NoteChair
+            bind:this={several}
+            {set}
+            p={ticked[0]!}
+            group={ticked}
+            {role}
+            {toast}
+            meeting={{ ...doing, blocked: blockedSeveral, forming: (on) => (forming = on) }}
+          />
+        </div>
+      {/if}
     {/if}
     <p class="what" tabindex="-1" title={item && `#${item.id}${amends ? `${amends},` : ""} ${item.author}: ${item.title}`} bind:this={head}>
       {#if item}
@@ -312,21 +406,14 @@
     {/if}
     {#if item}
       {#key item.id}
-        <NoteChair
-          bind:this={step}
-          {set}
-          p={item}
-          {role}
-          {toast}
-          meeting={{ blocked, done, busy: sending, sending: (on) => (sending = on), go: (id) => void goTo(id), opened: onShow }}
-        />
+        <NoteChair bind:this={step} {set} p={item} {role} {toast} meeting={{ ...doing, opened: onShow }} />
       {/key}
       {#if item.state !== "open"}
         <p class="meta state">#{item.id} is {item.state === "withdrawn" ? "withdrawn" : "closed"}.</p>
       {/if}
     {/if}
     <!-- Shares the buttons' line: a line of its own made the open form taller. -->
-    {#if atEnd}<p class="meta">{atEnd}</p>{/if}
+    {#if item && !left.length}<p class="meta">{nothingLeft}</p>{/if}
     {#if $writeRecovery !== null && !step?.awaitingRecord()}<RecoveryBar />{/if}
     <div class="toolbar">
       {#if item}
@@ -340,16 +427,9 @@
           Previous
         </button>
       {/if}
-      {#if item || left.length}
-        <button
-          type="button"
-          class="btn"
-          disabled={off || (at === m.items.length - 1 && !foldPending(set, m.cur!))}
-          aria-label="Next item"
-          onclick={() => void next()}
-        >
-          Next
-        </button>
+      {#if upcoming !== null}
+        {@const to = upcoming}
+        <button type="button" class="btn" class:is-primary={settledHere} disabled={off} onclick={() => void next(to)}>Next: #{to}</button>
       {/if}
       <button type="button" class="btn is-plain" disabled={off} onclick={() => void end()}>End meeting</button>
     </div>
@@ -490,8 +570,17 @@
   }
   /* The open list has the bar to itself, so its buttons stay in view while it scrolls. What is typed below is only hidden. */
   .is-listing > p,
-  .is-listing .line > :global(:not(.agenda, .counter, .list-toggle)) {
+  .is-listing .line > :global(:not(.agenda, .counter, .list-toggle, .several, .visually-hidden)),
+  .is-forming .agenda {
     display: none;
+  }
+  /* In view however long the list: on a phone the bar itself scrolls. */
+  .several {
+    position: sticky;
+    bottom: calc(-1 * var(--s-2));
+    flex: 1 1 100%;
+    padding-block: var(--s-2);
+    background: var(--paper);
   }
   .agenda {
     position: relative;
@@ -504,6 +593,18 @@
     list-style: none;
   }
   /* Where an item stands is a column of its own. */
+  .agenda li {
+    display: flex;
+    align-items: center;
+  }
+  /* The box's whole cell takes the press, so that a near miss does not go to the item. The titles start on one edge, with a box or not. */
+  .agenda .tick {
+    display: grid;
+    flex: none;
+    place-items: center;
+    align-self: stretch;
+    width: var(--control-h);
+  }
   .agenda .btn {
     display: grid;
     grid-template-columns: minmax(0, 1fr) 12ch;

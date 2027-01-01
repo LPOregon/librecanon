@@ -38,6 +38,7 @@ for (const scheme of ["light", "dark"] as const)
     test("a decision in a meeting", async ({ page }) => {
       await open(page, "peg@sim.example", "text");
       await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+      await page.getByRole("button", { name: /^Next: #/ }).click();
       await page.getByRole("button", { name: "Recommended", exact: true }).click();
       await page.getByLabel("Yes", { exact: true }).fill("5");
       await page.getByLabel("No", { exact: true }).fill("1");

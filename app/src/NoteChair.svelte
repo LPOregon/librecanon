@@ -6,6 +6,7 @@
     agreedBy,
     agreedLast,
     amendable,
+    sharedOutcomes,
     misfitWords,
     recordLines,
     refitDecided,
@@ -13,6 +14,7 @@
     voteReopened,
     stepOf,
     voteOpening,
+    type Step,
   } from "../core/chairStep";
   import { refusalText, saveWrite, type WriteRequest } from "../core/client";
   import { isDecided, mannerText, otherSide, RECOMMEND_A_REPORT, standingDecision } from "../core/decision";
@@ -20,9 +22,9 @@
   import { misfit, ownParent, wordedAt } from "../core/edit/draft";
   import { listed } from "../core/edit/inline";
   import { fmtDate } from "../core/format";
-  import { IN_ERROR } from "../core/meeting";
+  import { IN_ERROR, standingGroup } from "../core/meeting";
   import { deriveState } from "../core/deriveState";
-  import { ballotLabel, dropsOf, heldOver, reopensAbove, type First } from "../core/proposalView";
+  import { ballotLabel, dropsOf, heldOver, newestOn, reopensAbove, type First } from "../core/proposalView";
   import { markOwnActivity } from "../core/proposalActivity";
   import { conflictMap, packageList } from "../core/report";
   import { hashFor } from "../core/route";
@@ -44,6 +46,7 @@
     meeting,
     otherItem = false,
     onAgree,
+    group,
   }: {
     set: SetSnapshot;
     p: SnapProposal;
@@ -63,11 +66,15 @@
       go: (id: string) => void;
       /** A form opened in the bar, which made the bar taller. */
       opened?: () => void;
+      /** Whether a form is open. */
+      forming?: (on: boolean) => void;
     };
     /** A meeting is running and its bar is on another item. */
     otherItem?: boolean;
     /** Opens the page's own "Record as agreed wording". */
     onAgree?: () => void;
+    /** In the meeting's bar: the proposals ticked for one result, `p` the first of them. Only their result is recorded here. */
+    group?: SnapProposal[];
   } = $props();
 
   const uid = $props.id();
@@ -85,14 +92,17 @@
   const unsigned = $derived(
     !!p.minorityReport && !p.locked && !isDecided(set, p) && !!$snapshot && waitingForSigners($snapshot, set).some((w) => w.p.id === p.id),
   );
-  const step = $derived(unsigned ? { kind: "none" as const } : stepOf(set, p, role, !!meeting || already));
+  const step = $derived.by((): Step => {
+    if (group) return { kind: "open", chair: true, outcomes: sharedOutcomes(set, group), reopens: [] };
+    return unsigned ? { kind: "none" } : stepOf(set, p, role, !!meeting || already);
+  });
   /** Nothing to offer without a result this set records for it. */
   const recordable = $derived.by(() => {
     const open = stepOf(set, p, role, true);
     return open.kind === "open" && open.outcomes.length > 0;
   });
   /** Why adopting is not offered; said in the step's place for it. */
-  const wontFit = $derived(step.kind === "open" || step.kind === "closed" ? misfitWords(set, p) : "");
+  const wontFit = $derived(group ? "" : step.kind === "open" || step.kind === "closed" ? misfitWords(set, p) : "");
   let form = $state<"result" | "hold" | "close" | "reopen" | "correct" | null>(null);
   /** The outcome being recorded, by status id. */
   let chosen = $state("");
@@ -112,6 +122,7 @@
   });
   /** What the open form is about: the wording, or the decision and what goes with it. */
   const stands = $derived.by(() => {
+    if (group) return group.map((q) => `${q.id}:${wordedAt(q)}`).join();
     if (step.kind !== "decided") return String(wordedAt(p));
     const rest = form === "correct" ? [step.standing.corrections?.at(-1)?.id ?? 0] : reopensAbove(set, p).map((r) => r.decision);
     return [step.standing.id, ...rest].join();
@@ -123,6 +134,7 @@
   let voteId = 0;
   const capture = () => {
     bound = stands;
+    if (group) return; // its refusal may have left nothing ticked, and so no `p`
     heldRev = p.revision;
     voteId = voteOpening(p);
   };
@@ -157,7 +169,11 @@
   const again = $derived(meeting ? null : lastFor($lastResult, $session?.activityOwner, set.id, today()));
   const MANNERS: Record<LastResult["manner"], string> = { consent: "without objection", consensus: "by consensus", tally: "a count" };
   const dateError = $derived(outcome ? dateProblem(date, today()) : null);
-  const STALE_RESULT = "Its wording changed since this page was read. Read it again, then record the result.";
+  const STALE_RESULT = $derived(
+    group
+      ? "What is ticked, or its wording, changed since this form was opened. Check it, then record the result."
+      : "Its wording changed since this page was read. Read it again, then record the result.",
+  );
   const REOPEN_AGAIN = "What this reopens has changed. Read it again, then reopen.";
   const REOPENS_CHANGED = "What opening this vote reopens has changed. Check it, then open the vote again.";
   const COUNTS = [
@@ -175,13 +191,43 @@
   const untilError = $derived(tried ? holdProblem(until, today()) : null);
 
   // Read only while the form is open, or for the meeting's one item: it merges pairs.
+  const ancestorIds = (q: SnapProposal): string[] => {
+    const up = ownParent(set, q);
+    return up ? [up.id, ...ancestorIds(up)] : [];
+  };
+  /** What each of those ticked cannot be merged with, among themselves and the report: nothing else is asked, so nothing else is merged. */
+  const against = $derived.by(() => {
+    const out = new Map<string, string[]>();
+    if (!group || !outcome?.in_package) return out;
+    const wanted = new Set([...group, ...packageList(set)].flatMap((q) => [q.id, ...ancestorIds(q)]));
+    // Each pair once: one ticked is not asked about those ticked before it.
+    const before = new Set<string>();
+    for (const q of group) {
+      const few = { ...set, proposals: set.proposals.filter((x) => wanted.has(x.id) && !before.has(x.id)) };
+      out.set(q.id, conflictMap(few, q.id).get(q.id) ?? []);
+      before.add(q.id);
+    }
+    return out;
+  });
   const rivals = $derived.by(() => {
     if (!(meeting ? step.kind === "open" && step.outcomes.some((s) => s.in_package) : outcome?.in_package)) return [];
+    if (group && !outcome) return []; // ticking should not wait for the merges
     const inReport = packageList(set);
-    return (conflictMap(set, p.id).get(p.id) ?? []).flatMap((id) => {
-      const rival = inReport.find((x) => x.id === id);
-      const label = set.config.statuses.find((s) => s.id === rival?.status)?.label;
-      return rival && label ? [{ id, label, same: sameWords(set, p, rival) }] : [];
+    return (group ?? [p]).flatMap((q) =>
+      ((group ? against.get(q.id) : conflictMap(set, q.id).get(q.id)) ?? []).flatMap((id) => {
+        const rival = inReport.find((x) => x.id === id);
+        const label = set.config.statuses.find((s) => s.id === rival?.status)?.label;
+        return rival && label ? [{ of: q.id, id, label, same: sameWords(set, q, rival) }] : [];
+      }),
+    );
+  });
+  /** Two of those ticked that change the same place, with the same words or with others. */
+  const among = $derived.by(() => {
+    if (!group || !outcome?.in_package) return [];
+    return group.flatMap((a, i) => {
+      return group
+        .slice(i + 1)
+        .flatMap((b) => (against.get(a.id)?.includes(b.id) ? [{ a: a.id, b: b.id, same: sameWords(set, a, b) }] : []));
     });
   });
   const clashes = $derived(rivals.filter((r) => !r.same));
@@ -249,6 +295,7 @@
     said: string | null,
     words: Record<string, string> = {},
     reopened: string[] = [],
+    about: SnapProposal[] = group ?? [p],
   ): Promise<string> {
     if (meeting?.blocked()) return "blocked";
     const pressed = document.activeElement;
@@ -259,7 +306,7 @@
     error = null;
     unsure = false;
     // The statuses the reader had seen: their own record of a new one is not news to them.
-    const seen = [p.number, ...reopened.map((id) => set.proposals.find((x) => x.id === id)?.number)].flatMap(
+    const seen = [...about.map((q) => q.number), ...reopened.map((id) => set.proposals.find((x) => x.id === id)?.number)].flatMap(
       (number) => set.proposals.find((x) => x.number === number) ?? [],
     );
     try {
@@ -268,8 +315,9 @@
         if (typeof data["status"] !== "string") return;
         for (const q of seen) {
           // One this write reopened goes back to the default status (SPEC §5).
-          const now =
-            q.number === p.number ? data["status"] : deriveState([], set.config.statuses, q.parentId ? "amendment" : "proposal").status;
+          const now = !reopened.includes(q.id)
+            ? data["status"]
+            : deriveState([], set.config.statuses, q.parentId ? "amendment" : "proposal").status;
           void markOwnActivity(set.id, q.number, "status", now, q.status);
         }
       });
@@ -295,7 +343,11 @@
           () => why,
           () => "The record could not be read again. Reload the page before trying again.",
         );
-        if (["stale-revision", "stale-correction", "not-standing", "reopen-changed", "not-considering"].includes(out.refusal.error))
+        if (
+          ["stale-revision", "stale-correction", "not-standing", "reopen-changed", "not-considering", "group-changed"].includes(
+            out.refusal.error,
+          )
+        )
           capture();
       }
       return out.kind === "refused" ? out.refusal.error : out.kind;
@@ -348,7 +400,7 @@
     form = which;
     chosen = status;
     capture();
-    asking = !!outcome?.in_package && clashes.length > 0;
+    asking = !!outcome?.in_package && clashes.length + among.filter((x) => !x.same).length > 0;
     error = null;
     date = today();
     until = source = reason = "";
@@ -379,7 +431,7 @@
     if (bound === stands) return false;
     bound = stands;
     // Moved by the agreed wording this chair recorded, often from this very form: they know what it says.
-    if (step.kind !== "decided" && agreedBy(p, $session?.name)) return false;
+    if (!group && step.kind !== "decided" && agreedBy(p, $session?.name)) return false;
     error = words;
     return true;
   };
@@ -406,6 +458,32 @@
     if (moved(STALE_RESULT)) return;
     const how = voteCount(manner, count, []);
     const { id: status, label } = outcome;
+    if (group) {
+      const all = group.map((q) => q.id);
+      // Recorded, they can no longer be ticked, so this step is gone before the answer is: the bar is told all the same.
+      const done = meeting?.done;
+      const body = {
+        set: set.id,
+        items: group.map((q) => ({ number: q.number, expectedRev: q.revision, last: newestOn(q) })),
+        status,
+        date,
+        ...(takesReason && reason.trim() && { note: reason.trim() }),
+        ...how,
+      };
+      const became = await send(
+        (post) => post("/api/status-group", body),
+        `${all.map((id) => `#${id}`).join(", ")} recorded as ${label}, ${mannerText(how)}.`,
+      );
+      // Every one of them, as one result and as it was sent: another chair's result on some of them is not this one.
+      return done?.(all[0]!, became, (now, q) => {
+        const standing = standingDecision(now, q);
+        return (
+          standing?.status === status &&
+          mannerText({ ...standing, asAmended: undefined }) === mannerText(how) &&
+          standingGroup(now, standing)?.join() === all.join()
+        );
+      });
+    }
     const body = {
       set: set.id,
       number: p.number,
@@ -514,8 +592,19 @@
     void send((post) => post(`/api/proposal/${p.number}/correction`, body), said);
   };
   /** Takes back the decision or hold-over (`hold`, its event id) just recorded: it stays in the history. A decision that would reopen others is shown first. */
-  export const undo = (hold?: string) => {
+  export const undo = (hold?: string, together?: { id: string; items: string[] }) => {
     if (off) return;
+    if (together) {
+      const body = { set: set.id, group: Number(together.id), date: today() };
+      const all = together.items.map((id) => `#${id}`).join(", ");
+      return void send(
+        (post) => post("/api/status-group/undo", body),
+        `${all} are open again. Their history keeps the result as recorded in error.`,
+        { "group-changed": "One of these is no longer as it was recorded, so nothing was taken back. Reopen each on its own page." },
+        [],
+        together.items.flatMap((id) => set.proposals.find((q) => q.id === id) ?? []),
+      );
+    }
     if (hold !== undefined) {
       const body = { set: set.id, date: today(), event: Number(hold) };
       return void send(
@@ -540,6 +629,9 @@
     e.preventDefault();
     row.focus();
   };
+  /** Those ticked whose wording still has a blank. */
+  const blanked = $derived((group ?? []).filter((q) => Object.keys(q.blanks).length).map((q) => q.id));
+  $effect(() => meeting?.forming?.(form !== null));
   const empty = $derived(countTouched && noVotes("tally", count, []));
 </script>
 
@@ -668,9 +760,17 @@
   </form>
 {/snippet}
 
-{#snippet rivalLine(r: { id: string; label: string; same: boolean }, warn = false)}
-  {#if r.same}<p class="meta">#{r.id} ({r.label}) makes the same change here.</p>
-  {:else}<p class={warn ? "notice" : "meta"}>Conflicts with #{r.id} ({r.label}): both change the same place in the text.</p>{/if}
+{#snippet rivalLine(r: { of: string; id: string; label: string; same: boolean }, warn = false)}
+  {#if r.same}<p class="meta">#{r.id} ({r.label}) makes the same change {group ? `as #${r.of}` : "here"}.</p>
+  {:else}<p class={warn ? "notice" : "meta"}>
+      {group ? `#${r.of} conflicts` : "Conflicts"} with #{r.id} ({r.label}): both change the same place in the text.
+    </p>{/if}
+{/snippet}
+{#snippet rivalLines()}
+  {#each rivals as r (`${r.of} ${r.id}`)}{@render rivalLine(r, true)}{/each}
+  {#each among as { a, b, same } (`${a} ${b}`)}
+    <p class={same ? "meta" : "notice"}>#{a} and #{b} {same ? "make the same change." : "change the same words."}</p>
+  {/each}
 {/snippet}
 
 {#snippet opens(which: "hold" | "close" | "reopen" | "correct", label: string, carried = "")}
@@ -751,13 +851,13 @@
     class="step"
     class:is-bar={!!meeting}
     role="group"
-    aria-label="Decision on #{p.id}"
+    aria-label={group ? "Decision on the ticked items" : `Decision on #${p.id}`}
     tabindex="-1"
     data-step={p.id}
     bind:this={section}
   >
     {#if role === "chair" && !meeting}<p class="meta">Chair</p>{/if}
-    {#if meeting && form === null}
+    {#if meeting && !group && form === null}
       {#each recordLines(set, p, true).lines as line, i (i)}<p class="meta">{line}</p>{/each}
       {#each rivals as r (r.id)}{@render rivalLine(r)}{/each}
     {/if}
@@ -800,9 +900,7 @@
       {#if otherItem && step.outcomes.length}<p class="meta">This is #{p.id}, not the item in the bar.</p>{/if}
       {#if outcome && asking}
         <div class="fields">
-          <div class="fields" id="{uid}-clash">
-            {#each rivals as r (r.id)}{@render rivalLine(r, true)}{/each}
-          </div>
+          <div class="fields" id="{uid}-clash">{@render rivalLines()}</div>
           <div class="toolbar">
             <button
               type="button"
@@ -816,7 +914,7 @@
             >
               Record anyway
             </button>
-            {#each clashes as r (r.id)}
+            {#each group ? [] : clashes as r (r.id)}
               {#if meeting}
                 <button type="button" class="btn" disabled={off} onclick={() => meeting.go(r.id)}>Open #{r.id}</button>
               {:else}
@@ -859,14 +957,16 @@
               <input type="text" maxlength="200" placeholder="optional, e.g. email, 3 Dec meeting" autocomplete="off" bind:value={ballot} />
             </label>
           {/if}
-          {#if !meeting || outcome.in_package}{#each rivals as r (r.id)}{@render rivalLine(r, true)}{/each}{/if}
+          {#if !meeting || outcome.in_package}{@render rivalLines()}{/if}
           {#if takesReason}
             <label class="field">
               <span>Reason</span>
               <input type="text" maxlength="500" placeholder="optional" autocomplete="off" bind:value={reason} />
             </label>
           {/if}
-          {#if (outcome.in_package || outcome.enables_fold) && Object.keys(p.blanks).length}
+          {#if group && outcome.in_package && blanked.length}
+            <p class="notice">Fill the blanks in {listed(blanked)} first.</p>
+          {:else if !group && (outcome.in_package || outcome.enables_fold) && Object.keys(p.blanks).length}
             {@const labels = Object.values(p.blanks).map((b) => b.label)}
             <p class="notice">
               This wording still has {labels.length > 1 ? "blanks" : "a blank"}: {labels.join(", ")}. If the committee chose {labels.length >
@@ -878,7 +978,9 @@
                 </button>{:else}Record as agreed wording.{/if}
             </p>
           {/if}
-          <p id="{uid}-how"><b>{outcome.label}.</b> How did the committee decide?</p>
+          <p id="{uid}-how">
+            {#if group}{group.map((q) => `#${q.id}`).join(", ")}:{" "}{/if}<b>{outcome.label}.</b> How did the committee decide?
+          </p>
           <div class="toolbar" role="group" aria-labelledby="{uid}-how">
             <button type="button" class="btn" data-manner="consent" disabled={off} onclick={() => void record("consent")}>
               Without objection
@@ -907,6 +1009,7 @@
         {@render reopensLine(step.reopens)}
         {@render noRecommendation()}
         {#if wontFit}{@render misfitLine(wontFit)}{/if}
+        {#if group && step.outcomes.length}<p>Record for {group.length} items:</p>{/if}
         {#if step.outcomes.length}
           <div class="toolbar choices">
             {#each step.outcomes as s (s.id)}
@@ -916,7 +1019,9 @@
             {/each}
           </div>
         {:else if !wontFit}
-          <p class="meta">This set has no result to record for this kind of proposal.</p>
+          <p class="meta">
+            {group ? "These items have no result in common." : "This set has no result to record for this kind of proposal."}
+          </p>
         {/if}
         {#if already}
           <div class="toolbar">
@@ -931,7 +1036,7 @@
               Back
             </button>
           </div>
-        {:else if step.chair}
+        {:else if step.chair && !group}
           <div class="toolbar choices">
             {@render opens("hold", "Hold over")}
             {#if !meeting}{@render opens("close", "Close the vote")}{/if}
@@ -959,7 +1064,7 @@
         </span>
       </div>
     {/if}
-    {#if meeting && form === null && amendable(set, p)}
+    {#if meeting && !group && form === null && amendable(set, p)}
       <a
         class="btn is-plain"
         aria-label="Propose another version"

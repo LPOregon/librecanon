@@ -45,7 +45,7 @@ The chips above the list narrow it. A chip appears once it has something in it, 
 **Held over** lists what is held over to a later day; its chip appears once something is.
 **Not yet taken up** lists the proposals still being drafted that have suggested wording waiting to be accepted or filed.
 **Mine** lists the proposals and amendments you are the author of, leaving out withdrawn ones.
-**Next meeting** lists what a meeting started now would take up, in that order, and below it what is held over to a later day. **Copy list** copies it.
+**Next meeting** lists what a meeting started now would take up, in that order, and below it what is held over to a later day. **Copy list** copies it. The chair or an admin can choose **Set meeting order** there: drag the items or use the arrows, then **Save**. Amendments stay before the proposal they change. A meeting that is already on takes the new order at once. **Document order** puts the items back in the order of the report and the text.
 **Decided** lists what the committee has decided in the cycle shown, each proposal and amendment under the date of its own decision, newest first.
 For whoever keeps the minutes, anyone on the committee has **Copy for the minutes** under each date: what was decided that day and how, wording agreed, and what was held over and why, whether or not a meeting was started. Once something is decided, a day with nothing decided but something held over has its date too. Others, and a list narrowed by a search or an article, have **Copy short list** instead.
 **Updated** lists the proposals that changed since you last saw them in this browser; opening one takes it off this list.

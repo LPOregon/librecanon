@@ -324,6 +324,11 @@ const REVIEWED: Record<string, Record<string, number>> = {
     NOT_DECLARED: 1,
     REVISION: 2,
   },
+  "worker/groupResult.ts": {
+    CONSIDERING_BELOW: 1,
+    DECLARED: 1,
+    "prepare(CONSIDERING_BELOW)": 1,
+  },
   "worker/lifecycle.ts": {
     ABOVE: 1,
     BELOW: 4,

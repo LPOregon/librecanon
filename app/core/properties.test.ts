@@ -1,13 +1,17 @@
 // Property tests of the pure logic. PROPERTY_RUNS=5000 hunts longer (add --testTimeout=600000).
+import { readFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { importDocument } from "./admin";
 import { pastedWording } from "./edit/paste";
 import { linesOfWording } from "./edit/split";
+import { isDecided } from "./decision";
+import { agendaOf, inNewOrder, leftToDecide, nextItem } from "./meeting";
 import { inputProblems, mergedProblems } from "./merge/blank-lines";
 import { editsOf } from "./merge/difflib";
 import { merge, mergedLines, mergeEdits, rebase, splitlines, statusOf } from "./merge/merge";
 import { textBlocks } from "./outline";
+import { heldOver } from "./proposalView";
 import {
   bodyStart,
   cleanPieces,
@@ -23,6 +27,7 @@ import {
   separated,
   type DiffPart,
 } from "./redline";
+import type { SetSnapshot, Snapshot } from "./snapshot";
 import { anyLines, anyPaste, text, tinyVariants, variants } from "./testgen";
 import { wordDiff } from "./wordDiff";
 
@@ -413,6 +418,78 @@ describe("any input", () => {
         for (const s of r.segments) if (s.kind === "edit") editBlocks(base.slice(...s.base), s, words);
         passageBlocks(a, b, words);
         textBlocks(base);
+      }),
+    );
+  });
+});
+
+describe("the meeting's agenda", () => {
+  const DAY = "2026-12-25";
+  const party = (JSON.parse(readFileSync(new URL("../public/data/snapshot.json", import.meta.url), "utf8")) as Snapshot).sets.find(
+    (s) => s.id === "birthday-party",
+  )!;
+  const ids = party.proposals.map((p) => p.id);
+  /** The record with some proposals decided, some put under another, and the two orders holding any ids, known or not. */
+  const record = fc
+    .record({
+      decided: fc.subarray(ids),
+      held: fc.subarray(ids),
+      under: fc.array(fc.tuple(fc.nat(ids.length - 1), fc.nat(ids.length - 1)), { maxLength: 6 }),
+      agenda_order: fc.shuffledSubarray([...ids, "gone"]),
+      report_order: fc.shuffledSubarray([...ids, "gone"]),
+    })
+    .map(({ decided, held, under, ...orders }): SetSnapshot => {
+      // Only under an earlier one that is top-level, so there is no circle.
+      const parent = new Map(under.filter(([a, b]) => b < a).map(([a, b]) => [ids[a]!, ids[b]!]));
+      const status = (id: string) => (parent.has(id) ? "adopted" : "recommended");
+      return {
+        ...party,
+        config: { ...party.config, ...orders },
+        proposals: party.proposals.map((p) => ({
+          ...p,
+          parentId: parent.has(parent.get(p.id) ?? "") ? undefined : parent.get(p.id),
+          ...(held.includes(p.id) && {
+            stateHistory: [{ id: "9", event: "held-over", by: "Ruth", date: DAY, to: "2027-02-04", note: "Waiting." }],
+          }),
+          ...(decided.includes(p.id) && {
+            locked: true,
+            status: status(p.id),
+            statusHistory: [{ id: "10", status: status(p.id), date: DAY, by: "Ruth", consensus: true }],
+          }),
+        })) as SetSnapshot["proposals"],
+      };
+    });
+
+  it("holds the same items whatever the order, each once, an amendment before what it amends", () => {
+    fc.assert(
+      fc.property(record, (set) => {
+        const agenda = agendaOf(set, DAY);
+        const plain = agendaOf({ ...set, config: { ...set.config, agenda_order: [], report_order: [] } }, DAY);
+        expect(agenda.toSorted()).toEqual(plain.toSorted());
+        expect(new Set(agenda).size).toBe(agenda.length);
+        for (const p of set.proposals)
+          if (p.parentId && agenda.includes(p.id) && agenda.includes(p.parentId))
+            expect(agenda.indexOf(p.id)).toBeLessThan(agenda.indexOf(p.parentId));
+      }),
+    );
+  });
+  it("a new order loses nothing of a running meeting, and Next never names what is settled", () => {
+    fc.assert(
+      fc.property(record, fc.shuffledSubarray(ids), (set, items) => {
+        const now = inNewOrder(set, items, DAY);
+        for (const id of items) expect(now.filter((x) => x === id)).toHaveLength(1);
+        const left = leftToDecide(set, { items: now, since: 0 }, DAY);
+        for (const cur of [null, ...now]) {
+          const next = nextItem({ items: now, cur }, left);
+          if (next === null) expect(left.filter((id) => id !== cur)).toEqual([]);
+          else {
+            const p = set.proposals.find((x) => x.id === next)!;
+            expect([p.state, isDecided(set, p)]).toEqual(["open", false]);
+            // Held in this meeting, so not for it to settle.
+            expect(heldOver(set, p)?.to ?? DAY).toBe(DAY);
+          }
+          expect(next).not.toBe(cur ?? "");
+        }
       }),
     );
   });

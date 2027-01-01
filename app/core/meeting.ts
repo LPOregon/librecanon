@@ -9,8 +9,21 @@ import { foldBlock, heldOver, newestEvent, standingState, takenInto } from "./pr
 import { plainBlanks } from "./redline";
 import type { ConsiderationEntry, SetSnapshot, SnapProposal, Snapshot, StatusEntry } from "./snapshot";
 
-/** `since`: the last event before it began; `day`: the date it was started; `last`: the decision Undo reaches; `until`: the last event when it ended. */
-export type Meeting = { since: number; items: string[]; cur: string | null; day?: string; last?: number; until?: number };
+/**
+ * `since`: the last event before it began; `day`: the date it was started; `last`: the decision Undo reaches; `until`: the last event when it
+ * ended; `order`: the chair's order as `items` last took it, so that only a change of it moves anything; `orderAt`: the revision of the record
+ * it was read in, so that a tab holding an older record never puts an older order back.
+ */
+export type Meeting = {
+  since: number;
+  items: string[];
+  cur: string | null;
+  day?: string;
+  last?: number;
+  until?: number;
+  order?: string;
+  orderAt?: number;
+};
 
 /** The note that marks a misclick: an item whose only change was a result recorded in this meeting and taken back with it has no line. */
 export const IN_ERROR = "Recorded in error";
@@ -59,7 +72,16 @@ function place(set: SetSnapshot, p: SnapProposal): [doc: number, line: number] {
   return doc < 0 ? [Infinity, 0] : [doc, Math.min(...p.edits[set.config.documents[doc]!.id]!.map((e) => e[0]))];
 }
 
-/** What a meeting has to decide: the top-level items the chair put in report order first, the rest in document order, amendments before what they amend. */
+const idsIn = (set: SetSnapshot, key: "agenda_order" | "report_order"): string[] =>
+  Array.isArray(set.config[key]) ? (set.config[key] as string[]) : [];
+
+/** The chair's order for what is still to decide, as `Meeting.order` keeps it. */
+export const orderOf = (set: SetSnapshot): string => idsIn(set, "agenda_order").join(",");
+
+/**
+ * What a meeting has to decide: the top-level items in the chair's order for it first, then those in report order, the rest as the text has
+ * them, amendments before what they amend.
+ */
 export function agendaOf(set: SetSnapshot, today: string, snap?: Snapshot): string[] {
   const unsigned = shortOfSigners(set, snap);
   const signers = notForDecision(set, snap);
@@ -73,8 +95,8 @@ export function agendaOf(set: SetSnapshot, today: string, snap?: Snapshot): stri
     wanted.add(p.id);
     for (const a of above) if (isDecided(set, a)) wanted.add(a.id);
   }
-  const listed = Array.isArray(set.config["report_order"]) ? (set.config["report_order"] as string[]) : [];
-  // Only a top-level item has a place in the report order; two without one stay as the text has them.
+  const listed = [...new Set([...idsIn(set, "agenda_order"), ...idsIn(set, "report_order")])];
+  // Only a top-level item has a place in either order; two without one stay as the text has them.
   const rank = (p: SnapProposal) => {
     const i = p.parentId === undefined ? listed.indexOf(p.id) : -1;
     return i < 0 ? listed.length : i;
@@ -103,6 +125,38 @@ export function withItem(set: SetSnapshot, items: string[], id: string): string[
 export const joinItems = (set: SetSnapshot, items: string[], today: string, snap?: Snapshot): string[] =>
   agendaOf(set, today, snap).reduce((out, id) => withItem(set, out, id), items);
 
+/** The agenda's top-level items in order, each with the amendments on it that come before it: what the chair puts in order. */
+export function orderedTops(set: SetSnapshot, today: string, snap?: Snapshot): Array<{ id: string; before: string[] }> {
+  const agenda = agendaOf(set, today, snap);
+  const topOf = (id: string): string => (find(set, id)!.parentId === undefined ? id : topOf(ownParent(set, find(set, id)!)!.id));
+  return agenda
+    .filter((id) => topOf(id) === id)
+    .map((top) => ({ id: top, before: agenda.filter((id) => id !== top && topOf(id) === top) }));
+}
+
+/** `order` as it would be had the chair set none: by the report order, then the text. */
+export function textOrder(set: SetSnapshot, order: string[], today: string, snap?: Snapshot): string[] {
+  const plain = agendaOf({ ...set, config: { ...set.config, agenda_order: [] } }, today, snap);
+  return order.toSorted((a, b) => (plain.indexOf(a) + 1 || Infinity) - (plain.indexOf(b) + 1 || Infinity) || 0);
+}
+
+/** What saving `order` stores: only what is still on the agenda, and nothing where the chair's order is the one it would have anyway. */
+export function orderToKeep(set: SetSnapshot, order: string[], today: string, snap?: Snapshot): string[] {
+  const agenda = agendaOf(set, today, snap);
+  const kept = order.filter((id) => agenda.includes(id));
+  return textOrder(set, kept, today, snap).join() === kept.join() ? [] : kept;
+}
+
+/** Whether the record says the chair's order is another than the running meeting has: only a record newer than the one that came from. */
+export const reordered = (set: SetSnapshot, m: Meeting, revision: number): boolean =>
+  orderOf(set) !== (m.order ?? "") && revision > (m.orderAt ?? -1);
+
+/** A running meeting's `items` once the chair's order changed: what is no longer on the agenda first, as it stood, then the agenda in its new order. */
+export function inNewOrder(set: SetSnapshot, items: string[], today: string, snap?: Snapshot): string[] {
+  const agenda = agendaOf(set, today, snap);
+  return [...items.filter((id) => !agenda.includes(id)), ...agenda];
+}
+
 /** Which of its items the meeting still has to settle: not decided, not gone, and not put off past today in this meeting. */
 export function leftToDecide(set: SetSnapshot, m: Pick<Meeting, "items" | "since">, today: string, snap?: Snapshot): string[] {
   const agenda = new Set(agendaOf(set, today, snap));
@@ -112,6 +166,13 @@ export function leftToDecide(set: SetSnapshot, m: Pick<Meeting, "items" | "since
     // A hold from before the meeting is on the agenda only because it blocks what is above it, so it is still to settle.
     return (heldOver(set, p)?.to ?? "") <= today || Number(standingState(p).at(-1)!.id) <= m.since;
   });
+}
+
+/** The item Next goes to: the first of `left` after the current one in the agenda, else the first passed over. Null when there is no other. */
+export function nextItem(m: Pick<Meeting, "items" | "cur">, left: string[]): string | null {
+  const from = m.cur === null ? -1 : m.items.indexOf(m.cur);
+  const others = left.filter((id) => id !== m.cur);
+  return others.find((id) => m.items.indexOf(id) > from) ?? others[0] ?? null;
 }
 
 const decidedIn = (set: SetSnapshot, p: SnapProposal, since: number): boolean => {
@@ -131,11 +192,38 @@ export function foldPending(set: SetSnapshot, id: string): boolean {
   return !isDecided(set, parent) && !parent.minorityReport && !foldBlock(set, p);
 }
 
+/** The most proposals one result is recorded for: more than any committee takes in one breath, and few enough that the write stays small. */
+export const MAX_GROUP = 40;
+
+/** "taken together with #I, #U": how a result recorded for several says so, in the minutes and in the history. */
+export const togetherWords = (ids: string[]): string => `taken together with ${ids.map((id) => `#${id}`).join(", ")}`;
+
+/** The proposals one result was recorded for, in the order recorded, while it stands on every one of them; null once it does not. */
+export function standingGroup(set: SetSnapshot, e: StatusEntry): string[] | null {
+  if (!e.together) return null;
+  const standing = set.proposals.flatMap((p) => {
+    const own = standingDecision(set, p);
+    return p.state === "open" && own?.together?.group === e.together!.group ? [{ id: p.id, at: Number(own.id) }] : [];
+  });
+  return standing.length === e.together.with.length + 1 ? standing.sort((a, b) => a.at - b.at).map((x) => x.id) : null;
+}
+
+/** The newest event of the result `e` belongs to, of those still standing: what Undo has to find nothing after. */
+export const lastOfResult = (set: SetSnapshot, e: StatusEntry): number =>
+  set.proposals.reduce((last, p) => {
+    const own = e.together && standingDecision(set, p);
+    return own && own.together?.group === e.together!.group ? Math.max(last, Number(own.id)) : last;
+  }, Number(e.id));
+
 /**
  * What Undo would take back: the last decision or hold-over recorded from the bar. A decision must stand, not be folded in, and have no hold
- * or agreed wording after it; a hold (`hold`, its event id) must stand with no hold, decision or agreed wording recorded after it.
+ * or agreed wording after it; a hold (`hold`, its event id) must stand with no hold, decision or agreed wording recorded after it. One result
+ * recorded for several (`group`) must stand on all of them.
  */
-export function undoable(set: SetSnapshot, m: Meeting): { p: SnapProposal; label: string; hold?: string } | null {
+export function undoable(
+  set: SetSnapshot,
+  m: Meeting,
+): { p: SnapProposal; label: string; hold?: string; group?: { id: string; items: string[] } } | null {
   if (m.last === undefined || m.until !== undefined) return null;
   const later = (e: { id: string }) => Number(e.id) > m.last!;
   const newer = set.proposals.some(
@@ -145,7 +233,14 @@ export function undoable(set: SetSnapshot, m: Meeting): { p: SnapProposal; label
   );
   if (newer) return null;
   const p = set.proposals.find((x) => x.state === "open" && Number(standingDecision(set, x)?.id) === m.last);
-  if (p) return { p, label: defOf(set, p.status)?.label ?? p.status };
+  if (p) {
+    const label = defOf(set, p.status)?.label ?? p.status;
+    const decision = standingDecision(set, p)!;
+    if (!decision.together) return { p, label };
+    // One slip, taken back in one: while the whole result stands.
+    const items = standingGroup(set, decision);
+    return items ? { p: find(set, items[0]!)!, label, group: { id: decision.together.group, items } } : null;
+  }
   const held = set.proposals.find((x) => {
     const e = standingState(x).at(-1);
     return x.state === "open" && !isDecided(set, x) && e?.event === "held-over" && Number(e.id) === m.last;
@@ -282,7 +377,8 @@ function linesOf(set: SetSnapshot, { has, sees, day }: Span, among: readonly Sna
     };
     const result = (e: StatusEntry) => {
       const manner = mannerText(e, defOf(set, e.status));
-      return `${defOf(set, e.status)?.label ?? e.status}${manner ? `, ${manner}` : ""}`;
+      const along = e.together ? ` (${togetherWords(e.together.with)})` : "";
+      return `${defOf(set, e.status)?.label ?? e.status}${manner ? `, ${manner}` : ""}${along}`;
     };
     // A result taken back as a misclick was never one, whichever day it was put right.
     const undone = new Set(
@@ -395,5 +491,7 @@ export function readMeeting(raw: string | null, set: SetSnapshot, role: string |
     ...(day && { day }),
     ...(isId(m.last) && { last: m.last }),
     ...(isId(m.until) && { until: m.until }),
+    ...(typeof m.order === "string" && { order: m.order }),
+    ...(isId(m.orderAt) && { orderAt: m.orderAt }),
   };
 }

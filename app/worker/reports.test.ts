@@ -1,4 +1,4 @@
-// POST /api/report-order and POST /api/proposal/<n>/minority-report (SPEC §5; §10; §20): who may set the package order and sign a
+// POST /api/report-order, POST /api/meeting-order and POST /api/proposal/<n>/minority-report (SPEC §5; §10; §20): who may set the package order and sign a
 // minority report, what a stale read or a lost role does, and that a signature is the caller's own.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { sha256Hex } from "../core/hash";
@@ -60,23 +60,33 @@ beforeEach(async () => {
   await addMember(t.db, { fingerprint: await fingerprint(ALT, KEY), name: "Alex Alt", roles: { mini: "alternate" } });
 });
 
-describe("report order", () => {
+describe.each([
+  ["report order", "/api/report-order", "report_order"],
+  ["meeting order", "/api/meeting-order", "agenda_order"],
+])("%s", (_name, path, key) => {
+  beforeEach(async () => {
+    const { report_order, ...rest } = await stored();
+    await t.db
+      .prepare("UPDATE sets SET config_json = ? WHERE id = 'mini'")
+      .bind(JSON.stringify({ ...rest, [key]: report_order }))
+      .run();
+  });
   const order = (body: Record<string, unknown>, as = CHAIR, d = deps()) =>
-    call("/api/report-order", { set: "mini", expected: ["2", "1"], order: ["1", "3", "2"], ...body }, as, d);
+    call(path, { set: "mini", expected: ["2", "1"], order: ["1", "3", "2"], ...body }, as, d);
 
   it("the chair of the set saves the order, and nothing else in the config changes", async () => {
     const before = await stored();
     const v = await version();
     const res = await order({});
     expect(res.status).toBe(201);
-    expect(await json(res)).toEqual({ ok: true, config: { report_order: ["1", "3", "2"] }, dataVersion: v + 1 });
-    expect(await stored()).toEqual({ ...before, report_order: ["1", "3", "2"] });
+    expect(await json(res)).toEqual({ ok: true, config: { [key]: ["1", "3", "2"] }, dataVersion: v + 1 });
+    expect(await stored()).toEqual({ ...before, [key]: ["1", "3", "2"] });
     expect(await version()).toBe(v + 1);
   });
 
   it("an admin may save it too, and a set with no order yet is read as expected null", async () => {
     expect((await order({ set: "other", expected: null, order: ["5"] }, ROOT)).status).toBe(201);
-    expect((await stored("other"))["report_order"]).toEqual(["5"]);
+    expect((await stored("other"))[key]).toEqual(["5"]);
   });
 
   it.each([
@@ -93,7 +103,7 @@ describe("report order", () => {
   it("a stale expected is a conflict (409) and the order is unchanged", async () => {
     expect((await order({ expected: ["1", "2"] })).status).toBe(409);
     expect((await order({ expected: null })).status).toBe(409);
-    expect((await stored())["report_order"]).toEqual(["2", "1"]);
+    expect((await stored())[key]).toEqual(["2", "1"]);
   });
 
   it("a config that changed between the read and the commit is a conflict (409)", async () => {
@@ -103,7 +113,7 @@ describe("report order", () => {
     const v = await version();
     expect((await order({}, CHAIR, deps({ db: raced }))).status).toBe(409);
     expect(await version()).toBe(v);
-    expect((await stored())["report_order"]).toEqual(["2", "1"]);
+    expect((await stored())[key]).toEqual(["2", "1"]);
   });
 
   it("a chair removed between the read and the commit is refused (403) and nothing is written", async () => {
@@ -111,7 +121,7 @@ describe("report order", () => {
       t.db.prepare("DELETE FROM member_roles WHERE set_id = 'mini' AND role = 'chair'").run(),
     );
     expect((await order({}, CHAIR, deps({ db: raced }))).status).toBe(403);
-    expect((await stored())["report_order"]).toEqual(["2", "1"]);
+    expect((await stored())[key]).toEqual(["2", "1"]);
   });
 
   it("refuses an order the validator or the shape rejects, and a duplicate id (400)", async () => {
@@ -120,7 +130,7 @@ describe("report order", () => {
       expect([(await order({ order: bad })).status, bad]).toEqual([400, bad]);
     for (const extra of [{ expected: "2" }, { expected: [2] }, { statuses: [] }, { cycle: "2028" }])
       expect((await order(extra)).status).toBe(400);
-    expect((await call("/api/report-order", { set: "mini", order: ["1"] }, CHAIR)).status).toBe(400);
+    expect((await call(path, { set: "mini", order: ["1"] }, CHAIR)).status).toBe(400);
     expect(await stored()).toEqual(before);
   });
 

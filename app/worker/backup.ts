@@ -3,6 +3,7 @@
 // A restore is validated page by page over private staging tables (shape, hashes, keys between tables, the status and lock each
 // proposal's events derive) and then replaces the instance in ONE db.batch at finish: a refused archive changes nothing, and a lost race fails whole.
 import type { StatusConfig } from "../core/deriveState";
+import { MAX_GROUP } from "../core/meeting";
 import { isSafeName } from "../core/members";
 import { MAX_NOTE } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
@@ -205,6 +206,7 @@ export const TABLES: Record<string, Table> = {
       carried: "i?",
       question: "t?",
       held_to: "t?",
+      group_event_id: "i?",
       created_at: "t",
     },
   },
@@ -373,12 +375,15 @@ export function checkBackupRevision(where: string, r: Row, bad: Bad): void {
     bad(`${where}.report_number is not one line of at most 1,000 characters`);
 }
 
+/** What every event of one result for several proposals has in common. */
+const GROUP_SHARES = ["set_id", "event_kind", "status_id", "recorded_date", "tally_json", "without_objection", "consensus"] as const;
+
 export function checkBackupEvent(
   where: string,
   e: Row,
   targetProposal: Row | undefined,
   statuses: StatusConfig[] | undefined,
-  references: { bound: boolean; from: boolean; reconsiders: boolean; aimed?: Row; twice: boolean },
+  references: { bound: boolean; from: boolean; reconsiders: boolean; aimed?: Row; twice: boolean; group?: Row; sibling: boolean },
   bad: Bad,
 ): void {
   const key = idOf(e, ["set_id", "proposal_id"]);
@@ -437,6 +442,25 @@ export function checkBackupEvent(
   const target = e["reconsiders_event_id"];
   if (target !== null && !((target as number) < (e["id"] as number) && references.reconsiders))
     bad(`${where}: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);
+  // One result recorded for several proposals: each event after the first names it (SPEC §5).
+  if (e["group_event_id"] !== null) {
+    const first = references.group;
+    const decides = statuses?.find((s) => s.id === e["status_id"] && s.applies_to.includes("proposal"))?.decided === true;
+    if (e["event_kind"] !== "status" || e["reconsiders_event_id"] !== null || targetProposal?.["parent_id"] != null || !decides)
+      bad(`${where}: group_event_id belongs to a decision on a top-level proposal`);
+    else if (
+      !first ||
+      first["group_event_id"] !== null ||
+      first["reconsiders_event_id"] !== null ||
+      (first["id"] as number) >= (e["id"] as number) ||
+      // Undo looks no further than that for the rest of it.
+      (e["id"] as number) >= (first["id"] as number) + MAX_GROUP ||
+      first["proposal_id"] === e["proposal_id"] ||
+      references.sibling ||
+      GROUP_SHARES.some((k) => first[k] !== e[k])
+    )
+      bad(`${where}: group_event_id ${str(e, "group_event_id")} is no first event of the same result`);
+  }
   // A placement moves a standing decision within the report; a correction fixes the count of a decision or a placement vote; a hold-undone takes a hold-over back (SPEC §5).
   const kind = e["event_kind"];
   const aims = e["target_event_id"];

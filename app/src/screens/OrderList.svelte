@@ -124,6 +124,10 @@
       order: 1;
       flex-basis: 100%;
     }
+    /* Words start under the title; a button has its own padding. */
+    .about:has(> :global(.meta)) {
+      padding-inline-start: calc(var(--s-7) + var(--s-6));
+    }
     .order li:has(> .about) > .title {
       flex-basis: 0;
     }

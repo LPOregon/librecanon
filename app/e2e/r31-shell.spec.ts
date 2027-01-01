@@ -90,6 +90,8 @@ test("a toast from before the meeting moved on goes with the move @timing", asyn
   await page.getByRole("button", { name: "Start meeting", exact: true }).click();
   const meeting = page.getByRole("region", { name: "Meeting", exact: true });
   await expect(meeting).toBeVisible();
+  const next = meeting.getByRole("button", { name: /^Next: #/ });
+  await next.click();
   await page
     .getByRole("button", { name: /^More about/ })
     .first()
@@ -98,7 +100,7 @@ test("a toast from before the meeting moved on goes with the move @timing", asyn
   const toast = page.locator(".toast");
   await expect(toast).toHaveText("Link copied.");
   await page.waitForTimeout(1500);
-  await meeting.getByRole("button", { name: "Next item" }).click();
+  await next.click();
   // Well inside the six seconds it would otherwise stand.
   await expect(toast).toHaveCount(0, { timeout: 2000 });
 });

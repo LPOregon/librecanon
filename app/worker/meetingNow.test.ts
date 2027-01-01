@@ -58,7 +58,7 @@ describe("the item before the committee", () => {
       for (const as of [PAT, SAM, ALT, CHAIR, ADMIN]) {
         const response = await get(as);
         expect(response.headers.get("cache-control")).toBe("private, no-store");
-        expect(await response.json()).toEqual({ item: "B" });
+        expect(await response.json()).toEqual({ item: "B", last: 0 });
       }
       for (const as of [STRANGER, OTHER_CHAIR, ""]) expect([401, 403]).toContain((await get(as)).status);
     }
@@ -66,6 +66,21 @@ describe("the item before the committee", () => {
     expect((await put(null)).status).toBe(201);
     expect(await (await get(PAT)).json()).toEqual({});
     expect(await stored()).toEqual([]);
+  });
+  it("names the set's own newest event, so a reader whose item stays the same knows the record moved", async () => {
+    const event = (set: string, proposal: string) =>
+      t.db
+        .prepare(
+          "INSERT INTO status_events (set_id, proposal_id, status_id, recorder_name, created_at) VALUES (?, ?, 'x', 'Pat', ?) RETURNING id",
+        )
+        .bind(set, proposal, NOW)
+        .first<{ id: number }>();
+    await put("A");
+    const mine = await event("mini", "B");
+    await event("other", "Z");
+    expect(await (await get(PAT)).json()).toEqual({ item: "A", last: mine!.id });
+    await put(null);
+    expect(await (await get(PAT)).json()).toEqual({});
   });
   it("changes nothing in the snapshot", async () => {
     const snapshot = async () => (await get(PAT, "/api/snapshot")).text();
@@ -104,7 +119,7 @@ describe("the item before the committee", () => {
   });
   it("stops showing 12 hours after it was last sent", async () => {
     await put("A");
-    expect(await (await get(PAT, undefined, "2026-03-01T23:59:00.000Z")).json()).toEqual({ item: "A" });
+    expect(await (await get(PAT, undefined, "2026-03-01T23:59:00.000Z")).json()).toEqual({ item: "A", last: 0 });
     expect(await (await get(PAT, undefined, "2026-03-02T00:00:01.000Z")).json()).toEqual({});
   });
   it("refuses a read for a set that does not exist, and a stray parameter", async () => {

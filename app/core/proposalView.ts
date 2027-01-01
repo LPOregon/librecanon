@@ -209,14 +209,12 @@ export function standingState(p: SnapProposal): StateEvent[] {
 }
 
 /** The highest event id on the record, 0 for none: every kind of event counts. */
-export function newestEvent(set: SetSnapshot): number {
-  let last = 0;
-  for (const p of set.proposals) {
-    const votes = [...p.statusHistory, ...(p.placementHistory ?? [])];
-    for (const e of [...votes, ...p.considerationHistory, ...p.stateHistory, ...votes.flatMap((v) => v.corrections ?? [])])
-      last = Math.max(last, Number(e.id));
-  }
-  return last;
+export const newestEvent = (set: SetSnapshot): number => set.proposals.reduce((last, p) => Math.max(last, newestOn(p)), 0);
+/** The same for one proposal. */
+export function newestOn(p: SnapProposal): number {
+  const votes = [...p.statusHistory, ...(p.placementHistory ?? [])];
+  const all = [...votes, ...p.considerationHistory, ...p.stateHistory, ...votes.flatMap((v) => v.corrections ?? [])];
+  return all.reduce((last, e) => Math.max(last, Number(e.id)), 0);
 }
 
 export type Latest = { p: SnapProposal; id: number; label: string; date?: string; placement?: true };

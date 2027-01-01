@@ -49,6 +49,7 @@
     "cycle",
     "convention",
     "report_order",
+    "agenda_order",
     "minority_report",
     "documents",
     "statuses",

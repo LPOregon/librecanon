@@ -27,7 +27,7 @@
   import MeetingBar from "../MeetingBar.svelte";
   import MeetingMinutes, { isCopied } from "../MeetingMinutes.svelte";
   import { echoMeeting, followMeeting, keepMeeting, keptMeetings, meetingKey, newMeeting, presentIn } from "../meeting";
-  import { isAhead, leftToDecide, minutesOf, minutesText, readMeeting, type Meeting } from "../../core/meeting";
+  import { isAhead, minutesOf, minutesText, readMeeting, type Meeting } from "../../core/meeting";
   import { isWorkerSnapshot, type SetSnapshot, type SnapProposal } from "../../core/snapshot";
   import { firstSession, mayComment, mayPropose, pendingResume, session, sessionUnknown } from "../../core/session";
   import { SAMPLE } from "../../core/sample";
@@ -1002,7 +1002,8 @@
     if (unsaved()) return;
     askStart = null;
     const { until: _, ...rest } = m;
-    keep({ ...rest, cur: leftToDecide(set, m, new Date().toLocaleDateString("en-CA"), $snapshot ?? undefined)[0] ?? null });
+    // Where it stopped, unless that item has closed since (an amendment folded in on ending).
+    keep({ ...rest, cur: set.proposals.some((p) => p.id === m.cur && p.state === "open") ? m.cur : null });
     void toBar();
   };
   let startButton = $state<HTMLButtonElement>();

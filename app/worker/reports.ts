@@ -24,8 +24,13 @@ import {
   type Ctx,
 } from "./writeKit";
 
-/** POST /api/report-order {set, expected, order}: the chair of the set (or an admin) sets `report_order` in the set's config, and nothing else (SPEC §5). */
-export async function reportOrder(ctx: Ctx): Promise<Response> {
+/**
+ * POST /api/report-order and POST /api/meeting-order {set, expected, order}: the chair of the set (or an admin) sets `report_order`, or
+ * `agenda_order` for what is still to decide, in the set's config, and nothing else (SPEC §5).
+ */
+export const reportOrder = (ctx: Ctx): Promise<Response> => saveOrder(ctx, "report_order", "report-order");
+export const meetingOrder = (ctx: Ctx): Promise<Response> => saveOrder(ctx, "agenda_order", "meeting-order");
+async function saveOrder(ctx: Ctx, key: "report_order" | "agenda_order", action: "report-order" | "meeting-order"): Promise<Response> {
   const { db, member, body } = ctx;
   const { set, expected, order } = body;
   if (typeof set !== "string" || !SET_ID.test(set)) return refuse(400, "bad-request");
@@ -37,12 +42,12 @@ export async function reportOrder(ctx: Ctx): Promise<Response> {
   return patchConfig(
     ctx,
     set,
-    ["report_order"],
-    { report_order: expected ?? undefined },
-    { report_order: order },
+    [key],
+    { [key]: expected ?? undefined },
+    { [key]: order },
     {
       guard: guard(db, may[0], ...may[1]),
-      log: () => auditRows(db, ctx.now, member.fingerprint, "report-order", { set }),
+      log: () => auditRows(db, ctx.now, member.fingerprint, action, { set }),
       still: () => holds(db, may),
     },
   );

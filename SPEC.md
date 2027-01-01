@@ -929,45 +929,86 @@ links back to the text, where the bar is.
       is followed by the item's document, in brackets. It ends with “Decided: 9 (4 today)”, on the title's row:
       all that stand decided and how many of them today, a link to the Decided filter. The item is marked in the
       list and on its page. An item the reader's copy of the record does not have shows no line.
-    - It follows the bar: a result or a hold-over moves it with the chair, a held item leaves no trace on it
-      (its own note says until when), and **End meeting** removes it. Signing out leaves the line up until the
+    - It follows the bar, and only the chair's own going to an item moves it: nothing shows until the chair first
+      goes to one. Where the item stands is read from the record, so the line says what became of it while the
+      bar stays there (**Going on**): “Just decided: #4.2 Title · Recommended, without objection” while that is the
+      set's newest result and was recorded today, and “Held over until 4 Feb 2027: #4.2 Title” on the day it was
+      put off. Gone back to later, a decided item reads “Before the committee now: #4.2 Title · Recommended”. One
+      result for several reads “Just decided: #4, #7, #9 · Recommended, without objection”, each number a link.
+      The mark on the item's row and page says the same, but for a held item, whose row says so already. **End
+      meeting** removes the line. Signing out leaves the
+      line up until the
       meeting ends or 12 hours pass. Demoting or removing a chair of the set takes it down. Two chairs of one
       set share one line; the later send wins.
     - The reader asks every 30 seconds while the page is in view, and reads the record again when the item
-      changes. While a meeting is on, pages that follow the record keep reading it every 10 seconds.
-    - The bar sends the item when it changes and when it comes up, after it has stood a second (at once when
+      or the set's newest event, which the answer names, changes: the item stays the same when it is decided.
+      While a meeting is on, pages that follow the record keep reading it every 10 seconds.
+    - The bar sends the item, where it has one, when it changes and when it comes up, after it has stood a
+      second (at once when
       the meeting ends). A send that fails is tried once more after 10 seconds, and nothing about it reaches
       the chair. A bar coming up on a meeting started on an earlier day sends nothing until the chair moves.
       The list of a meeting ended that day sends the take-down again when it comes up or is dismissed; an
       older list sends nothing, since the line may by then be another chair's.
   - **What the bar shows.** “Also on this passage” names the others there with their standing, each a jump. The
     count and **List of items** both open the agenda, scrolled to the current
-    item. Picking the current item there, or closing the editor, brings that item back into view. **Next** and
-    **Previous** (spoken "Next item", "Previous item") walk the whole agenda, decided and held-over items
-    included and marked as such; Next does not wrap, and on the last item the bar says how many earlier items
-    are left, or "Nothing is left to decide." While the current item can be amended its step links to
+    item. Picking the current item there, or closing the editor, brings that item back into view. **Next: #7** names
+    the item it goes to: the first still to settle after the current one, else the first passed over, never one
+    decided or held over; it is gold once the current item is settled or there is none, and absent, with
+    "Nothing is left to decide.", when no other is left. **Previous** (spoken "Previous item") walks the whole
+    agenda, decided and held-over items included. While the current item can be amended its step links to
     **Another version** (spoken "Propose another version"); on another item's note its result buttons are
     preceded by "This is #4.2, not the item in the bar." Every write from the meeting is dated the chair's own
     day. Where the current item competes with others, the text draws its version, so the committee sees the
     words it is voting on. The step leaves out "The wording is frozen.", since the wording can be changed at
     the table.
   - **Agenda.** Every open, undecided item whose ancestors are open and not decided against, less those held
-    over past today unless the vote is open or the item amends an amendment. Top-level items in the set's
-    `report_order` come first, in that order; the rest follow by document order, then place in the text,
-    amendments before their proposal, items with no place last. It is fixed at the start; an item that comes
-    up meanwhile joins it, and none is dropped or moved. An item left undecided at the end is therefore on the
+    over past today unless the vote is open or the item amends an amendment. Top-level items come in the
+    chair's order for the meeting (`agenda_order`) first, then in the set's `report_order`; the rest follow by
+    document order, then place in the text, amendments before their proposal, items with no place last. An item
+    that comes up during the meeting joins it, and none is dropped. Only a new order from the chair moves
+    anything: a running meeting takes it at once, what is already settled in front, and stays on its item. A tab
+    takes it only from a record newer than the one the meeting's order came from, so two tabs never write it
+    back and forth. An
+    item left undecided at the end is therefore on the
     next meeting's agenda without a hold, and the bar's **Hold over** form says so (#189).
+  - **The chair's order (#212).** **Set meeting order**, on the list's **Next meeting** filter, for the chair and
+    an admin: a sheet with the agenda's top-level items, each naming the amendments that come before it, moved as
+    in Set report order. `POST /api/meeting-order {set, expected, order}` writes `agenda_order` only, through the
+    same validator, role check and stale-read `409`. Saving keeps what is still on the agenda, so a decided,
+    withdrawn or held item leaves the order, and one that comes back follows the ordered ones. **Document order**
+    fills the draft with the order there would be without it, and saving that stores an empty list. Everyone who
+    sees **Next meeting** sees the order, and **Copy list** follows it. New term drops it.
   - **One step.** The bar holds the chair's step for the current item, and that item's note and amendment row
     do not repeat it. An item whose vote is not open takes a result directly, because the committee is looking
     at the wording: no Open the vote, no date and no ballot field, and no Close the vote. An amendment to a
     decided proposal still needs **Open the vote** first, since that is what reopens the proposal.
-  - **Going on.** A result or a hold-over goes on to the next item still to settle once it is confirmed saved,
-    or, when its answer was lost, once the record shows exactly what was sent. Agreed wording stays on the
-    item, which is still to be decided; on the current item **Record as agreed wording** is the change card's
-    first and gold button, because at a meeting that is what the chair types for. An adopted amendment also
-    stays, and is folded when the chair leaves it (Next, Previous, a jump, Undo of another item or End), so
+  - **Going on.** The bar starts on no item ("17 left to decide."), or on the one the meeting was started on, and
+    only the chair moves it (#212). After a result or a hold-over, once it is confirmed saved or, when its answer
+    was lost, once the record shows exactly what was sent, the bar stays on that item until the chair presses
+    Next or picks another. **Resume meeting** takes up the item it stopped on. Agreed wording leaves the item
+    still to be decided; on the current item **Record as agreed wording** is the change card's
+    first and gold button, because at a meeting that is what the chair types for. An adopted amendment
+    is folded when the chair leaves it (Next, Previous, a jump, Undo of another item or End), so
     that a misclick can be undone before the words move. A refused fold is said once with **Fold in**, and
     leaving again goes on.
+  - **Several at once (#212).** In the open **List of items** the chair ticks what the committee took in one go.
+    Only what the bar could take a plain result on has a box: a top-level proposal, undecided and not held over,
+    with no amendment to settle first and no declared minority report. From two ticked, the list's foot offers
+    the results they all can have (“Record for 3 items:”, or “These items have no result in common.”), then the
+    same form as for one: a reason where they are turned down, the same on each, and the manner or one count. Two
+    that change the same words, or one that clashes with the report, are named first, with **Record anyway**.
+    - `POST /api/status-group {set, items: [{number, expectedRev, last}], status, date?, note?, tally? |
+      withoutObjection | consensus}`, 2 to 40 items, the chair only. One transaction: each proposal gets its own
+      event, and the others name the first (`group_event_id`). `last` is the newest event the page shows on the
+      item. If anything was recorded on one since (a result, a hold, a vote closed), or it was reworded or had
+      an amendment's vote opened, nothing is recorded (`409 group-changed`, `problems` the ids):
+      “Nothing was recorded: #7 changed since the list was read.”
+    - The bar stays on its item when that was not ticked; otherwise, and when it had none, it stands on the first
+      of them. History says “Taken together with #4, #9”, and so does the line for the minutes, in brackets. The
+      Report, the interim report and editions do not.
+    - **Undo** takes back the whole result in one write, each as “Recorded in error”
+      (`POST /api/status-group/undo {set, group, date?}`), while it stands on every one of them (`409
+      group-changed`). Each can also be reopened by itself.
   - **Undo** reaches only the last thing recorded from the bar. A hold-over is taken back (below), and the
     item is on the agenda again, while no later hold-over, agreed wording or decision has been recorded. A
     decision is reached while it stands, is not folded and nothing later (a hold-over, an agreed wording) has
@@ -977,7 +1018,8 @@ links back to the text, where the bar is.
   - **Unsent typing** refuses Start, Resume, Next, Previous, a jump, Undo, End, a hold-over and every result
     with "Propose or discard your change first." Words typed in the bar's own form refuse Next, Previous, a
     jump, Undo and End with "Record what you typed, or press Back, first."; an open form with nothing typed
-    does not.
+    does not. Words typed in the form for several refuse closing the list too; words typed on the bar's item are
+    kept under the list, and refuse one result for several that includes that item.
   - **For the minutes.** **End meeting** puts a list above the text, one line per item, read from the record
     between the start and the end, not from what was pressed. Above the items the chair may type one line,
     “Present, and who took the chair”: plain text, 500 characters, first under the heading in **Copy for the
@@ -1804,6 +1846,7 @@ type SetConfig = {
   convention?: { name: string; date: string };   // shown to members; drives the "Next:" line (§11)
   source?: string;
   report_order?: string[];         // chair-set package consideration order (§5)
+  agenda_order?: string[];         // the chair's order for what is still to decide (§5, The chair's order)
   minority_report?: { allowed?: boolean; min_signers?: number; basis?: string };  // per-set override (§5)
   statuses: StatusDef[]; template: TemplateEntry[];       // §5
   committee_rules?: { recommendation?: Rule; quorum?: Rule };  // body-specific guidance, not calculations
@@ -1834,6 +1877,7 @@ type Recorded = {
   roll?: Array<{ member: string; vote: "yes" | "no" | "abstain" | "absent" }>;
   withoutObjection?: boolean; consensus?: boolean; asAmended?: boolean; reconsiders?: string;   // stringified target status_events.id from reconsiders_event_id (§5)
   boundRev?: number;               // immutable proposal_revisions.rev bound by this decision/consideration (§5)
+  together?: { group: string; with: string[] }; // one result for several (§5): group_event_id, and the other proposals' ids
   wording?: {
     boundRev: number;
     baseShas: Record<string, string>;   // docId → baseSha at boundRev across all affected documents (§5)
@@ -1930,12 +1974,15 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
     `event_kind` (Closed lists, below), `bound_rev`,
     `from_rev`, `recorder_fingerprint`, `recorder_name`, `recorded_date`, `note`, `ballot`, `tally_json`,
     `roll_json`, `without_objection`, `consensus`, `as_amended`, `reconsiders_event_id`, `target_event_id`,
-    `placement`, `carried`, `question`, `held_to`, `created_at`.
+    `placement`, `carried`, `question`,
+    `group_event_id`, `held_to`, `created_at`.
     - `bound_rev`, where set, names an existing revision. The schema requires it on `consider`,
       `return_to_drafting`, `agree` and `placement` events. The status endpoint also sets it on every decision
       (`decided = true`), but the schema and a restore accept a decision without one.
     - `reconsiders_event_id` is a foreign key to the reconsidered `status_events.id`, serialized as the string
       `Recorded.reconsiders` in `Snapshot`.
+    - `group_event_id` is a foreign key to `status_events.id`, set on a decision recorded for several proposals at
+      once (§5, Several at once), on each of its events after the first, which they name. Null on every other event.
     - `target_event_id` is a foreign key to `status_events.id`, set on `placement`, `correction`, `hold-undone` and
       `outcome` events and only on them.
     - A `placement` event, and no other, has `placement` (`'primary' | 'reserve' | 'cut'`), `carried` (0 or 1)
@@ -2069,7 +2116,8 @@ endpoints are:
   `correction`, `rationale`, `rationale/accept`, `rationale/decline`, `rebase`, `fold`, `withdraw`, `assign`,
   `hold-over`, `hold-over/undo`, `alternatives` and `minority-report`;
 - `/api/comment` (and `/withdraw`), `/api/passage-ideas`, `/api/wording-suggestions` and their action routes;
-- `/api/status`, `/api/report-order`, `/api/editions`, `/api/members`, and the admin mutations.
+- `/api/status`, `/api/status-group` and its undo, `/api/report-order`, `/api/meeting-order`, `/api/editions`,
+  `/api/members`, and the admin mutations.
 
 `/api/rankings`, `/api/meeting`, `/api/review`, the machine-review settings and `reveal`'s log row write outside
 the record and leave `data_version` alone.
@@ -2207,6 +2255,9 @@ Rules for every write:
     passed over); for a `hold-undone` event, a
     `held-over` event that no other event has taken back.
   - A `held-over` event has a `held_to` date no earlier than its recorded date, and a note.
+  - A `group_event_id` is on a decision of a top-level proposal only, and names an earlier decision, on another
+    proposal and fewer than 40 events back, that names none and has the same set, status, date, manner and
+    count. No proposal is in one group twice.
   - An admin log row has a UUID, a time no more than a day ahead of the restore, a listed action, positive ids
     and roster names, a set id of at most 40 characters, and a `detail` of one line of at most 210 (UTF-16
     units). The archive's `exportedAt` is a moment, since the restore's log row repeats it.
@@ -2358,7 +2409,7 @@ one not on the list), forgets that selection and the Proposals list's search and
      changes several places, **Also changed by**, each with its own standing and the places shared); one filed for
      somebody else says “Suggested by …” beside the author (never on a redacted instance, §20); one the committee
        decided against shows the decision's reason on one line; one carried over says “Carried over from 2027
-       (#S)”; the meeting's item says **Before the committee now**.
+       (#S)”; the meeting's item says **Before the committee now**, or **Just decided** (§5, Members' line).
      - A row says **Report item N**, the number Reports prints, only where the saved report order names it or
        what it amends.
    - **Filter chips.** They are filters and need not add up to All: an amendment folded into its proposal, or one
@@ -2373,7 +2424,7 @@ one not on the list), forgets that selection and the Proposals list's search and
      | **All** | Every proposal in the cycle shown. |
      | **Awaiting decision** | What Reports counts as still to decide (item 6 below): nothing held over to a later day, and nothing under an item already settled. |
      | **Mine** | Proposals and amendments filed under the reader's roster name, withdrawn ones left out; another person's amendment to one of them is theirs. Names are what the snapshot shows, so it is empty on a redacted instance, and a signed-out reader's kept choice falls back to All. |
-     | **Next meeting** | The agenda a meeting started now would have, in its order (§5), and under it “Held over to a later day” with each item's date and reason. **Copy list** copies one line an item. |
+     | **Next meeting** | The agenda a meeting started now would have, in its order (§5), and under it “Held over to a later day” with each item's date and reason. **Copy list** copies one line an item. The chair and an admin have **Set meeting order** there. |
      | **Decided** | Open proposals with a standing decision, so none in a closed cycle, grouped by that decision's date, newest first, in place of the article groups. Nothing nests, so an amendment sits under its own decision's date. |
      | **Held over** | What Reports lists under “Held over”: held to a later day and still undecided. |
      | **Updated** | Changed since this browser last saw them (opened, or as they stood at its first visit): every row that carries the "Updated" mark (§9), a withdrawn one included. Opening a row clears its mark, so it has left the view on return. |
@@ -3771,7 +3822,8 @@ Each of these is for a current role in the specified set in every visibility mod
   rankings and the caller’s own lists to any set role or admin.
 - **The meeting:** `POST /api/meeting {set, item}` (the set's chair only; `item` a filed proposal of the set,
   or `null` to take it down) keeps the one row per set of `meeting_now`: proposal and time, no name.
-  `GET /api/meeting?set=` answers `{item}` or `{}` to any set role or admin, and `{}` once the row is 12 hours
+  `GET /api/meeting?set=` answers `{item, last}` (`last`: the id of the set's newest event) or `{}` to any set
+  role or admin, and `{}` once the row is 12 hours
   old, so a laptop shut without **End meeting** stops showing. The row is outside the record like rankings: no
   `data_version` change, not in the snapshot, an edition or an archive. Restore, New term, clearing the
   roster, deleting the set and demoting or removing a chair remove it.
@@ -4334,7 +4386,7 @@ the fact (`audit_log`, §7; limits in §20).
   | `set-admin` | `on` or `off` |
   | `rename` | `to <new name>` (the target is the name before) |
   | `clear-set` | how many roles ended |
-  | `re-address`, `reveal`, `report-order`, `delete-set` | none |
+  | `re-address`, `reveal`, `report-order`, `meeting-order`, `delete-set` | none |
   | `settings`, `committee-settings` | the fields whose value changed; for `visibility` also what it was and became, and `machine review off` when going private ends it |
   | `review-settings` | the fields that changed, `enabled on` or `off`, `third-party consent` when the save records it |
   | `import-set` | `founding chair` when a founding grant takes the chair, the documents whose text changed, and `the configuration` when a set's config did; `no change` for none. Those past the limit are counted (`and 3 more`) |
@@ -4818,7 +4870,8 @@ it writes them, and fails a scenario that misses its `expect`.
   reopening, correcting a count; refusals, lost answers and a record that moves under an open form), the Report's
   standing line and each blocker in `e2e/reports.spec.ts`, unit tests for `core/chairStep.ts` and for `standingOf`
   in `core/report.ts`, and the same writes against the real Worker in `e2e/backend/backend.spec.ts`.
-- **Meeting:** `e2e/meeting.spec.ts` (a whole agenda walked at desktop width and at 360 px and its list for the
+- **Meeting:** `e2e/meeting.spec.ts` (the chair's order taken by a running meeting, one result for several with its
+  Undo and refusals, and a whole agenda walked at desktop width and at 360 px and its list for the
   minutes, Undo, a refused fold, lost answers, unsent typing, two tabs, Resume meeting, what the bar must not
   cover), unit tests for `core/meeting.ts`, and a walk over two documents against the real Worker in
   `e2e/backend/backend.spec.ts`.
@@ -5319,9 +5372,11 @@ refused value is `400 invalid-settings`.
   document ids and file names, takes each text from the stored document and writes no new base text; the config's own metadata
   (titles, kinds, rules) updates. Adding a document needs the files, and an import never removes one, since proposals may rest
   on it.
-- **Report order.** An import keeps the stored `report_order` and report numbers unless the uploaded config sets
-  `report_order`, so re-importing an offline `config.yml` does not erase the order the chair set in the app. The chair's
-  `POST /api/report-order` (§5) writes through the same validator and stale-read guard.
+- **The chair's orders.** An import keeps the stored `report_order`, `agenda_order` and report numbers unless the
+  uploaded config sets them, so re-importing an offline `config.yml` does not erase an order the chair set in
+  the app. The
+  chair's `POST /api/report-order` and `POST /api/meeting-order` (§5) write through the same validator and
+  stale-read guard.
 
 ### Visibility
 
@@ -6800,7 +6855,8 @@ Formal consideration and substantive decisions bind `bound_rev` plus blank data 
 **A meeting (localStorage)**
 
 - A meeting (§5) is kept as `librecanon/meeting/<activityOwner>/<set>`: the proposal numbers on its agenda,
-  the current one, and the event ids it began at, last recorded and ended at, and the one line the chair typed
+  the current one, the chair's order as it last took it and the revision that came from, the event ids it began
+  at, last recorded and ended at, and the one line the chair typed
   for who was present (at most 500 characters; it can hold names); no wording. Dismissing its list, or starting
   another meeting, removes it.
 - Sign-out leaves it, so a chair who signs out at a recess finds the meeting and its list on signing in again.

@@ -154,6 +154,22 @@ export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefin
   return { kind: "closed", reopens };
 };
 
+/**
+ * The results the chair can record on `p` along with other proposals, in one go (SPEC §5, Several at once); none where the bar could not take
+ * a plain result on it now. Never an amendment, whose result folds, nor a declared minority report.
+ */
+export const groupOutcomes = (set: SetSnapshot, p: SnapProposal): StatusDef[] => {
+  if (p.parentId !== undefined || p.minorityReport) return [];
+  const step = stepOf(set, p, "chair", true);
+  return step.kind === "open" && !step.reopens.length ? step.outcomes : [];
+};
+
+/** The results every one of `items` can take. */
+export const sharedOutcomes = (set: SetSnapshot, items: SnapProposal[]): StatusDef[] => {
+  const [first = [], ...rest] = items.map((p) => groupOutcomes(set, p));
+  return first.filter((s) => rest.every((next) => next.some((x) => x.id === s.id)));
+};
+
 /** The public lines of a note: the chip, what stands now, and what happened before, oldest first. No names: the full record says who.
  *  `meeting`: for the chair's current item, whose wording the committee can still agree, so it is not called frozen. */
 export const recordLines = (

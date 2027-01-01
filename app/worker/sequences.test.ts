@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import * as fc from "fast-check";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { OUTCOME_NOTES, outcomeTarget } from "../core/closedYear";
-import { amendable, askable, stepOf, votedBelow } from "../core/chairStep";
+import { amendable, askable, groupOutcomes, sharedOutcomes, stepOf, votedBelow } from "../core/chairStep";
 import { isDecided, placementOf, standingDecision } from "../core/decision";
 import { freezeEdition, nextEditionSlug, publishableMinority } from "../core/edition";
 import { buildFileText, effectiveText, newBaseText, retypable } from "../core/edit/draft";
@@ -22,7 +22,7 @@ import { rankGrid, rankingDraft, rankingList, rankingVote } from "../core/rankin
 import { redactSnapshot } from "../core/redact";
 import { fingerprint } from "../core/members";
 import { declarable, isNoChange } from "../core/minority";
-import { agendaOf, undoable } from "../core/meeting";
+import { agendaOf, lastOfResult, orderedTops, orderToKeep, standingGroup, textOrder, undoable } from "../core/meeting";
 import { closeRows, ratifyStatuses } from "../core/newTerm";
 import {
   acceptable,
@@ -35,7 +35,7 @@ import {
   type PassageRecord,
 } from "../core/passageIdeas";
 import { offersOn, type Offered } from "../core/proposalActions";
-import { competingChoices, eligibleStatuses, inParent, reopensAbove, replacedBy } from "../core/proposalView";
+import { competingChoices, eligibleStatuses, inParent, newestOn, reopensAbove, replacedBy } from "../core/proposalView";
 import {
   leftOut,
   notRecommended,
@@ -123,9 +123,9 @@ const access: AccessClient = {
 const kit = writeKit(() => t.db);
 /** The routes that write an admin log row (SPEC §10). A restore goes through `kit.restore`, and the restore command looks for its row. */
 const LOGGED =
-  /^\/api\/(members|report-order|admin\/(settings|committee-settings|review-settings|import-set|import-document|delete-set|new-term))$/;
+  /^\/api\/(members|report-order|meeting-order|admin\/(settings|committee-settings|review-settings|import-set|import-document|delete-set|new-term))$/;
 /** Of those, the ones that log only a value that changed: whether one did is read from the database itself. */
-const BY_VALUE = /^\/api\/(report-order|admin\/(settings|committee-settings|review-settings))$/;
+const BY_VALUE = /^\/api\/(report-order|meeting-order|admin\/(settings|committee-settings|review-settings))$/;
 const settingsHeld = async () =>
   canon(
     await Promise.all(
@@ -163,6 +163,7 @@ const ELSEWHERE: Record<string, string> = {
  * one of these that no sequence gets through fails the test.
  */
 const ACTIONS = [
+  ...["record one result for", "take back the one result for"],
   ...["file a proposal", "amend", "comment on", "take back a comment on", "review"],
   ...["open the vote on", "close the vote on", "reopen", "hold over", "take back the hold on", "fold in", "correct the count on"],
   ...["record recommended on", "record not-recommended on", "record ratify on", "record adopted on", "record rejected on"],
@@ -174,7 +175,14 @@ const ACTIONS = [
   ...["suggest on", "withdraw a suggestion on", "dismiss a suggestion on", "accept a suggestion on", "place and accept a suggestion on"],
   ...["suggest on idea", "withdraw a suggestion on idea", "dismiss a suggestion on idea", "accept a suggestion on idea"],
   ...["place and accept a suggestion on idea", "offer a suggestion on", "record a suggestion on"],
-  ...["rank the package", "set the report order", "publish the draft", "publish the final", "publish the supplement"],
+  ...[
+    "rank the package",
+    "set the report order",
+    "set the meeting order",
+    "publish the draft",
+    "publish the final",
+    "publish the supplement",
+  ],
   ...["take up", "end the meeting", "move the meeting", "add", "remove", "make", "close the cycle"],
   ...["import a changed text", "import the configuration", "import the set again", "import the set with a changed text", "seed"],
   ...["change the settings", "change the committee settings", "turn machine review on"],
@@ -457,6 +465,19 @@ async function checkRecord(model: Model) {
   for (const p of cycleProposals(set, set.config.cycle))
     for (const c of p.comments.filter((c) => c.body))
       expect(full.includes(c.body), `the full record leaves out a comment on #${p.id}: ${c.body}\n${where()}`).toBe(true);
+  const order = (set.config["agenda_order"] ?? []) as string[];
+  expect(new Set(order).size, `the meeting order names a proposal twice\n${where()}`).toBe(order.length);
+  // One result for several is the same result on each, names the others, and is never an amendment's.
+  for (const p of set.proposals)
+    for (const e of p.statusHistory.filter((x) => x.together)) {
+      const others = e.together!.with.map((id) =>
+        set.proposals.find((x) => x.id === id)?.statusHistory.find((x) => x.together?.group === e.together!.group),
+      );
+      const resultOf = (x: typeof e | undefined) => [x?.status, x?.date, x?.by, x?.tally, x?.consensus];
+      expect(p.parentId, `#${p.id}, an amendment, is decided with others\n${where()}`).toBeUndefined();
+      expect(others.length, `#${p.id} is decided together with nothing\n${where()}`).toBeGreaterThan(0);
+      for (const same of others) expect(resultOf(same), `#${p.id}'s result is not its group's\n${where()}`).toEqual(resultOf(e));
+    }
   // What the app serves: one person a step, in turn, so every role reads it over a run.
   const reader = model.people[model.log.length % model.people.length]!;
   const before = assembled;
@@ -1328,6 +1349,65 @@ const reportOrder = (pick: number) =>
       `the package is not in the order set\n${m.log.join("\n")}`,
     ).toEqual(order);
   });
+/** Ticked in the meeting's list, one result for all of them; then, in every other run, the bar's one Undo. */
+const several = (pick: number) =>
+  new Command("several", [pick], async (m) => {
+    const set = await read();
+    const open = set.proposals.filter((p) => groupOutcomes(set, p).length);
+    if (open.length < 2) return count("several: nothing to do");
+    const items = shuffled(open, pick >> 3).slice(0, 2 + (pick % 2));
+    const outcomes = sharedOutcomes(set, items);
+    if (!outcomes.length) return count("several: nothing in common");
+    const { id: status } = outcomes[(pick >> 1) % outcomes.length]!;
+    const chair = chairOf(m).email;
+    const ids = items.map((p) => p.id);
+    const manner = pick % 2 ? { consensus: true } : { tally: { yes: 3, no: 1, abstain: 0 } };
+    const asked = items.map((p) => ({ number: p.number, expectedRev: p.revision, last: newestOn(p) }));
+    const body = { set: SET, items: asked, status, date: DAY, ...manner };
+    await send(m, "several", [{ as: chair, label: `record one result for #${ids.join()}`, path: "/api/status-group", body }], 0);
+    const said = () => m.log.join("\n");
+    const after = await read();
+    const entry = standingDecision(
+      after,
+      after.proposals.find((p) => p.id === ids[0])!,
+    )!;
+    expect(standingGroup(after, entry), `the result is not one for all that were ticked\n${said()}`).toEqual(ids);
+    if ((pick >> 2) % 2) return;
+    const undo = undoable(after, { since: 0, items: ids, cur: null, last: lastOfResult(after, entry) });
+    expect(undo?.group?.items, `Undo does not reach the whole result\n${said()}`).toEqual(ids);
+    const back = { set: SET, group: Number(undo!.group!.id), date: DAY };
+    const label: Label = `take back the one result for #${ids.join()}`;
+    await send(m, "several", [{ as: chair, label, path: "/api/status-group/undo", body: back }], 0);
+    const now = await read();
+    for (const id of ids)
+      expect(
+        isDecided(
+          now,
+          now.proposals.find((p) => p.id === id)!,
+        ),
+        `#${id} still decided\n${said()}`,
+      ).toBe(false);
+  });
+/** The sheet "Meeting order": what is still to decide as the chair has it, or back to the text's. */
+const meetingOrder = (pick: number) =>
+  new Command("meetingOrder", [pick], async (m) => {
+    const [set, day] = [await read(), DAY];
+    const tops = orderedTops(set, day).map((x) => x.id);
+    if (!tops.length) return count("meetingOrder: nothing to do");
+    const before = agendaOf(set, day);
+    const order = pick % 4 ? shuffled(tops, pick >> 2) : textOrder(set, tops, day);
+    const stored = Array.isArray(set.config["agenda_order"]) ? (set.config["agenda_order"] as string[]) : null;
+    const body = { set: SET, expected: stored, order: orderToKeep(set, order, day) };
+    await send(m, "meetingOrder", [{ as: chairOf(m).email, label: "set the meeting order", path: "/api/meeting-order", body }], 0);
+    const after = await read();
+    const said = m.log.join("\n");
+    expect(
+      orderedTops(after, day).map((x) => x.id),
+      `the meeting is not in the order set\n${said}`,
+    ).toEqual(order);
+    // The order changes what comes when, never what is on.
+    expect(agendaOf(after, day).toSorted(), `an order changed what is on the agenda\n${said}`).toEqual(before.toSorted());
+  });
 
 /** The chair's meeting tells the Worker which item is before the committee, or that it ended; everyone on it reads that. */
 const meeting = (pick: number) =>
@@ -1395,12 +1475,13 @@ const configOf = async (): Promise<Record<string, unknown> & { statuses: Array<R
 const importSet = (pick: number, at: number, replace: boolean) =>
   new Command("importSet", [pick, at, +replace], async (m) => {
     const { text: adopted } = (await read()).documents[0]!.base;
-    const { report_order, ...config } = await configOf(); // the file never holds the order the chair set
+    const { report_order, agenda_order, ...config } = await configOf(); // the file never holds the orders the chair set
     const files = [{}, { "bylaws.md": adopted }, { "bylaws.md": reword(adopted, at, replace) }][pick % 3]!;
     const body = { config: JSON.stringify({ ...config, short: `Party ${at}` }), files };
     const label = (["import the configuration", "import the set again", "import the set with a changed text"] as const)[pick % 3]!;
     await send(m, "importSet", [{ as: chairEmail, label, path: "/api/admin/import-set", body }], 0);
-    expect((await configOf())["report_order"], `the import lost the report order\n${m.log.join("\n")}`).toEqual(report_order);
+    const { report_order: report, agenda_order: agenda } = await configOf();
+    expect([report, agenda], `the import lost an order of the chair's\n${m.log.join("\n")}`).toEqual([report_order, agenda_order]);
   });
 
 /** A configuration with one status changed or dropped: refused where the record would read otherwise, and harmless where it is not. */
@@ -1424,7 +1505,7 @@ const reconfigure = (pick: number) =>
 const deleteSet = () =>
   new Command("deleteSet", [], async (m) => {
     const { text: adopted } = (await read()).documents[0]!.base;
-    const { report_order: _, ...config } = await configOf();
+    const { report_order: _, agenda_order: __, ...config } = await configOf();
     m.log.push("chair: delete the set, and import it again");
     const { revision } = await snapshot();
     const refused = await kit.call("/api/admin/delete-set", { set: SET, expectedDataVersion: revision }, chairEmail, deps());
@@ -1597,6 +1678,8 @@ const commands = [
   fc.tuple(n, at, fc.boolean()).map((a) => agreed(...a)),
   n.map(rank),
   n.map(reportOrder),
+  n.map(meetingOrder),
+  n.map(several),
   n.map(meeting),
   n.map(committee),
   n.map(meetingDate),

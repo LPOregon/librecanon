@@ -665,3 +665,14 @@ describe("redactEdition", () => {
     expect(JSON.stringify(redactEdition(e))).not.toContain("approvedBy");
   });
 });
+
+it("keeps which proposals were decided together: numbers, no names", () => {
+  const together = { group: "7", with: ["B", "C"] };
+  const p = proposal({ statusHistory: [{ id: "7", status: "recommended", by: "S-status-by", together }] });
+  const snap = {
+    minorityReport: { allowed: true },
+    sets: [{ id: "x", config: { documents: [], statuses: [] }, documents: [], editions: [], proposals: [p] }],
+  } as unknown as Snapshot;
+  const [entry] = redactSnapshot(snap).sets[0]!.proposals[0]!.statusHistory;
+  expect(entry).toEqual({ id: "7", status: "recommended", by: ANONYMOUS, together });
+});

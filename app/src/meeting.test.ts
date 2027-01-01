@@ -133,11 +133,11 @@ describe("who was present", () => {
   });
 });
 
-test("a meeting started on an item begins there, with the agenda as it stands", () => {
+test("a meeting begins on no item, or on the one it was started on, with the agenda as it stands", () => {
   const file = new URL("../public/data/snapshot.json", import.meta.url);
   const set = (JSON.parse(readFileSync(file, "utf8")) as Snapshot).sets.find((s) => s.id === "birthday-party")!;
   const plain = newMeeting(set, "2026-12-30");
-  expect(plain.cur).toBe(plain.items[0]);
+  expect(plain.cur).toBeNull();
   const third = plain.items[2]!;
   expect(newMeeting(set, "2026-12-30", third)).toEqual({ ...plain, cur: third });
   expect(newMeeting(set, "2026-12-30", "gone")).toEqual(plain);

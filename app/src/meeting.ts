@@ -4,7 +4,7 @@
 import { atom } from "nanostores";
 import { send } from "../core/client";
 import { INVISIBLE } from "../core/edit/paste";
-import { agendaOf, lastEvent, withItem, type Meeting } from "../core/meeting";
+import { agendaOf, lastEvent, orderOf, withItem, type Meeting } from "../core/meeting";
 import { isWorkerSnapshot, type SetSnapshot } from "../core/snapshot";
 import { snapshot } from "../core/state";
 import type { LastResult } from "../core/voteForm";
@@ -138,12 +138,20 @@ function store(key: string, raw: string | null): void {
   }
 }
 
-/** A meeting begun now, at `item` where it was started on one. */
+/** A meeting begun now: at `item` where it was started on one, else on none until the chair goes to one (SPEC §5). */
 export function newMeeting(set: SetSnapshot, today: string, item?: string): Meeting & { present: string } {
   const agenda = agendaOf(set, today, snapshot.get() ?? undefined);
   const at = item !== undefined && set.proposals.some((p) => p.id === item) ? item : undefined;
   const items = at === undefined ? agenda : withItem(set, agenda, at);
-  return { since: lastEvent(set), items, cur: at ?? items[0] ?? null, day: today, present: "" };
+  return {
+    since: lastEvent(set),
+    items,
+    cur: at ?? null,
+    day: today,
+    order: orderOf(set),
+    orderAt: snapshot.get()?.revision ?? 0,
+    present: "",
+  };
 }
 
 /** The item before the committee, as this page last knew it: for the marks on the list and on its page. */

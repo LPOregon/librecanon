@@ -23,3 +23,10 @@ it("refuses a set id that is a reserved word", () => {
   for (const id of ["admin", "constructor"]) expect(said(id)).toContain(`id ${id} is a reserved word`);
   for (const id of ["admins", "constructors", "bylaws"]) expect(said(id)).not.toContain("reserved");
 });
+
+it("refuses a meeting order that names a proposal twice", () => {
+  const said = (agenda_order: unknown) => validateSetConfig({ v: 2, agenda_order }).errors.join("\n");
+  expect(said(["4", "7", "4"])).toContain("agenda_order names a proposal twice");
+  expect(said("4")).toContain("agenda_order must be a list of proposal ids");
+  for (const fine of [["4", "7"], []]) expect(said(fine)).not.toContain("agenda_order");
+});

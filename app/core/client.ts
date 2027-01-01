@@ -546,6 +546,7 @@ const WORDS: Record<string, string> = {
   "parent-decided": "The wording it amends has been decided. Reopen that decision first.",
   "not-considering": "Its vote is not open any more.",
   "not-standing": "That decision no longer stands.",
+  "group-changed": "Something here changed since the list was read. Nothing was recorded.",
   "fold-conflict":
     "Its change overlaps with a later change to the proposal it amends. Reopen it, close the vote, revise it, then decide it again.",
   "not-adopted": "It has not been adopted, so it cannot be folded in.",
@@ -563,7 +564,10 @@ const WORDS: Record<string, string> = {
   "review-unconfirmed": "Reviews are paused until an admin confirms the review service.",
   "review-off": "Machine review is turned off.",
 };
-export const refusalText = (r: Refusal): string => WORDS[r.error] ?? `The change was refused (${r.status}).`;
+export const refusalText = (r: Refusal): string =>
+  r.error === "group-changed" && r.problems?.length
+    ? `Nothing was recorded: ${r.problems.map((id) => `#${id}`).join(", ")} changed since the list was read.`
+    : (WORDS[r.error] ?? `The change was refused (${r.status}).`);
 
 /** Stale-tab guard (SPEC §15): read `/api/version` before a write and refuse when this page is not the deployed engine and formats. */
 async function ensureFresh(current: () => boolean): Promise<void> {
@@ -715,8 +719,8 @@ export async function saveWrite(
   return { kind: "saved", data: out.data };
 }
 
-/** The item before the committee (SPEC §5): null when no meeting is on, or when this person may not know. */
-export async function loadMeetingItem(set: string, fetchImpl: typeof fetch = fetch): Promise<string | null> {
+/** The item before the committee (SPEC §5) and the set's newest event; null when no meeting is on, or when this person may not know. */
+export async function loadMeetingItem(set: string, fetchImpl: typeof fetch = fetch): Promise<{ item: string; last: number } | null> {
   const response = await fetchImpl("/api/meeting?" + new URLSearchParams({ set }), {
     cache: "no-store",
     redirect: "manual",
@@ -726,7 +730,7 @@ export async function loadMeetingItem(set: string, fetchImpl: typeof fetch = fet
   if (response.ok && !response.headers.get("content-type")?.includes("json")) return null;
   if (!response.ok) throw new Error("Couldn’t read the meeting.");
   const data: unknown = await response.json();
-  return isObj(data) && typeof data["item"] === "string" ? data["item"] : null;
+  return isObj(data) && typeof data["item"] === "string" ? { item: data["item"], last: Number(data["last"] ?? 0) } : null;
 }
 
 export type RankingsView = { rankings: Ranking[]; mine: Omit<Ranking, "name"> | null };

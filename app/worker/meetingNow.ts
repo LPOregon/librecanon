@@ -48,13 +48,17 @@ export async function readMeetingItem(request: Request, deps: ReadDeps) {
         `SELECT (EXISTS (SELECT 1 FROM members WHERE fingerprint=?1 AND admin=1)
   OR EXISTS (SELECT 1 FROM member_roles WHERE fingerprint=?1 AND set_id=?2)) AS allowed,
   EXISTS (SELECT 1 FROM sets WHERE id=?2) AS known,
-  (SELECT proposal_id FROM meeting_now WHERE set_id=?2 AND updated_at>?3) AS item`,
+  (SELECT proposal_id FROM meeting_now WHERE set_id=?2 AND updated_at>?3) AS item,
+  CASE WHEN EXISTS (SELECT 1 FROM meeting_now WHERE set_id=?2 AND updated_at>?3)
+    THEN (SELECT id FROM status_events WHERE +set_id=?2 ORDER BY id DESC LIMIT 1) END AS last`,
       )
       .bind(print, set, since)
-      .first<{ allowed: number; known: number; item: string | null }>();
+      .first<{ allowed: number; known: number; item: string | null; last: number | null }>();
     if (!row?.allowed) return refuse(403, "forbidden");
     if (!row.known) return refuse(404, "not-found");
-    return privately(Response.json(row.item === null ? {} : { item: row.item }));
+    // `last`: the bar stays on an item once it is decided, so only a newer event tells a reader to read the record again. The `+` keeps the
+    // query on the ids from the newest down, one row where the set is the busy one, and off the index that holds all of the set's.
+    return privately(Response.json(row.item === null ? {} : { item: row.item, last: row.last ?? 0 }));
   } catch {
     return refuse(503, "unavailable");
   }

@@ -744,15 +744,15 @@ describe("config-only import", () => {
     expect((await doc()).text).toBe("Newer text.\n");
   });
 
-  it("keeps the stored report_order unless the upload sets one, and then replaces it", async () => {
-    expect((await importSet(mini({ config: MINI.replace("template:", 'report_order: ["2", "1"]\ntemplate:') }))).status).toBe(201);
-    const order = async () => JSON.parse(await stored()).report_order;
+  it.each(["report_order", "agenda_order"])("keeps the stored %s unless the upload sets one, and then replaces it", async (key) => {
+    expect((await importSet(mini({ config: MINI.replace("template:", `${key}: ["2", "1"]\ntemplate:`) }))).status).toBe(201);
+    const order = async () => JSON.parse(await stored())[key];
     expect(await order()).toEqual(["2", "1"]);
     expect((await importSet(mini({ config: MINI.replace("Mini Committee", "Renamed Committee") }))).status).toBe(201); // a full import too
     expect(await order()).toEqual(["2", "1"]);
     expect((await importSet({ config: MINI.replace("Mini Committee", "Again"), files: {} })).status).toBe(201);
     expect(await order()).toEqual(["2", "1"]);
-    expect((await importSet({ config: MINI.replace("template:", 'report_order: ["1"]\ntemplate:'), files: {} })).status).toBe(201);
+    expect((await importSet({ config: MINI.replace("template:", `${key}: ["1"]\ntemplate:`), files: {} })).status).toBe(201);
     expect(await order()).toEqual(["1"]);
   });
 });

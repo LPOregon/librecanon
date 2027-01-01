@@ -411,6 +411,20 @@ it("writes an amended decision's event as its status's configuration words it", 
   }
 });
 
+it("says of every result recorded for several that it was one, the first of them too", async () => {
+  const events = backup.statusEvents as Array<Record<string, unknown>>;
+  const first = events[0]!;
+  const later = { ...first, id: 90, proposal_id: "B", group_event_id: first["id"] };
+  events.push(later);
+  try {
+    const out = (await packaged({ ...receipt, included: [1, 2] })).entries["proposals.md"]!;
+    expect(out.match(/^- Event (1|90): .* · Taken together, from event: 1 ·/gm)).toHaveLength(2);
+    expect(out.match(/Taken together/g)).toHaveLength(2);
+  } finally {
+    events.splice(events.indexOf(later), 1);
+  }
+});
+
 it("packages the backup and readable records with the rendered edition views", async () => {
   const archive: CycleArchive = {
     ...receipt,

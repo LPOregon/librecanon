@@ -2726,25 +2726,29 @@ statuses:
   const press = (name: string) => bar.getByRole("button", { name, exact: true }).click();
   const counter = bar.locator(".meta", { hasText: / decided$/ });
   await page.getByRole("button", { name: "Start meeting", exact: true }).click();
-  await expect(counter).toHaveText("Item 1 of 3 · 0 decided");
+  const next = bar.getByRole("button", { name: /^Next: #/ });
+  await expect(counter).toHaveText("3 left · 0 decided");
+  await next.click();
   await expect(bar.locator(".what")).toContainText(`amendment to #${main.id}`);
   await press("Rejected");
   await press("By consensus");
-  await expect(counter).toHaveText("Item 2 of 3 · 1 decided");
+  await expect(counter).toHaveText("2 left · 1 decided");
   await press("Undo");
-  await expect(counter).toHaveText("Item 1 of 3 · 0 decided");
+  await expect(counter).toHaveText("3 left · 0 decided");
   await press("Adopted");
   await press("Without objection");
   await expect(bar).toContainText(`Last recorded: #${amendment.id}, Adopted.`);
-  await press("Next item");
-  await expect(counter).toHaveText("Item 2 of 3 · 1 decided");
+  await next.click();
+  await expect(bar.locator(".what b.id")).toHaveText(`#${main.id}`);
+  await expect(counter).toHaveText("2 left · 1 decided");
   // The proposal reads as amended before it is decided.
   await expect(page.locator(`.doc ins[data-owners~="${main.id}"]`).first()).toContainText("thirty");
   await press("Recommended");
   await press("Without objection");
 
   // The last item is in the other document, which opens by itself.
-  await expect(counter).toHaveText("Item 3 of 3 · 2 decided");
+  await expect(counter).toHaveText("1 left · 2 decided");
+  await next.click();
   await expect(page.locator(".doc")).toContainText("A speech may last");
   await expect(page.locator(".text-row.is-now")).toBeInViewport();
   await page.locator(`.margin-card[data-proposal-id="${speech.id}"]`).first().getByRole("button", { name: "Change the wording" }).click();
@@ -2752,13 +2756,13 @@ statuses:
   await field.fill("A speech may last four minutes.");
   await page.getByRole("button", { name: "Record as agreed wording" }).click();
   await expect(field).toHaveCount(0);
-  await expect(counter).toHaveText("Item 3 of 3 · 2 decided");
+  await expect(counter).toHaveText("1 left · 2 decided");
   await press("Not recommended");
   await bar.getByLabel("Yes", { exact: true }).fill("2");
   await bar.getByLabel("No", { exact: true }).fill("5");
   await bar.getByLabel("Abstain", { exact: true }).fill("1");
   await press("Record count");
-  await expect(bar.locator(".what")).toHaveText("Nothing is left to decide.");
+  await expect(bar).toContainText("Nothing is left to decide.");
   await press("End meeting");
   const list = page.getByRole("region", { name: /^For the minutes/ }).getByRole("listitem");
   await expect(list).toHaveText([
@@ -2846,7 +2850,10 @@ test("a member sees which item the chair's meeting is on, until it ends", async 
   const chair = await open(chairEmail);
   const member = await open(memberEmail);
   const bar = chair.getByRole("region", { name: "Meeting", exact: true });
-  const line = member.getByRole("banner").locator("[aria-live]").filter({ hasText: "Before the committee now" });
+  const line = member
+    .getByRole("banner")
+    .locator("[aria-live]")
+    .filter({ hasText: /Before the committee now|Just decided|Held over until/ });
   /** The member's page asks again when it comes back into view, so no test waits out the 30 seconds. */
   const sees = (check: () => Promise<void>) =>
     expect(async () => {
@@ -2855,7 +2862,19 @@ test("a member sees which item the chair's meeting is on, until it ends", async 
     }).toPass();
 
   await chair.getByRole("button", { name: "Start meeting", exact: true }).click();
-  const first = await bar.locator(".what b.id").innerText();
+  const next = bar.getByRole("button", { name: /^Next: #/ });
+  const onward = async () => {
+    const to = (await next.innerText()).trim().replace("Next: ", "");
+    await next.click();
+    await expect(bar.locator(".what b.id")).toHaveText(to);
+    return to;
+  };
+  // The meeting is on, and the chair is on no item yet: nothing is said to be before the committee.
+  await expect(next).toBeVisible();
+  await member.waitForTimeout(1500); // what the bar sends, it sends after a second
+  await member.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await expect(line).toHaveCount(0);
+  const first = await onward();
   await sees(() => expect(line).toContainText(`Before the committee now: ${first}`, { timeout: 500 }));
   // The chair has the bar and no line.
   await expect(chair.getByText("Before the committee now")).toHaveCount(0);
@@ -2866,13 +2885,13 @@ test("a member sees which item the chair's meeting is on, until it ends", async 
   await bar.getByRole("textbox", { name: /why/i }).fill("Waiting for the treasurer.");
   await bar.getByLabel(/until/i).fill("2099-01-14");
   await bar.getByRole("button", { name: "Hold over", exact: true }).last().click();
-  await expect(bar.locator(".what b.id")).not.toHaveText(first);
-  const second = await bar.locator(".what b.id").innerText();
+  // The bar stays on it, and the line says what became of it until the chair goes on.
+  await expect(bar.locator(".what b.id")).toHaveText(first);
+  await sees(() => expect(line).toContainText(`Held over until 14 Jan 2099: ${first}`, { timeout: 500 }));
+  const second = await onward();
   await sees(() => expect(line).toContainText(`Before the committee now: ${second}`, { timeout: 500 }));
 
-  await bar.getByRole("button", { name: "Next item" }).click();
-  await expect(bar.locator(".what b.id")).not.toHaveText(second);
-  const third = await bar.locator(".what b.id").innerText();
+  const third = await onward();
   await sees(() => expect(line).toContainText(`Before the committee now: ${third}`, { timeout: 500 }));
   await member.setViewportSize({ width: 360, height: 700 });
   expect(await member.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
@@ -2885,6 +2904,20 @@ test("a member sees which item the chair's meeting is on, until it ends", async 
   await expect(line).toContainText(second);
   await member.goto(`/#/birthday-party/p/${second.slice(1)}`);
   await expect(line).toContainText(second);
+
+  // Decided: the item has not changed, and the line follows the record all the same.
+  // One that waits for an amendment offers no result: on to one that does.
+  const outcome = bar.locator('[data-opens^="status:"]').first();
+  let now = second;
+  while (!(await outcome.isVisible())) now = await onward();
+  const result = (await outcome.innerText()).trim();
+  await outcome.click();
+  await bar.getByRole("button", { name: "Without objection", exact: true }).click();
+  await expect(bar).toContainText("Last recorded");
+  await sees(async () => {
+    await expect(line).toContainText(`Just decided: ${now}`, { timeout: 500 });
+    await expect(line).toContainText(`· ${result}, without objection`, { timeout: 500 });
+  });
 
   await bar.getByRole("button", { name: "End meeting", exact: true }).click();
   await sees(() => expect(line).toHaveCount(0, { timeout: 500 }));

@@ -13,6 +13,7 @@
   } from "../../core/proposalActivity";
   import { recordStart } from "../../core/news";
   import { minuteDays, minutesDayText } from "../../core/meeting";
+  import { itemStands } from "../../core/meetingLine";
   import { mayComment, mayPropose, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
   import { unsentList } from "../../core/unsentList";
@@ -24,6 +25,7 @@
   import UpdateAll from "./UpdateAll.svelte";
   import NewProposal from "./NewProposal.svelte";
   import Ranking from "./Ranking.svelte";
+  import MeetingOrder from "./MeetingOrder.svelte";
   import ReportOrder from "./ReportOrder.svelte";
   import { conflictMap, conflictsWith, standingOf } from "../../core/report";
   import { splitlines } from "../../core/merge/merge";
@@ -775,7 +777,11 @@
       {:else if p.minorityReport && minorityAllowed}<span class="item">
           Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a>
         </span>{/if}
-      {#if $itemNow?.set === set.id && $itemNow.item === p.id}<strong class="item">Before the committee now</strong>{/if}
+      {#if $itemNow?.set === set.id && $itemNow.item === p.id}{@const mark = itemStands(set, p, today()).mark}{#if mark}<strong
+            class="item"
+          >
+            {mark}
+          </strong>{/if}{/if}
       {#if itemNumbers.has(p.id)}<span class="item">Report item {itemNumbers.get(p.id)}</span>{/if}
       {#if location}<span class="item">{unbroken(location)}</span>{/if}
       <span class="item">{p.author}</span>
@@ -1044,7 +1050,8 @@
           onclick={() => copy(nextMeetingText(set, shown), "Copied the list.")}
         >
           Copy list
-        </button>{/if}
+        </button>
+        <MeetingOrder {set} />{/if}
       <ul class="rows">
         {#each g.rows as r (r.p.id)}
           {@render row(r)}

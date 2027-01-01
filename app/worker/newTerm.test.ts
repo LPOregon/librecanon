@@ -603,7 +603,7 @@ describe("new-term: what a close records", () => {
     const cfg = await config();
     await t.db
       .prepare("UPDATE sets SET config_json = ? WHERE id = 'mini'")
-      .bind(JSON.stringify({ ...cfg, report_order: ["A", "C"] }))
+      .bind(JSON.stringify({ ...cfg, report_order: ["A", "C"], agenda_order: ["C", "A"] }))
       .run();
     await t.db
       .prepare(
@@ -615,6 +615,7 @@ describe("new-term: what a close records", () => {
     expect((await close(await body())).status).toBe(201);
     expect(await count("meeting_now WHERE set_id = 'mini'")).toBe(0);
     expect(await config()).not.toHaveProperty("report_order");
+    expect(await config()).not.toHaveProperty("agenda_order");
     expect(await count("rankings WHERE set_id = 'other'")).toBe(1);
     expect(await count("rankings WHERE set_id = 'mini'")).toBe(0);
     expect(await count("reviews WHERE set_id = 'mini'")).toBe(0);

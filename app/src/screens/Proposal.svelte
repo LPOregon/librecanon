@@ -42,7 +42,9 @@
   import MachineReview from "./MachineReview.svelte";
   import { flushSync, onDestroy, tick, untrack } from "svelte";
   import { followMeeting, itemNow, keptMeetings, meetingKey } from "../meeting";
-  import { readMeeting } from "../../core/meeting";
+  import { capitalize } from "../../core/edit/sections";
+  import { readMeeting, togetherWords } from "../../core/meeting";
+  import { itemStands } from "../../core/meetingLine";
   import Markdown from "../Markdown.svelte";
   import { recoveryFocus } from "../recoveryFocus";
   import { refusalText, saveWrite, type WriteRequest } from "../../core/client";
@@ -431,6 +433,10 @@
   // What Edit and Amend wait for, in the words Save refuses them with (SPEC §5). A conflict is said by the badge: no update to wait for.
   const waits = $derived(p ? waitsFor(set, p, { name: $session?.name, mayPropose: proposing, redacted }) : "");
   const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
+  /** What the chair's bar being on it makes of it, in the members' line's own words. */
+  const meetingMark = $derived(
+    p && $itemNow?.set === set.id && $itemNow.item === p.id ? itemStands(set, p, new Date().toLocaleDateString("en-CA")).mark : null,
+  );
   /** Location line: same expressions as the Proposals row, for this one proposal. */
   const today = $derived(p ? passagesToday(set, p) : []);
   const touchedText = $derived(
@@ -1304,7 +1310,7 @@
       {#if proposal.condition}<p class="meta"><DependsLine {set} line={proposal.condition} /></p>{/if}
       <!-- The dots are drawn after each item, so a wrapped line never starts with one. -->
       <p class="meta facts">
-        {#if $itemNow?.set === set.id && $itemNow.item === proposal.id}<span><strong>Before the committee now</strong></span>{/if}
+        {#if meetingMark}<span><strong>{meetingMark}</strong></span>{/if}
         {#if !standsAs || standsAs.chip}
           <span class="pair">
             {#if standsAs?.chip}<span class="chip">{standsAs.chip}</span>{:else if !standsAs}
@@ -2019,6 +2025,7 @@
                     },
                   )}{/if}<br />
                 {#if meta.length > 0}<span class="meta">{meta.join(" · ")}</span>{/if}
+                {#if s.together}<br /><span class="meta">{capitalize(togetherWords(s.together.with))}</span>{/if}
                 {#if s.note}<br /><span class="meta">{s.note}</span>{/if}
                 {#if s.roll}
                   <details>

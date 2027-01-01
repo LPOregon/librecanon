@@ -6,6 +6,7 @@ import {
   decidedSince,
   foldPending,
   IN_ERROR,
+  inNewOrder,
   isAhead,
   joinItems,
   withItem,
@@ -16,8 +17,13 @@ import {
   minutesOf,
   minutesOn,
   minutesText,
+  nextItem,
+  orderedTops,
+  orderToKeep,
   outsideOn,
   readMeeting,
+  reordered,
+  textOrder,
   undoable,
   type Meeting,
 } from "./meeting";
@@ -441,6 +447,69 @@ test("what is left leaves out the decided, the held over and what is no longer o
   expect(left({ "2": { locked: true, stateHistory: [held("9", "2099-01-14")] } })).toEqual(items);
   expect(left({ "2": { locked: true, stateHistory: [held("9", "2099-01-14"), held("11", "2099-02-14")] } })).toEqual(["1a", "1", "3"]);
   expect(leftToDecide(only({ "1": {} }), { items, since: 10 }, TODAY)).toEqual(["1"]);
+});
+
+/** Three proposals and an amendment to the first, in the chair's order where one is given. */
+const inOrder = (agenda_order?: string[], report_order?: string[], patches: Record<string, Partial<SnapProposal>> = {}): SetSnapshot => {
+  const set = only({ "1a": { parentId: "1", depth: 1 }, "1": {}, "2": {}, "3": {}, ...patches });
+  return { ...set, config: { ...set.config, ...(agenda_order && { agenda_order }), ...(report_order && { report_order }) } };
+};
+
+test("the chair's order for the meeting comes first, then the report's, then the text's; an amendment goes with what it amends", () => {
+  expect(agendaOf(inOrder(), TODAY)).toEqual(["1a", "1", "2", "3"]);
+  expect(agendaOf(inOrder(["3", "1"]), TODAY)).toEqual(["3", "1a", "1", "2"]);
+  expect(agendaOf(inOrder(["2"], ["3", "2"]), TODAY)).toEqual(["2", "3", "1a", "1"]);
+  // Ids of nothing on the agenda, and an amendment's, place nothing.
+  expect(agendaOf(inOrder(["gone", "1a", "2"]), TODAY)).toEqual(["2", "1a", "1", "3"]);
+});
+
+test("the order sheet lists top-level items with the amendments that go before each", () => {
+  expect(orderedTops(inOrder(["3"]), TODAY)).toEqual([
+    { id: "3", before: [] },
+    { id: "1", before: ["1a"] },
+    { id: "2", before: [] },
+  ]);
+});
+
+test("saving an order keeps what is still on the agenda, and nothing where it is the order there would be anyway", () => {
+  const decided2 = { "2": { locked: true, status: "recommended", statusHistory: [entry("10", "recommended")] } };
+  expect(orderToKeep(inOrder(), ["3", "1", "2"], TODAY)).toEqual(["3", "1", "2"]);
+  expect(orderToKeep(inOrder(undefined, undefined, decided2), ["3", "2", "1"], TODAY)).toEqual(["3", "1"]);
+  expect(textOrder(inOrder(["3", "1", "2"]), ["3", "1", "2"], TODAY)).toEqual(["1", "2", "3"]);
+  expect(orderToKeep(inOrder(["3", "1", "2"]), ["1", "2", "3"], TODAY)).toEqual([]);
+});
+
+test("a running meeting takes a new order: what is settled stays in front, the rest follow the chair, and nothing is lost", () => {
+  const decided2 = { "2": { locked: true, status: "recommended", statusHistory: [entry("10", "recommended")] } };
+  expect(inNewOrder(inOrder(["3", "1"], undefined, decided2), ["1a", "1", "2", "3"], TODAY)).toEqual(["2", "3", "1a", "1"]);
+});
+
+test("only a record newer than the one it came from changes a running meeting's order, so two tabs never write it back and forth", () => {
+  const at = (order: string | undefined, orderAt?: number) => ({
+    since: 0,
+    items: [],
+    cur: null,
+    ...(order !== undefined && { order }),
+    ...(orderAt !== undefined && { orderAt }),
+  });
+  expect(reordered(inOrder(["3", "1"]), at("", 4), 5)).toBe(true);
+  // The other tab has taken it from revision 5; this one still holds the record of revision 4, without it.
+  expect(reordered(inOrder(), at("3,1", 5), 4)).toBe(false);
+  expect(reordered(inOrder(), at("3,1", 5), 5)).toBe(false);
+  expect(reordered(inOrder(), at("3,1", 5), 6)).toBe(true); // taken back since
+  expect(reordered(inOrder(["3", "1"]), at("3,1", 5), 9)).toBe(false);
+  expect(reordered(inOrder(["3"]), at(undefined), 0)).toBe(true); // a meeting kept before there was an order
+});
+
+test("Next goes to the first item left after the current one, then back to what was passed over, never to one settled", () => {
+  const items = ["1a", "1", "2", "3"];
+  expect(nextItem({ items, cur: null }, items)).toBe("1a");
+  expect(nextItem({ items, cur: "1a" }, ["1a", "2", "3"])).toBe("2");
+  expect(nextItem({ items, cur: "2" }, ["1", "3"])).toBe("3");
+  expect(nextItem({ items, cur: "3" }, ["1", "3"])).toBe("1");
+  // Only the one in the bar is left, or nothing is.
+  expect(nextItem({ items, cur: "3" }, ["3"])).toBeNull();
+  expect(nextItem({ items, cur: "3" }, [])).toBeNull();
 });
 
 test("a result dated another day is not counted as outside the meeting, however late it was recorded", () => {

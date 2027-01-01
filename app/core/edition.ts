@@ -235,7 +235,8 @@ export function freezeEdition(
       cycle,
       status,
       // A frozen edition keeps no status definitions, so a decision that reads "with its amendments" is marked here.
-      statusHistory: statusHistory.map((s) =>
+      // What was decided in one go with others is the committee's own record (SPEC §5), not the reader's of an edition.
+      statusHistory: statusHistory.map(({ together: _, ...s }) =>
         s.asAmended && keepsOut(set.config.statuses.find((d) => d.id === s.status)) ? { ...s, keptOut: true } : s,
       ),
       considerationHistory,

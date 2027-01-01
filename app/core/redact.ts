@@ -104,6 +104,7 @@ const status = (e: StatusEntry): StatusEntry => ({
   ...(e.keptOut !== undefined && { keptOut: e.keptOut }),
   ...(e.reconsiders !== undefined && { reconsiders: e.reconsiders }),
   ...(e.boundRev !== undefined && { boundRev: e.boundRev }),
+  ...(e.together !== undefined && { together: { group: e.together.group, with: e.together.with } }),
   ...(e.wording !== undefined && { wording: wording(e.wording) }),
   ...corrections(e.corrections),
 });

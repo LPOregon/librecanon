@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, mockWrites, patch, signIn, signInUnlisted } from "./helpers";
+import { birthdayParty, mockWrites, patch, proposal, signIn, signInUnlisted } from "./helpers";
 
 /** Rewrite the birthday-party set of the snapshot before the app reads it. */
 async function patchBirthdayParty(page: Page, change: (set: { proposals: Record<string, any>[] }) => void) {
@@ -715,6 +715,71 @@ test.describe("Set report order", () => {
     await expect(page.getByRole("alert")).toContainText("Another change landed first");
     await expect(page.getByRole("dialog")).toBeVisible();
     await expect(items.nth(1).locator(".title")).toHaveText(first);
+  });
+});
+
+test.describe("Set meeting order", () => {
+  const toNext = async (page: Page, agenda?: string[]) => {
+    await patch(page, (json) => {
+      const set = birthdayParty(json);
+      set.proposals = set.proposals.filter((p: any) => ["1", "1a", "2", "3"].includes(p.id));
+      Object.assign(proposal(json, "1a"), { parentId: "1", depth: 1 });
+      if (agenda) set.config.agenda_order = agenda;
+    });
+    await page.goto("/#/birthday-party");
+    await page.getByRole("button", { name: /^Next meeting/ }).click();
+  };
+  const sheet = (page: Page) => page.getByRole("dialog", { name: "Meeting order" });
+  const rows = (page: Page) => sheet(page).getByRole("listitem");
+
+  test("the chair puts what is still to decide in order, amendments with what they amend", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "chair" } });
+    const sent = await mockWrites(page);
+    await toNext(page);
+    await page.getByRole("button", { name: "Set meeting order" }).click();
+    await expect(rows(page)).toHaveCount(3);
+    await expect(rows(page).first()).toContainText("after #1a");
+    await sheet(page).getByRole("button", { name: "Move #1 down" }).click();
+    await expect(rows(page).nth(1)).toContainText("#1");
+    await sheet(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Meeting order saved.")).toBeVisible();
+    expect(sent.find((s) => s.path === "/api/meeting-order")!.body).toEqual({
+      set: "birthday-party",
+      expected: null,
+      order: ["2", "1", "3"],
+    });
+  });
+
+  test("the list follows the saved order, and Document order takes it back", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "chair" } });
+    const sent = await mockWrites(page);
+    await toNext(page, ["3", "1"]);
+    await expect(page.locator(".rows .id")).toHaveText(["#3", "#1a", "#1", "#2"]);
+    await page.getByRole("button", { name: "Set meeting order" }).click();
+    await sheet(page).getByRole("button", { name: "Document order" }).click();
+    await expect(rows(page).first()).toContainText("#1");
+    await sheet(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText("Meeting order saved.")).toBeVisible();
+    expect(sent.find((s) => s.path === "/api/meeting-order")!.body).toMatchObject({ expected: ["3", "1"], order: [] });
+  });
+
+  test("an order saved in another tab is not overwritten: the sheet stays and says why", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "chair" } });
+    await mockWrites(page, [{ path: "/api/meeting-order", status: 409, json: { error: "conflict" } }]);
+    await toNext(page);
+    await page.getByRole("button", { name: "Set meeting order" }).click();
+    await sheet(page).getByRole("button", { name: "Move #1 down" }).click();
+    await sheet(page).getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sheet(page).getByRole("alert")).toContainText("Another change landed first");
+    await expect(rows(page).first()).toContainText("#2");
+  });
+
+  test("a member sees the order and not the button", async ({ page }) => {
+    await signIn(page, { roles: { "birthday-party": "member" } });
+    await toNext(page, ["3"]);
+    await expect(page.getByRole("button", { name: "Copy list" })).toBeVisible();
+    await expect(page.locator(".rows .id").first()).toHaveText("#3");
+    await expect(page.getByRole("button", { name: "Set meeting order" })).toHaveCount(0);
   });
 });
 

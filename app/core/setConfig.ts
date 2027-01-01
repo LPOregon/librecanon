@@ -4,7 +4,7 @@
 // dropped and reported (a typo should be noticed, not block an import).
 import { CONFIG_FORMAT_V, type SetConfig } from "./snapshot";
 
-/** A proposal id as `report_order` and a member ranking carry it. */
+/** A proposal id as `report_order`, `agenda_order` and a member ranking carry it. */
 export const isReportId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9.-]{0,39}$/.test(id);
 
 /** A real calendar day written YYYY-MM-DD. */
@@ -28,6 +28,7 @@ const TOP = [
   "convention",
   "source",
   "report_order",
+  "agenda_order",
   "minority_report",
   "statuses",
   "template",
@@ -188,11 +189,12 @@ export function validateSetConfig(raw: unknown): ConfigResult {
     if (!isObj(c) || !line(c["name"]) || !isDate(c["date"])) bad("convention must be { name, date: YYYY-MM-DD } (quote the date)");
     else only("convention", c, ["name", "date"]);
   }
-  if (
-    raw["report_order"] !== undefined &&
-    !(Array.isArray(raw["report_order"]) && raw["report_order"].length <= 500 && raw["report_order"].every(isReportId))
-  )
-    bad("report_order must be a list of proposal ids");
+  for (const key of ["report_order", "agenda_order"] as const) {
+    const ids = raw[key];
+    if (ids !== undefined && !(Array.isArray(ids) && ids.length <= 500 && ids.every(isReportId)))
+      bad(`${key} must be a list of proposal ids`);
+    else if (key === "agenda_order" && Array.isArray(ids) && new Set(ids).size !== ids.length) bad(`${key} names a proposal twice`);
+  }
   if (raw["minority_report"] !== undefined) {
     const m = raw["minority_report"];
     if (!isObj(m)) bad("minority_report must be a mapping");

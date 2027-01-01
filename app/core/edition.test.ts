@@ -840,3 +840,12 @@ describe("where each block of an item stands (SPEC §18)", () => {
     expect(word).toContain(`>${e.name}<`);
   });
 });
+
+it("keeps what was decided together with others out of an edition", () => {
+  const entry = { id: "1", status: "recommended", boundRev: 1, wording: { boundRev: 1, baseShas: {}, blanks: {}, edits: "current" } };
+  const frozen = published([
+    proposal("A", 1, ["Yes."], { statusHistory: [{ ...entry, together: { group: "1", with: ["B"] } }] } as never),
+    proposal("B", 2, ["Yes."], { statusHistory: [{ ...entry, id: "2", together: { group: "1", with: ["A"] } }] } as never),
+  ]);
+  expect(JSON.stringify(frozen)).not.toContain("together");
+});

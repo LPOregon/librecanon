@@ -269,6 +269,8 @@ CREATE TABLE status_events (
   placement TEXT CHECK (placement IS NULL OR placement IN ('primary', 'reserve', 'cut')),
   carried INTEGER CHECK (carried IS NULL OR carried IN (0, 1)),
   question TEXT,
+  -- One result recorded for several proposals at once (SPEC §5): the first of its events, on each of the others.
+  group_event_id INTEGER REFERENCES status_events (id),
   -- A held-over item (SPEC §5): the date the committee put it off to; no other kind of the base carries one.
   held_to TEXT CHECK (event_kind NOT IN ('status', 'consider', 'return_to_drafting', 'agree', 'withdraw', 'restore', 'fold', 'cycle-closed', 'placement', 'correction', 'held-over', 'hold-undone', 'assigned', 'outcome') OR (held_to IS NOT NULL) = (event_kind = 'held-over')),
   created_at TEXT NOT NULL,

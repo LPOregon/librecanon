@@ -53,7 +53,7 @@ const QUERIES = [
   "SELECT set_id, id, text, sha, previous_sha FROM documents ORDER BY set_id, sort_order, id",
   `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${WORDING_FROM} AS wording_from, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
   `SELECT id, set_id, proposal_id, author_name, CASE WHEN ${SERVED} THEN quote END AS quote, CASE WHEN ${SERVED} THEN body ELSE '' END AS body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id`,
-  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to FROM status_events ORDER BY id",
+  "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to, group_event_id FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
   // The texts a rebase needs as `old`: earlier adopted texts, and every revision of a proposal that has amendments.
   "SELECT b.set_id, b.doc_id, b.sha, b.text FROM base_texts b JOIN documents d ON d.set_id = b.set_id AND d.id = b.doc_id WHERE b.sha <> d.sha",
@@ -79,7 +79,7 @@ const group = <T extends Row>(rows: T[], key: (r: T) => string): Map<string, T[]
   return m;
 };
 
-export function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
+export function statusEntry(r: Row, wording: Wording | undefined, together?: StatusEntry["together"]): StatusEntry {
   return {
     id: s(r["id"]),
     status: s(r["status_id"]),
@@ -94,6 +94,7 @@ export function statusEntry(r: Row, wording: Wording | undefined): StatusEntry {
     ...(r["as_amended"] === 1 && { asAmended: true }),
     ...(r["reconsiders_event_id"] != null && { reconsiders: s(r["reconsiders_event_id"]) }),
     ...(r["bound_rev"] != null && { boundRev: Number(r["bound_rev"]) }),
+    ...(together && { together }),
     ...(wording && { wording }),
   };
 }
@@ -308,6 +309,8 @@ type EntryParts = {
   events?: Row[];
   wordings?: Map<Row, Wording | undefined>;
   fromWordings?: Map<Row, Wording | undefined>;
+  /** For an event recorded with others: its group, and the other proposals in the order recorded. */
+  together?: (event: Row) => StatusEntry["together"];
   rationales?: Row[];
   minority?: SnapProposal["minorityReport"];
   comments?: Row[];
@@ -337,7 +340,7 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
     status: s(p["status_id"]),
     statusHistory: entries
       .filter((e) => e["event_kind"] === "status")
-      .map((e) => ({ ...statusEntry(e, parts.wordings?.get(e)), ...corrected(e) })),
+      .map((e) => ({ ...statusEntry(e, parts.wordings?.get(e), parts.together?.(e)), ...corrected(e) })),
     considerationHistory: entries
       .filter((e) => ["consider", "return_to_drafting", "agree"].includes(s(e["event_kind"])))
       .map((e) => considerationEntry(e, parts.wordings?.get(e), parts.fromWordings?.get(e))),
@@ -412,6 +415,11 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
   const proposalsBySet = group(proposals, (r) => s(r["set_id"]));
   const commentsBy = group(comments, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const eventsBy = group(events, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
+  // One result for several: the later events name the first, which is found by being named.
+  const firsts = new Set(events.flatMap((e) => (e["group_event_id"] != null ? [s(e["group_event_id"])] : [])));
+  const groupOf = (e: Row): string | undefined =>
+    e["group_event_id"] != null ? s(e["group_event_id"]) : firsts.has(s(e["id"])) ? s(e["id"]) : undefined;
+  const groupsBy = group(firsts.size ? events.filter((e) => groupOf(e) !== undefined) : [], (e) => groupOf(e)!);
   const rationalesBy = group(rationales, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const signersBy = group(signers, (r) => `${s(r["set_id"])}/${s(r["proposal_id"])}`);
   const reportBy = new Map(reports.map((r) => [`${s(r["set_id"])}/${s(r["proposal_id"])}`, r]));
@@ -506,6 +514,12 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
             events,
             wordings,
             fromWordings,
+            together: (e) => {
+              const first = groupOf(e);
+              if (first === undefined) return undefined;
+              const others = groupsBy.get(first)!.filter((x) => x !== e);
+              return { group: first, with: others.map((x) => s(x["proposal_id"])) };
+            },
             rationales: rationalesBy.get(key),
             minority: reportBy.has(key) ? minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) : undefined,
             comments: commentsBy.get(key),

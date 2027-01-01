@@ -5,7 +5,7 @@
   import { isDecided } from "../core/decision";
   import { changesIn, otherDocument } from "../core/docLabel";
   import { readMeeting } from "../core/meeting";
-  import { decidedOn, itemRoute } from "../core/meetingLine";
+  import { decidedOn, itemRoute, itemStands } from "../core/meetingLine";
   import { meetingOn } from "../core/passageUpdates";
   import { hashFor } from "../core/route";
   import { session } from "../core/session";
@@ -31,7 +31,7 @@
     if (!asks) return;
     const of = id;
     let alive = true;
-    let last: string | null = null;
+    let last = "";
     let asked = 0;
     let failed = 0;
     const ask = async () => {
@@ -46,12 +46,16 @@
         return;
       }
       failed = 0;
-      item = found;
-      // The item moved on: what was just decided is in the record.
+      item = found?.item ?? null;
+      // The item moved on, or something was recorded on it: either way the record says more than this page holds.
       // Read too while the held record lacks the item, so one failed read does not hide it.
-      if (found !== last || (found !== null && !set.proposals.some((x) => x.id === found)))
-        void readPassively(undefined, () => alive).catch(() => {});
-      last = found;
+      const heard = found ? `${found.item}:${found.last}` : "";
+      if (heard !== last || (found && !set.proposals.some((x) => x.id === found.item)))
+        // Kept as heard only once it was read: a read that fails is tried again at the next ask.
+        void readPassively(undefined, () => alive).then(
+          (read) => void ((read === "updated" || read === "same") && alive && (last = heard)),
+          () => {},
+        );
     };
     void ask();
     const timer = setInterval(() => void ask(), EVERY);
@@ -68,6 +72,7 @@
   const p = $derived(set.proposals.find((x) => x.id === item));
   const href = $derived(p ? hashFor(itemRoute(set, p.id)) : "");
   const shown = $derived(asks && !!p);
+  const stands = $derived(p ? itemStands(set, p, new Date().toLocaleDateString("en-CA")) : null);
   const decided = $derived(shown ? decidedOn(set, new Date().toLocaleDateString("en-CA")) : 0);
   // The link opens the Decided filter, which lists every day's.
   const allDecided = $derived(decided ? set.proposals.filter((x) => x.state === "open" && isDecided(set, x)).length : 0);
@@ -91,10 +96,11 @@
   onMount(() => () => document.documentElement.style.removeProperty("--now-h"));
 
   // Followed again, the link changes no address, so no screen opens and takes the keyboard there.
-  const again = (e: MouseEvent) => {
+  const again = (e: MouseEvent, id: string) => {
+    const href = (e.currentTarget as HTMLAnchorElement).getAttribute("href");
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || window.location.hash !== href) return;
     e.preventDefault();
-    const note = p && document.querySelector<HTMLElement>(`#content .margin-card[data-proposal-id="${CSS.escape(p.id)}"] .note-head`);
+    const note = document.querySelector<HTMLElement>(`#content .margin-card[data-proposal-id="${CSS.escape(id)}"] .note-head`);
     const at = note ?? document.querySelector<HTMLElement>("#content h1");
     if (!at) return;
     if (at !== note) at.tabIndex = -1;
@@ -104,12 +110,20 @@
 </script>
 
 <div aria-live="polite" class="now no-print" class:is-on={shown} bind:offsetHeight={height}>
-  {#if shown && p}
+  {#if shown && p && stands}
     <p>
       <span class="what">
-        <span class="lead">Before the committee now:</span>
+        <span class="lead">{stands.lead}:</span>
         <span class="title">
-          <a {href} onclick={again}>#{p.id} {p.title}</a>{#if places}{" "}({places}){/if}
+          {#if stands.together}{#each stands.together as id, i (id)}{i ? ", " : ""}<a
+                href={hashFor(itemRoute(set, id))}
+                onclick={(e) => again(e, id)}
+              >
+                #{id}
+              </a>{/each}{:else}<a {href} onclick={(e) => again(e, p.id)}>
+              #{p.id}
+              {p.title}
+            </a>{#if places}{" "}({places}){/if}{/if}{#if stands.result}{" · "}{stands.result}{/if}
         </span>
       </span>
       {#if decided}

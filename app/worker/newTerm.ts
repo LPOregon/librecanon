@@ -111,7 +111,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   if (FIELDS.some((k) => canon(held[k]) !== canon(expected[k]))) return refuse(409, "conflict");
 
   const patch = Object.fromEntries(FIELDS.filter((k) => body[k] !== undefined).map((k) => [k, body[k]]));
-  const { report_order: _dropped, ...merged } = mergeConfig(held, patch);
+  const { report_order: _report, agenda_order: _agenda, ...merged } = mergeConfig(held, patch);
   const checked = validateSetConfig(merged);
   if (!checked.config) return problems(400, "invalid-config", checked.errors);
   const cycle = checked.config.cycle;

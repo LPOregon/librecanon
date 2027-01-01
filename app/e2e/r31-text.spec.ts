@@ -188,6 +188,8 @@ test("in the meeting's bar a count is asked on one line, and going on clears wha
   await signIn(page, CHAIR);
   await page.goto("/#/birthday-party/text");
   await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+  const next = bar(page).getByRole("button", { name: /^Next: #/ });
+  await next.click();
   await bar(page).getByRole("button", { name: "Recommended", exact: true }).click();
   const [yes, record] = [bar(page).getByLabel("Yes", { exact: true }), bar(page).getByRole("button", { name: "Record count" })];
   const [field, button] = [await box(yes), await box(record)];
@@ -195,10 +197,10 @@ test("in the meeting's bar a count is asked on one line, and going on clears wha
   expect((await box(bar(page))).height).toBeLessThan(260);
 
   await yes.fill("7");
-  await bar(page).getByRole("button", { name: "Next item" }).click();
+  await next.click();
   await expect(page.locator(".toast")).toContainText("Record what you typed, or press Back, first.");
   await bar(page).getByRole("button", { name: "Back", exact: true }).click();
-  await bar(page).getByRole("button", { name: "Next item" }).click();
+  await next.click();
   await expect(page.locator(".toast")).toHaveCount(0);
 });
 

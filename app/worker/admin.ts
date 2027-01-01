@@ -166,7 +166,9 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
   const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
   if (pending && heldConfig !== undefined) return refuse(409, "set-exists");
   const heldParsed =
-    heldConfig === undefined ? undefined : (JSON.parse(heldConfig) as { cycle?: unknown; documents?: DocConfig[]; report_order?: unknown });
+    heldConfig === undefined
+      ? undefined
+      : (JSON.parse(heldConfig) as { cycle?: unknown; documents?: DocConfig[]; report_order?: unknown; agenda_order?: unknown });
   const heldDocs = existingDocs?.results ?? [];
   const proposalRows = proposals?.results ?? [];
   const eventRows = events?.results ?? [];
@@ -182,9 +184,9 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     return refuse(409, "cycle-used");
   // No files for a set that exists: the config alone. It must list the same documents under the same file names, and each text is the stored one.
   const configOnly = heldParsed !== undefined && Object.keys(files).length === 0;
-  // The chair's report order is kept unless the uploaded config sets one (SPEC §15).
-  if (config.report_order === undefined && heldParsed?.report_order !== undefined)
-    (config as { report_order?: unknown }).report_order = heldParsed.report_order;
+  // The chair's two orders are kept unless the uploaded config sets them (SPEC §15).
+  for (const key of ["report_order", "agenda_order"] as const)
+    if (config[key] === undefined && heldParsed?.[key] !== undefined) (config as Record<string, unknown>)[key] = heldParsed[key];
 
   const list: string[] = [];
   const texts = new Map<string, { text: string; sha: string; source: string | null; adopted: string | null }>();

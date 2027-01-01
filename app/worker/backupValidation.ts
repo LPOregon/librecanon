@@ -707,13 +707,26 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
     } else if (name === "statusEvents") {
       const eventCols =
         "id, set_id, proposal_id, event_kind, status_id, reconsiders_event_id, bound_rev, (CASE WHEN tally_json IS NULL THEN NULL ELSE 1 END) AS tally_json, (CASE WHEN roll_json IS NULL THEN NULL ELSE 1 END) AS roll_json";
-      const [owner, config, bound, from, reconsidered, aimed, undone] = await related([
+      const [owner, config, bound, from, reconsidered, aimed, group, sibling, undone] = await related([
         proposalStmt,
         configStmt,
         revStmt(proposalId, row.bound_rev, "1"),
         revStmt(proposalId, row.from_rev, "1"),
         select(name, "id = ? AND set_id = ? AND proposal_id = ?", [row.reconsiders_event_id, set, proposalId], "1"),
         select(name, "id = ?", [row.target_event_id], eventCols),
+        select(
+          name,
+          "id = ?",
+          [row.group_event_id],
+          "id, set_id, proposal_id, event_kind, status_id, recorded_date, tally_json, without_objection, consensus, reconsiders_event_id, group_event_id",
+        ),
+        // The same proposal twice in one result.
+        select(
+          name,
+          "? IS NOT NULL AND set_id = ? AND proposal_id = ? AND group_event_id = ? AND id < ?",
+          [row.group_event_id, set, proposalId, row.group_event_id, row.id],
+          "1",
+        ),
         // By proposal, the indexed pair; the constant term spares every other kind of event the lookup.
         select(
           name,
@@ -728,7 +741,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         row,
         owner,
         statusesOf(config),
-        { bound: !!bound, from: !!from, reconsiders: !!reconsidered, aimed, twice: !!undone },
+        { bound: !!bound, from: !!from, reconsiders: !!reconsidered, aimed, group, sibling: !!sibling, twice: !!undone },
         bad,
       );
     } else if (name === "reportRationales") {

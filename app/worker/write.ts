@@ -35,7 +35,8 @@ import { newTerm } from "./newTerm";
 import { outcome } from "./outcome";
 import { chairCondition, chairTitle } from "./chairTitle";
 import { members } from "./members";
-import { minorityReport, reportOrder } from "./reports";
+import { statusGroup, undoGroup } from "./groupResult";
+import { minorityReport, meetingOrder, reportOrder } from "./reports";
 import { settings } from "./settings";
 import { propose, edit } from "./propose";
 import { holdOver, relate, undoHoldOver, withdraw } from "./lifecycle";
@@ -499,6 +500,15 @@ export const ROUTES: Route[] = [
   { label: "meeting", path: /^\/api\/meeting$/, keys: ["set", "item"], maxBytes: 1024, bucket: "meeting", run: setMeetingItem },
   { label: "rankings", path: /^\/api\/rankings$/, keys: ["set", "order", "out"], maxBytes: 24_000, run: saveRanking },
   { label: "report-order", path: /^\/api\/report-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: reportOrder },
+  {
+    label: "status-group",
+    path: /^\/api\/status-group$/,
+    keys: ["set", "items", "status", "date", "note", "tally", "withoutObjection", "consensus"],
+    maxBytes: 8_000,
+    run: statusGroup,
+  },
+  { label: "status-group-undo", path: /^\/api\/status-group\/undo$/, keys: ["set", "group", "date"], maxBytes: 1_000, run: undoGroup },
+  { label: "meeting-order", path: /^\/api\/meeting-order$/, keys: ["set", "expected", "order"], maxBytes: 20_000, run: meetingOrder },
   // Members and chairs of the proposal's set: the handler checks the role.
   { label: "review", path: /^\/api\/review$/, keys: ["set", "number", "expectedRev"], maxBytes: 2_000, run: postReview },
   { label: "admin-review-test", path: /^\/api\/admin\/review-test$/, keys: ["model"], maxBytes: 2_000, admin: true, run: testReview },

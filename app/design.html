@@ -792,14 +792,24 @@ Fifteen members in good standing are a quorum.</textarea>
         <section class="meeting-bar" aria-label="Meeting">
           <p class="meta">Last recorded: #8, Not recommended. <button type="button" class="btn is-plain">Undo</button></p>
           <div class="line">
-            <p class="meta">Item 3 of 21 · 2 decided</p>
+            <p class="meta">19 left · 2 decided</p>
             <button type="button" class="btn" aria-expanded="false">List of items</button>
             <p class="what"><b class="id">#7a</b> Wren Ashby: Hold it in June, amendment to #7</p>
             <div class="toolbar"><button type="button" class="btn">Adopted</button><button type="button" class="btn">Rejected</button><button type="button" class="btn is-plain">Hold over</button></div>
-            <div class="toolbar"><button type="button" class="btn is-plain">Previous item</button><button type="button" class="btn">Next item</button><button type="button" class="btn is-plain">End meeting</button></div>
+            <div class="toolbar"><button type="button" class="btn is-plain">Previous</button><button type="button" class="btn">Next: #7</button><button type="button" class="btn is-plain">End meeting</button></div>
           </div>
         </section>
-        <section class="minutes" aria-labelledby="demo-minutes">
+        <!-- The open list with two ticked: their one result is under it. Once the current item is settled, Next is the bar's one gold button. -->
+      <section class="meeting-bar" aria-label="Meeting, the list open">
+        <div class="line"><p class="meta">18 left · 3 decided</p><button type="button" class="btn" aria-expanded="true">Close the list</button></div>
+        <ul class="rows">
+          <li class="tick-row"><input type="checkbox" class="check" checked aria-label="Take #4 together with others" /><span>#4 Mail the minutes</span></li>
+          <li class="tick-row"><input type="checkbox" class="check" checked aria-label="Take #9 together with others" /><span>#9 Vacate seats after absences</span></li>
+        </ul>
+        <div class="toolbar"><span>Record for 2 items:</span><button type="button" class="btn">Recommended</button><button type="button" class="btn">Not recommended</button></div>
+        <div class="toolbar"><button type="button" class="btn is-plain">Previous</button><button type="button" class="btn is-primary">Next: #7</button></div>
+      </section>
+      <section class="minutes" aria-labelledby="demo-minutes">
           <h2 id="demo-minutes">For the minutes: 2 recorded at this meeting</h2>
           <ul><li>#8 Widen the purposes clause: Not recommended, by consensus</li><li>#7a Hold it in June: Adopted, without objection; folded into #7</li></ul>
           <div class="toolbar"><button type="button" class="btn">Copy for the minutes</button><button type="button" class="btn is-plain">Resume meeting</button><button type="button" class="btn is-plain">Dismiss</button><a class="btn is-plain" href="#reports">Open the report</a></div>

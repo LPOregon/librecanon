@@ -308,6 +308,7 @@ function eventLine(
   labels: Map<string, string>,
   keptOut: Set<string>,
   numbered: Array<{ number: number; id: string }>,
+  firsts: Set<string>,
 ): string {
   const status = field(event, "status_id");
   const named = event["event_kind"];
@@ -325,6 +326,9 @@ function eventLine(
     const roll = JSON.parse(field(event, "roll_json")) as Array<{ member: string; vote: string }>;
     parts.push(roll.map((v) => `${inline(v.member)}: ${inline(v.vote)}`).join(", "));
   }
+  // One result for several: the later events name the first, which says the same of itself.
+  const group = event["group_event_id"] ?? (firsts.has(field(event, "id")) ? event["id"] : null);
+  if (group != null) parts.push(`Taken together, from event: ${group}`);
   if (event["placement"]) parts.push(prose(event, "placement"), event["carried"] ? "carried" : "did not carry");
   for (const [key, label] of Object.entries({
     bound_rev: "Wording revision",
@@ -500,6 +504,8 @@ export async function packageCycleArchive(
   const byProposal = new Map<string, Entry[]>();
   const bases = new Map<string, Blob>();
   const closeEvents = new Map<string, BackupRow>();
+  /** The first event of each result recorded for several proposals. */
+  const firsts = new Set<string>();
   const laterOutcomes: BackupRow[] = [];
   let archive: CycleArchive | undefined;
   const recordTables: Partial<Record<BackupTable, string>> = {
@@ -534,6 +540,8 @@ export async function packageCycleArchive(
         const key = docId + "/" + (await sha256Hex(text));
         if (!bases.has(key)) bases.set(key, new Blob([text]));
       }
+    } else if (item.table === "statusEvents" && row.group_event_id != null) {
+      firsts.add(String(row.group_event_id));
     } else if (item.table === "statusEvents" && row.event_kind === "cycle-closed") {
       const proposal = field(row, "proposal_id");
       if (Number(row.id) > Number(closeEvents.get(proposal)?.id ?? -Infinity)) {
@@ -585,7 +593,7 @@ export async function packageCycleArchive(
     const events = entries("statusEvents");
     if (!events.length) append("No recorded events.");
     for (const [index, event] of events.entries()) {
-      chunks.push(new Blob([(index ? "\n" : "\n\n") + eventLine(await load(event), labels, keptOut, numbered)]));
+      chunks.push(new Blob([(index ? "\n" : "\n\n") + eventLine(await load(event), labels, keptOut, numbered, firsts)]));
     }
     append("### Comments");
     for (const entry of entries("comments")) append(...commentParts(await load(entry)));

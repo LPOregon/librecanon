@@ -102,6 +102,8 @@ export type Recorded = {
   /** Stringified id of the reconsidered `status_events` row. */
   reconsiders?: string;
   boundRev?: number;
+  /** One result recorded for several proposals at once (SPEC §5): the stringified id of the group's first event, and the other proposals. */
+  together?: { group: string; with: string[] };
   wording?: Wording;
   /** Corrections of a miscopied count, oldest first (SPEC §5): the latest one's count is the record's. Present only when there is one. */
   corrections?: Correction[];

@@ -15,6 +15,7 @@ export const AUDIT_ACTIONS = {
   settings: "changed the instance settings",
   "committee-settings": "changed the committee settings",
   "report-order": "changed the report order",
+  "meeting-order": "changed the meeting order",
   "review-settings": "changed the machine review settings",
   "import-set": "imported a set",
   "import-document": "imported an adopted text",

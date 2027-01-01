@@ -261,12 +261,14 @@ describe("a change to settings or sets", () => {
     );
     await must("/api/report-order", { set: "mini", expected: null, order: ["A"] }, CHAIR);
     await must("/api/report-order", { set: "mini", expected: ["A"], order: ["A"] }, CHAIR); // the same order again
+    await must("/api/meeting-order", { set: "mini", expected: null, order: ["A"] }, CHAIR);
     const held = { cycle: "2027", convention: { ...convention, date: "2027-05-02" } };
     await must("/api/admin/committee-settings", { set: "mini", expected: held, ...held }); // every field sent, none changed
     expect(await lines()).toEqual([
       ["committee-settings", "Ruth Root", null, "mini", "convention"],
       ["committee-settings", "Chris Chair", null, "mini", "convention"],
       ["report-order", "Chris Chair", null, "mini", null],
+      ["meeting-order", "Chris Chair", null, "mini", null],
     ]);
   });
 

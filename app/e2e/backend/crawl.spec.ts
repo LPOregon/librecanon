@@ -553,9 +553,39 @@ test.beforeAll(async ({ browser, request }) => {
           seen.push({ ...(await capture(page, role, `Bylaws, note on #${id}`)), buttons: own });
         }
 
+      // The meeting's bar, and its list with two ticked for one result. Nothing is recorded, and ending it leaves no list behind.
+      const begin = page.getByRole("button", { name: "Start meeting", exact: true });
+      if (role === "chair" && (await go(page, `${SET}/text`), await begin.isVisible())) {
+        await begin.click();
+        const bar = page.getByRole("region", { name: "Meeting", exact: true });
+        seen.push(await capture(page, role, "Bylaws, meeting started"));
+        await bar.getByRole("button", { name: "List of items" }).click();
+        const boxes = bar.getByRole("checkbox");
+        const several = (await boxes.count()) > 1;
+        // The fixture's own record must hold the case; a generated one may have little left to decide.
+        if (LIVED && !process.env.CRAWL_STATE) expect(several, "two items that one result can be recorded for").toBe(true);
+        if (several) {
+          for (const i of [0, 1]) await boxes.nth(i).check();
+          seen.push(await capture(page, role, "Bylaws, meeting's list"));
+          const step = bar.getByRole("group", { name: "Decision on the ticked items" });
+          await step.locator('[data-opens^="status:"]').first().click();
+          seen.push(await capture(page, role, "Bylaws, one result for several"));
+          await step.getByRole("button", { name: "Back", exact: true }).click();
+        }
+        await bar.getByRole("button", { name: "Close the list" }).click();
+        await bar.getByRole("button", { name: "End meeting" }).click();
+        await page.getByRole("button", { name: "Dismiss" }).click();
+      }
+
       await take(SET, "Proposals");
       filters.push(...(await filterRows(page, role)));
       dialogs.push(...(await openDialogs(page, role, "Proposals", [/^Committee ranking$/, /^Set report order$/, /^New proposal$/])));
+      const agenda = page.getByRole("button", { name: /^Next meeting \d+$/ });
+      if (await agenda.count()) {
+        await agenda.click();
+        dialogs.push(...(await openDialogs(page, role, "Proposals, Next meeting", [/^Set meeting order$/])));
+        await page.getByRole("button", { name: /^All \d+$/ }).click();
+      }
       await help("Proposals");
 
       for (const id of ids) {
