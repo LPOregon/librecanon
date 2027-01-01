@@ -203,7 +203,7 @@ async function withdrawComment(ctx: Ctx): Promise<Response> {
 }
 
 const DRAFT = ["set", "title", "sections", "blanks", "alternatives", "condition", "changes"] as const;
-const ROUTES: Route[] = [
+export const ROUTES: Route[] = [
   {
     label: "editions",
     path: /^\/api\/editions$/,

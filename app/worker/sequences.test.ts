@@ -1,6 +1,7 @@
 // Random sequences of committee actions against the real write handlers (SPEC §5, §9, §19). A step is an action the app's own rules
 // (app/core) offer somebody, or one of the `attempt`s below that may be refused; the record is checked after each. A failure shrinks
-// to the shortest sequence. PROPERTY_RUNS raises the number of sequences.
+// to the shortest sequence. PROPERTY_RUNS raises the number of sequences. Every write route, every button of a proposal's page and every
+// one of ACTIONS must be taken in each run (`untried`): one that never is fails the test by name.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import * as fc from "fast-check";
@@ -34,7 +35,18 @@ import {
 } from "../core/passageIdeas";
 import { offersOn, type Offered } from "../core/proposalActions";
 import { competingChoices, eligibleStatuses, reopensAbove, replacedBy } from "../core/proposalView";
-import { leftOut, notRecommended, orderToStore, packageItems, packageList, proposalEntry, ratifyFirst, reportList } from "../core/report";
+import {
+  leftOut,
+  notRecommended,
+  orderToStore,
+  packageItems,
+  packageList,
+  proposalEntry,
+  ratifyFirst,
+  reasonsBeforeChange,
+  reportBody,
+  reportList,
+} from "../core/report";
 import { isWithdrawn } from "../core/select";
 import { mayComment, mayPropose, type Session } from "../core/session";
 import type { RationaleView, SetSnapshot, Snapshot, SnapProposal } from "../core/snapshot";
@@ -51,17 +63,20 @@ import { handleRead } from "./read";
 import { addMember, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
 import { KEY, ORIGIN, writeKit } from "./testkit";
+import { ROUTES } from "./write";
 import { canon } from "./writeKit";
 import { openTestDb, type TestDb } from "./testdb";
+import { mayStillHold, ownWaiting } from "../src/screens/rationaleBox";
 
 if (process.env.PROPERTY_RUNS) fc.configureGlobal({ numRuns: Number(process.env.PROPERTY_RUNS) });
 
 const SET = "birthday-party";
 const DOC = "bylaws";
 const DAY = "2026-11-17";
-// The fixture committee's statuses (texts/birthday-party/config.yml).
+// The fixture committee's statuses (texts/birthday-party/config.yml), and a second undecided one: "Set status" is shown only where there is.
 const STATUSES = [
   { id: "discussing", label: "Under discussion", applies_to: ["proposal"], default: true },
+  { id: "reading", label: "Second reading", applies_to: ["proposal"] },
   { id: "recommended", label: "Recommended", applies_to: ["proposal"], decided: true, in_package: true, roles: ["chair"] },
   { id: "not-recommended", label: "Not recommended", applies_to: ["proposal"], decided: true, roles: ["chair"] },
   { id: "pending", label: "Pending", applies_to: ["amendment"], default: true },
@@ -125,6 +140,62 @@ const parsed = (row: Record<string, unknown>) =>
   Object.fromEntries(Object.entries(row).map(([k, v]) => [k, k.endsWith("_json") && typeof v === "string" ? JSON.parse(v) : v]));
 const logRows = async () => (await t.db.prepare("SELECT count(*) AS n FROM audit_log").first<{ n: number }>())!.n;
 const unchecked = kit.call;
+/** The write routes no command reaches through `kit.call`, each with what runs it instead. */
+const ELSEWHERE: Record<string, string> = {
+  ...Object.fromEntries(
+    [
+      "export-start",
+      "export-page",
+      "export-end",
+      "restore-start",
+      "restore-chunk",
+      "restore-seal",
+      "restore-validate",
+      "restore-finish",
+    ].map((step) => [`admin-${step}`, "the restore command, through kit.archive and kit.restore"]),
+  ),
+  "admin-restore-cancel": "backupStage.test.ts: it only throws a staged archive away",
+  "admin-review-test": "review.test.ts: it asks the endpoint and writes nothing of the record",
+};
+/**
+ * What an offer may do. Several share a route or a button, so each is counted for itself: an offer of anything else does not compile, and
+ * one of these that no sequence gets through fails the test.
+ */
+const ACTIONS = [
+  ...["file a proposal", "amend", "comment on", "take back a comment on", "review"],
+  ...["open the vote on", "close the vote on", "reopen", "hold over", "take back the hold on", "fold in", "correct the count on"],
+  ...["record recommended on", "record not-recommended on", "record ratify on", "record adopted on", "record rejected on"],
+  ...["update", "edit", "retitle", "withdraw", "withdraw, for", "restore", "re-file", "file", "give away", "set", "place", "relate"],
+  ...["sign", "change the reservation on", "take a name off", "declare", "undeclare", "report against"],
+  ...["record wording on", "give a new title to", "change what decides", "record what became of"],
+  ...["explain", "say the reason still holds on", "accept an explanation of", "accept a newer explanation of", "decline an explanation of"],
+  ...["leave an idea", "reply to idea", "resolve idea", "reopen idea", "edit idea", "file idea"],
+  ...["suggest on", "withdraw a suggestion on", "dismiss a suggestion on", "accept a suggestion on", "place and accept a suggestion on"],
+  ...["suggest on idea", "withdraw a suggestion on idea", "dismiss a suggestion on idea", "accept a suggestion on idea"],
+  ...["place and accept a suggestion on idea", "offer a suggestion on", "record a suggestion on"],
+  ...["rank the package", "set the report order", "publish the draft", "publish the final", "publish the supplement"],
+  ...["take up", "end the meeting", "move the meeting", "add", "remove", "make", "close the cycle"],
+  ...["import a changed text", "import the configuration", "import the set again", "import the set with a changed text", "seed"],
+  ...["change the settings", "change the committee settings", "turn machine review on"],
+] as const;
+type Action = (typeof ACTIONS)[number];
+type Label = Action | `${Action} #${string}`;
+/** What a label says is done, without what it is done to. */
+const actionOf = (label: string) => label.replace(/#.*/, "").trim();
+/** The commands that send their own requests, by what they count. */
+const WHOLE = ["restore", "clearRoles", "deleteSet", "updateAll"];
+
+/** What took a request: write routes by label, buttons of a proposal's page (`button: …`) and actions (`action: …`). */
+const taken = new Set<string>();
+/** Every button of a proposal's page `requestsOf` sends something for: all but the two that only open the editor, which `amend` and `suggest` stand for. */
+const buttons = new Set<string>();
+const routeOf = (path: string) => ROUTES.find((r) => r.path.test(path))?.label ?? path;
+const untried = () => [
+  ...[...ROUTES.map((r) => r.label).filter((label) => !(label in ELSEWHERE)), ...buttons, ...ACTIONS.map((a) => `action: ${a}`)].filter(
+    (what) => !taken.has(what),
+  ),
+  ...WHOLE.filter((kind) => !ran.has(kind)),
+];
 // Every request: a change on a logged route writes one row, one that changes nothing none, and nothing else any.
 kit.call = async (path, body, as, d) => {
   const [before, held] = [await logRows(), BY_VALUE.test(path) ? await settingsHeld() : undefined];
@@ -132,6 +203,7 @@ kit.call = async (path, body, as, d) => {
   const none =
     body["action"] === "clear-set" && !(await t.db.prepare("SELECT 1 AS ok FROM member_roles WHERE set_id = ?").bind(body["set"]).first());
   const res = await unchecked(path, body, as, d);
+  if (res.ok) taken.add(routeOf(path));
   let wrote = false;
   if (res.ok && !none && LOGGED.test(path))
     wrote = BY_VALUE.test(path)
@@ -171,13 +243,33 @@ const whoIs = (p: Person): Session => ({ name: p.name, admin: !!p.admin, roles: 
 /** One thing a screen offers one person: what the button says it does, and the request it sends. */
 type Offer = {
   as: string;
-  label: string;
+  label: Label;
   path: string;
   body: Record<string, unknown>;
   on?: string;
+  /** The button of a proposal's page that sends it. */
+  button?: string;
   /** The page cannot tell whose it is (a redacted instance), so the Worker may refuse. */
   unsure?: boolean;
 };
+
+/** What the extra sequences go for. The same for a whole batch, so that a failure shrinks. */
+let wanted: string[] = [];
+const isWanted = (o: Pick<Offer, "label"> & Partial<Offer>) =>
+  [o.button, o.path && routeOf(o.path), `action: ${actionOf(o.label)}`].some((what) => what && wanted.includes(what));
+/** Those that are wanted, or all of them when none is. */
+function aimed<T>(all: T[], is: (x: T) => boolean): T[] {
+  const sought = all.filter(is);
+  return sought.length ? sought : all;
+}
+
+/** The offers of one kind: `pick` chooses the kind first, so a button few are shown comes up as often as one on every proposal. */
+function ofOneKind(all: Offer[], pick: number): Offer[] {
+  const offers = aimed(all, isWanted);
+  const kinds = [...new Set(offers.map((o) => actionOf(o.label)))];
+  const kind = kinds[pick % kinds.length];
+  return offers.filter((o) => actionOf(o.label) === kind);
+}
 
 /** A small edit of a document: one sentence added after, or in place of, one of its sentences. */
 function reword(base: string, at: number, replace: boolean): string {
@@ -196,7 +288,7 @@ async function draft(set: SetSnapshot, parent: SnapProposal | undefined, at: num
   return {
     set: SET,
     title: `Change ${at}`,
-    sections: [],
+    sections: at % 2 ? [{ heading: "Justification", text: "It reads better." }] : [],
     changes: [{ doc: DOC, baseSha: await sha256Hex(base), text: reword(base, at, replace) }],
     ...(parent && { parent: parent.number }),
   };
@@ -247,7 +339,7 @@ function stepOffers(model: Model, set: SetSnapshot): Offer[] {
     set.proposals.flatMap((p) => {
       const step = stepOf(set, p, who.role);
       const at = { set: SET, date: DAY };
-      const offer = (label: string, body: Record<string, unknown>, path = "/api/status"): Offer => ({
+      const offer = (label: Label, body: Record<string, unknown>, path = "/api/status"): Offer => ({
         as: who.email,
         label: `${label} #${p.id}`,
         path,
@@ -257,7 +349,7 @@ function stepOffers(model: Model, set: SetSnapshot): Offer[] {
       const about = { number: p.number };
       const record = (outcomes: Array<{ id: string }>) =>
         outcomes.map((o) =>
-          offer(`record ${o.id} on`, {
+          offer(`record ${o.id} on` as Label, {
             ...about,
             event: "status",
             status: o.id,
@@ -301,17 +393,17 @@ function stepOffers(model: Model, set: SetSnapshot): Offer[] {
 /** Chair's People screen: add, remove, change role. */
 function peopleOffers(model: Model): Offer[] {
   const chair = model.people.find((p) => p.role === "chair")!;
-  const send = (label: string, body: Record<string, unknown>): Offer => ({ as: chair.email, label, path: "/api/members", body });
+  const send = (label: Label, body: Record<string, unknown>): Offer => ({ as: chair.email, label, path: "/api/members", body });
   const others = model.people.filter((p) => p !== chair);
   return [
     ...NEWCOMERS.filter((n) => !model.people.some((p) => p.email === n.email)).map((n) =>
-      send(`add ${n.name}`, { action: "add", email: n.email, name: n.name, set: SET, role: "member" }),
+      send(`add #${n.name}`, { action: "add", email: n.email, name: n.name, set: SET, role: "member" }),
     ),
-    ...others.map((p) => send(`remove ${p.name}`, { action: "remove", email: p.email, set: SET })),
+    ...others.map((p) => send(`remove #${p.name}`, { action: "remove", email: p.email, set: SET })),
     ...others.flatMap((p) =>
       ["member", "alternate", "nonvoting"]
         .filter((r) => r !== p.role)
-        .map((role) => send(`make ${p.name} ${role}`, { action: "set-role", email: p.email, set: SET, role })),
+        .map((role) => send(`make #${p.name} ${role}`, { action: "set-role", email: p.email, set: SET, role })),
     ),
   ];
 }
@@ -407,7 +499,8 @@ const UNSURE = /"(forbidden|has-signers|stale-report|suggestion-elsewhere)"/;
 
 async function send(model: Model, kind: string, offers: Offer[], pick: number): Promise<Record<string, unknown> | undefined> {
   if (!offers.length) return void count(`${kind}: nothing to do`);
-  const o = offers[pick % offers.length]!;
+  const among = aimed(offers, isWanted);
+  const o = among[pick % among.length]!;
   model.log.push(`${o.as.split("@")[0]}: ${o.label}`);
   const before = o.path.endsWith("/fold") ? await read() : undefined;
   const folding = before?.proposals.find((p) => p.id === o.on);
@@ -415,6 +508,7 @@ async function send(model: Model, kind: string, offers: Offer[], pick: number): 
   const answer = await res.text();
   await Promise.all(later.splice(0));
   // SPEC §5: Fold in may answer `409 fold-conflict` when the adopted text moved under both, the proposal still behind.
+  if (res.ok) for (const what of [o.button, `action: ${actionOf(o.label)}`]) if (what) taken.add(what);
   const conflict =
     !!before?.proposals.find((p) => p.id === folding?.parentId)?.behind && res.status === 409 && answer.includes('"fold-conflict"');
   const refused = !!o.unsure && UNSURE.test(answer);
@@ -447,6 +541,20 @@ const file = (pick: number, at: number, replace: boolean) =>
   new Command("file", [pick, at, +replace], async (m) => send(m, "file", await fileOffers(m, await read(), at, replace), pick));
 const amend = (pick: number, at: number, replace: boolean) =>
   new Command("amend", [pick, at, +replace], async (m) => send(m, "amend", await amendOffers(m, await read(), at, replace), pick));
+/** A proposal filed with its reason, its wording then changed by the committee and recommended: the reason is older than the words. */
+const revised = (at: number) =>
+  new Command("revised", [at], async (m) => {
+    const chair = m.people.find((p) => p.role === "chair")!;
+    const filing = (await fileOffers(m, await read(), at * 2 + 1, false)).filter((o) => o.as === chair.email);
+    const filed = await send(m, "file", filing, 0);
+    const set = await read();
+    const p = set.proposals.find((x) => x.id === filed?.["id"])!;
+    const { changes } = await draft(set, undefined, at * 2 + 2, false);
+    const agreed = { set: SET, changes, expectedRev: p.revision, date: DAY };
+    await send(m, "agree", [onProposal(chair, "record wording on", p, "agree", agreed)], 0);
+    const steps = stepOffers(m, await read()).filter((o) => o.as === chair.email && o.label === `record recommended on #${p.id}`);
+    await send(m, "step", steps, 0);
+  });
 const comment = (pick: number) => new Command("comment", [pick], async (m) => send(m, "comment", commentOffers(m, await read()), pick));
 const step = (pick: number) => new Command("step", [pick], async (m) => send(m, "step", stepOffers(m, await read()), pick));
 const people = (pick: number) => new Command("people", [pick], (m) => send(m, "people", peopleOffers(m), pick));
@@ -611,7 +719,7 @@ const passage = (m: Model, who: Person, of: { number: number } | { ideaId: strin
   ask<PassageRecord>(m, who, `/api/passage-ideas?set=${SET}&${"number" in of ? `number=${of.number}` : `idea=${of.ideaId}`}`);
 const ideasOf = async (m: Model, who: Person) =>
   (await ask<PassageList>(m, who, `/api/passage-ideas?set=${SET}&doc=${DOC}`)).ideas as IdeaSummary[];
-const onProposal = (as: Person, label: string, p: SnapProposal, path: string, body: Record<string, unknown>): Offer => ({
+const onProposal = (as: Person, label: Label, p: SnapProposal, path: string, body: Record<string, unknown>): Offer => ({
   as: as.email,
   label: `${label} #${p.id}`,
   path: `/api/proposal/${p.number}/${path}`,
@@ -649,52 +757,51 @@ const idea = (pick: number, at: number, replace: boolean) =>
 /** What the Worker says this person may do with an idea (`PassageRecord`), it must accept. */
 const ideaStep = (pick: number, at: number, replace: boolean) =>
   new Command("ideaStep", [pick, at, +replace], async (m) => {
-    const who = by(m, pick);
-    const ideas = await ideasOf(m, who);
+    const ideas = await ideasOf(m, by(m, pick));
     if (!ideas.length) return count("ideaStep: nothing to do");
-    const { ideaId } = ideas[(pick >> 4) % ideas.length]!;
-    const rec = await passage(m, who, { ideaId });
-    const own = rec.idea!;
     const snap = await snapshot();
     const doc = snap.sets[0]!.documents[0]!.base;
-    const offer = (label: string, action: string, body: Record<string, unknown>): Offer => ({
-      as: who.email,
-      label: `${label} idea ${ideaId.slice(-2)}`,
-      path: `/api/passage-ideas/${ideaId}/${action}`,
-      body: { set: SET, ...body },
-    });
     const changes = [{ doc: DOC, baseSha: doc.sha, text: reword(doc.text, at, replace) }];
-    await send(
-      m,
-      "ideaStep",
-      [
-        offer("reply to", "reply", { replyId: uuid(), body: "I agree." }),
-        ...(rec.canResolve ? [offer(own.resolvedAt ? "reopen" : "resolve", "resolve", { resolved: !own.resolvedAt })] : []),
-        ...(rec.canEdit && !own.filed
-          ? [offer("edit", "edit", { title: own.title, sections: [], changes, expectedRev: own.revision })]
-          : []),
-        ...(fileable(rec, own, () => doc.sha)
-          ? [offer("file", "file", { expectedRev: own.revision, expectedVisibility: snap.visibility })]
-          : []),
-      ],
-      pick >> 8,
-    );
+    const offers: Offer[] = [];
+    // One idea, or all of them while something is wanted.
+    for (const { ideaId } of wanted.length ? ideas : [ideas[(pick >> 4) % ideas.length]!])
+      for (const who of m.people) {
+        const rec = await passage(m, who, { ideaId });
+        const own = rec.idea!;
+        const offer = (label: "reply to" | "reopen" | "resolve" | "edit" | "file", action: string, body: Record<string, unknown>) =>
+          offers.push({
+            as: who.email,
+            label: `${label} idea #${ideaId.slice(-2)}`,
+            path: `/api/passage-ideas/${ideaId}/${action}`,
+            body: { set: SET, ...body },
+          });
+        offer("reply to", "reply", { replyId: uuid(), body: "I agree." });
+        if (rec.canResolve) offer(own.resolvedAt ? "reopen" : "resolve", "resolve", { resolved: !own.resolvedAt });
+        if (rec.canEdit && !own.filed) offer("edit", "edit", { title: own.title, sections: [], changes, expectedRev: own.revision });
+        if (fileable(rec, own, () => doc.sha)) offer("file", "file", { expectedRev: own.revision, expectedVisibility: snap.visibility });
+      }
+    await send(m, "ideaStep", ofOneKind(offers, pick >> 8), pick >> 12);
   });
 
 /** Where wording can be suggested, with the document as that page shows it: a proposal's page, and an idea's, filed or not. */
-type Target = { of: { number: number } | { ideaId: string }; name: string; p?: SnapProposal; wording: (rec: PassageRecord) => string };
+type Target = {
+  of: { number: number } | { ideaId: string };
+  name: `#${string}` | `idea #${string}`;
+  p?: SnapProposal;
+  wording: (rec: PassageRecord) => string;
+};
 async function targetsOf(m: Model, set: SetSnapshot): Promise<Target[]> {
   const adopted = set.documents[0]!.base.text;
   return [
     ...set.proposals.map((p) => ({
       of: { number: p.number },
-      name: `#${p.id}`,
+      name: `#${p.id}` as const,
       p,
       wording: (rec: PassageRecord) => suggestionText(set, p, DOC, rec.pendingDraft),
     })),
     ...(await ideasOf(m, chairOf(m))).map(({ ideaId, filed }) => ({
       of: { ideaId },
-      name: `${filed ? "a filed" : "an unfiled"} idea`,
+      name: `idea #${filed ? "filed" : "unfiled"}` as const,
       wording: (rec: PassageRecord) => ideaText(rec, DOC, adopted),
     })),
   ];
@@ -769,7 +876,7 @@ const suggestionStep = (pick: number) =>
           }
         }
         for (const s of rec.suggestions.filter((s) => s.disposition === "open" && !s.offeredId)) {
-          const offer = (label: string, action: string, body: Record<string, unknown>) =>
+          const offer = (label: "withdraw" | "dismiss" | "accept" | "place and accept", action: string, body: Record<string, unknown>) =>
             offers.push({
               as: who.email,
               label: `${label} a suggestion on ${name}`,
@@ -782,7 +889,8 @@ const suggestionStep = (pick: number) =>
           // "Review": the reader places it on a passage of the wording as it now reads.
           const lines = sentencesOf(wording);
           if (placeable(rec) && lines.length) {
-            const start = lines[pick % lines.length]!;
+            // Half the time where it was written, which is where it mostly still belongs; anywhere else the Worker may refuse.
+            const start = (pick >> 7) % 2 && lines.includes(s.range.start) ? s.range.start : lines[pick % lines.length]!;
             const reviewedRange = { docId: DOC, sha: await sha256Hex(wording), start, end: start + 1 };
             offer("place and accept", "review", { action: "accept", expectedRev: readAt(rec, pick), reviewedRange });
             offers.at(-1)!.unsure = true; // only where it was made (core/edit/suggestionPlace.ts)
@@ -791,15 +899,7 @@ const suggestionStep = (pick: number) =>
       }
     const at0 = m.log.length;
     // The kind of answer first, or the ones everybody may give would crowd out Accept.
-    const kindOf = (o: Offer) => o.label.replace(/#.*/, "");
-    const kinds = [...new Set(offers.map(kindOf))];
-    const kind = kinds[pick % kinds.length];
-    await send(
-      m,
-      "suggestionStep",
-      offers.filter((o) => kindOf(o) === kind),
-      pick >> 3,
-    );
+    await send(m, "suggestionStep", ofOneKind(offers, pick), pick >> 3);
     if (m.log.length > at0) count(`suggestion: ${m.log[at0]!.replace(/^.*?: | ?#[\w.-]+/g, "").trim()}`);
   });
 
@@ -809,7 +909,8 @@ const publish = (pick: number) =>
     const snap = await snapshot();
     const set = snap.sets[0]!;
     const open = (["draft", "final", "supplement"] as const).filter((d) => nextEditionSlug(set, d));
-    const designation = open[pick % open.length]!;
+    const among = aimed(open, (d) => isWanted({ label: `publish the ${d}` }));
+    const designation = among[pick % among.length]!;
     const slug = nextEditionSlug(set, designation)!;
     const composite = (pick >> 4) % 2 ? { included: true as const } : { included: false as const, reason: "Not needed." };
     const input = {
@@ -824,7 +925,12 @@ const publish = (pick: number) =>
     };
     const frozen = freezeEdition(snap, input);
     if (!frozen.ok) return count("publish: not ready");
-    await send(m, `publish ${designation}`, [{ as: chairEmail, label: `publish ${slug}`, path: "/api/editions", body: input }], 0);
+    await send(
+      m,
+      `publish ${designation}`,
+      [{ as: chairEmail, label: `publish the ${designation} #${slug}`, path: "/api/editions", body: input }],
+      0,
+    );
     const kept = await ask<typeof frozen.payload>(m, by(m, pick), `/api/editions/${SET}/${slug}`);
     expect(
       kept.proposals.map((p) => [p.id, p.revision]),
@@ -849,7 +955,7 @@ async function requestsOf(
   const report = p.minorityReport;
   const standing = standingDecision(set, p);
   const signature = { for: report?.for, rev: p.revision };
-  const post = (label: string, path: string, body: Record<string, unknown>) => [onProposal(who, label, p, path, { set: SET, ...body })];
+  const post = (label: Label, path: string, body: Record<string, unknown>) => [onProposal(who, label, p, path, { set: SET, ...body })];
   const requests: Record<Offered, () => Offer[] | Promise<Offer[]>> = {
     update: () => post("update", "rebase", { expectedRev: p.revision }),
     sign: () => post("sign", "minority-report", { action: "sign", ...signature, was: null }),
@@ -953,10 +1059,11 @@ async function requestsOf(
     restore: () => post("restore", "withdraw", { expectedRev: p.revision, action: "restore", note: "Again.", date: DAY }),
   };
   // Whose proposal or signature it is cannot be told there, so the page offers these to everyone (`isAuthor`, `signatureOf`).
+  for (const what of Object.keys(requests)) if (what !== "amend" && what !== "try") buttons.add(`button: ${what}`);
   const personal: Offered[] = ["update", "edit", "withdraw", "restore", "undeclare", "unsign", "sign", "file-alone"];
   const unsure = (what: Offered) => snap.visibility === "redacted" && personal.includes(what);
   const all = [...offersOn(snap, set, p, whoIs(who), seen)].map(async (what) =>
-    (await requests[what]()).map((o) => ({ ...o, unsure: unsure(what) })),
+    (await requests[what]()).map((o) => ({ ...o, button: `button: ${what}`, unsure: unsure(what) })),
   );
   return (await Promise.all(all)).flat();
 }
@@ -965,11 +1072,14 @@ async function requestsOf(
 const page = (pick: number, at: number, replace: boolean) =>
   new Command("page", [pick, at, +replace], async (m) => {
     const snap = asServed(await snapshot());
-    const who = by(m, pick);
+    // Half the time somebody who wrote one of them: the author's own buttons are shown to nobody else. Everybody while something is wanted.
+    const wrote = m.people.filter((w) => snap.sets[0]!.proposals.some((p) => p.author === w.name));
+    const who = pick % 2 && wrote.length ? wrote[(pick >> 1) % wrote.length]! : by(m, pick >> 1);
     const offers: Offer[] = [];
-    for (const p of snap.sets[0]!.proposals) offers.push(...(await requestsOf(m, snap, p, who, pick >> 4, at, replace)));
+    for (const p of snap.sets[0]!.proposals)
+      for (const w of wanted.length ? m.people : [who]) offers.push(...(await requestsOf(m, snap, p, w, pick >> 4, at, replace)));
     const at0 = m.log.length;
-    const done = await send(m, "page", offers, pick >> 8);
+    const done = await send(m, "page", ofOneKind(offers, pick >> 8), pick >> 12);
     // A replacement named is the one the page then shows.
     const [, other, id] = /: withdraw, for #(\S+), #(\S+)$/.exec(m.log.at(-1)!) ?? [];
     if (done && m.log.length > at0 && other) {
@@ -987,7 +1097,7 @@ const chairs = (pick: number) =>
     const chair = chairOf(m);
     const offers: Offer[] = [];
     for (const p of set.proposals) {
-      const post = (label: string, path: string, body: Record<string, unknown>) =>
+      const post = (label: Label, path: string, body: Record<string, unknown>) =>
         offers.push(onProposal(chair, label, p, path, { set: SET, date: DAY, ...body }));
       const step = stepOf(set, p, "chair");
       if (step.kind === "decided" && step.count)
@@ -1006,32 +1116,48 @@ const chairs = (pick: number) =>
     await send(m, "chairs", offers, pick);
   });
 
-/** An explanation for the Report, supplied by anyone and accepted or declined by the chair, as the Worker says each may. */
+/**
+ * An explanation for the Report, supplied by anyone and accepted or declined by the chair, as the Worker says each may; or the chair
+ * saying that a reason written before the wording changed still holds (rationaleBox.ts `mayStillHold`).
+ */
 const rationale = (pick: number) =>
   new Command("rationale", [pick], async (m) => {
     const set = await read();
     const offers: Offer[] = [];
+    const before = new Set(reasonsBeforeChange(set).map((p) => p.id));
     for (const who of [by(m, pick), chairOf(m)])
       for (const p of set.proposals) {
         const view = await ask<RationaleView>(m, who, `/api/report-rationales?set=${SET}&number=${p.number}`);
         const at = { set: SET, decision: Number(view.decision), revision: view.revision };
         if (view.canSubmit)
-          for (const heading of view.headings)
-            offers.push(
-              onProposal(who, "explain", p, "rationale", {
-                ...at,
-                heading,
-                expected: Number(view.current[heading]),
-                text: "It is clearer.",
-              }),
-            );
+          for (const heading of view.headings) {
+            const explain = (label: Label, text: string) =>
+              offers.push(onProposal(who, label, p, "rationale", { ...at, heading, expected: Number(view.current[heading]), text }));
+            explain("explain", "It is clearer.");
+            const printed = reportBody(set, p).find((x) => x.heading === heading)?.text;
+            const waiting = ownWaiting(view.rationales, heading, who.name);
+            if (printed && mayStillHold(view.canAccept, waiting, before.has(p.id))) explain("say the reason still holds on", printed);
+          }
         if (view.canAccept)
           for (const x of view.rationales.filter((x) => x.state === "pending")) {
-            offers.push(onProposal(who, "accept an explanation of", p, "rationale/accept", { ...at, id: Number(x.id) }));
+            offers.push(
+              onProposal(who, before.has(p.id) ? "accept a newer explanation of" : "accept an explanation of", p, "rationale/accept", {
+                ...at,
+                id: Number(x.id),
+              }),
+            );
             offers.push(onProposal(who, "decline an explanation of", p, "rationale/decline", { ...at, id: Number(x.id) }));
           }
       }
-    await send(m, "rationale", offers, pick);
+    const at0 = m.log.length;
+    await send(m, "rationale", ofOneKind(offers, pick >> 4), pick >> 8);
+    const [, did, id] = /: (.*) #(\S+)$/.exec(m.log[at0] ?? "") ?? [];
+    if (did) count(`rationale: ${did}`);
+    if (did === "accept a newer explanation of")
+      expect(
+        reasonsBeforeChange(await read()).map((p) => p.id),
+        `#${id} is still listed as explained before its wording changed\n${m.log.join("\n")}`,
+      ).not.toContain(id);
   });
 
 const takeBackComment = (pick: number) =>
@@ -1044,7 +1170,7 @@ const takeBackComment = (pick: number) =>
             .filter((w) => w.name === c.by)
             .map((w) => ({
               as: w.email,
-              label: `take back a comment on #${p.id}`,
+              label: `take back a comment on #${p.id}` as const,
               path: "/api/comment/withdraw",
               body: { set: SET, id: c.id },
             })),
@@ -1135,7 +1261,7 @@ const meeting = (pick: number) =>
     const snap = await snapshot();
     const items = [null, ...agendaOf(snap.sets[0]!, DAY, snap)];
     const item = items[pick % items.length]!;
-    const label = item === null ? "end the meeting" : `take up #${item} in the meeting`;
+    const label: Label = item === null ? "end the meeting" : `take up #${item} in the meeting`;
     await send(m, "meeting", [{ as: chairOf(m).email, label, path: "/api/meeting", body: { set: SET, item } }], 0);
     const seen = await ask<{ item?: string }>(m, by(m, pick >> 4), `/api/meeting?set=${SET}`);
     expect(seen.item ?? null, `the meeting is on another item\n${m.log.join("\n")}`).toBe(item);
@@ -1198,7 +1324,7 @@ const importSet = (pick: number, at: number, replace: boolean) =>
     const { report_order, ...config } = await configOf(); // the file never holds the order the chair set
     const files = [{}, { "bylaws.md": adopted }, { "bylaws.md": reword(adopted, at, replace) }][pick % 3]!;
     const body = { config: JSON.stringify({ ...config, short: `Party ${at}` }), files };
-    const label = ["import the configuration", "import the set again", "import the set with a changed text"][pick % 3]!;
+    const label = (["import the configuration", "import the set again", "import the set with a changed text"] as const)[pick % 3]!;
     await send(m, "importSet", [{ as: chairEmail, label, path: "/api/admin/import-set", body }], 0);
     expect((await configOf())["report_order"], `the import lost the report order\n${m.log.join("\n")}`).toEqual(report_order);
   });
@@ -1283,7 +1409,7 @@ const seed = (pick: number, at: number) =>
       [one(id, words, { alternatives: [`${id}B`] }), one(`${id}B`, `The chair votes ${made}.`, { alternatives: [id] })],
       [one(id, words), one(`${id}M`, `The clerk votes ${made}.`, { minority_report: { for: id } })],
     ][pick % 4]!;
-    const label = `seed #${proposals.map((p) => p.id).join(" #")}`;
+    const label: Label = `seed #${proposals.map((p) => p.id).join(" #")}`;
     const body = { seed: JSON.stringify({ set: SET, proposals }) };
     await send(m, "seed", [{ as: chairEmail, label, path: "/api/admin/seed", body }], 0);
   });
@@ -1391,6 +1517,7 @@ const commands = [
   fc.tuple(n, at, fc.boolean()).map((a) => page(...a)),
   n.map(chairs),
   n.map(rationale),
+  n.map(rationale),
   n.map(takeBackComment),
   fc.tuple(n, at, fc.boolean()).map((a) => agreed(...a)),
   n.map(rank),
@@ -1414,6 +1541,9 @@ const opening = fc.array(
     { weight: 3, arbitrary: fc.tuple(n, at, fc.boolean()).map((a) => file(...a)) },
     { weight: 2, arbitrary: fc.tuple(n, at, fc.boolean()).map((a) => amend(...a)) },
     { weight: 4, arbitrary: n.map(step) },
+    { weight: 1, arbitrary: fc.tuple(n, at, fc.boolean()).map((a) => idea(...a)) },
+    { weight: 1, arbitrary: fc.tuple(n, at, fc.boolean()).map((a) => agreed(...a)) },
+    { weight: 1, arbitrary: at.map(revised) },
   ),
   { maxLength: 12, size: "max" },
 );
@@ -1491,26 +1621,56 @@ it.skipIf(workerd)("offers no Amend under a withdrawn proposal", async () => {
 
 it.skipIf(workerd)("accepts whatever it offers, through any sequence of actions", { timeout: 1_200_000 }, async () => {
   ran.clear();
+  taken.clear();
+  wanted = [];
   patched = 0;
   assembled = 0;
   try {
-    await fc.assert(
+    const sequence = (all: typeof commands) =>
       fc.asyncProperty(
         text,
         // A set whose own rule bars minority reports, one time in five.
         fc.nat(4).map((x) => x === 0),
         opening,
-        fc.commands([...commands, n.map(settings)], { maxCommands: 30, size: "max" }),
+        fc.commands([...all, n.map(settings)], { maxCommands: 30, size: "max" }),
         async (lines, barred, first, cmds) => {
           const model = await begin(lines, barred);
           for (const c of first) await c.run(model);
           await fc.asyncModelRun(() => ({ model, real: t }), cmds);
         },
-      ),
-    );
+      );
+    await fc.assert(sequence(commands));
+    // Chance leaves a rare one out of some runs. More sequences then go for what is left, until each has been taken or the batches run out.
+    const rare = [
+      ...Array.from({ length: 16 }, () => fc.tuple(n, at, fc.boolean()).map((a) => page(...a))),
+      ...Array.from({ length: 8 }, () => n.map(step)),
+      ...Array.from({ length: 6 }, () => n.map(rationale)),
+      ...Array.from({ length: 4 }, () => fc.tuple(n, at, fc.boolean()).map((a) => ideaStep(...a))),
+      ...Array.from({ length: 4 }, () => n.map(suggestionStep)),
+      ...[chairs, takeBackComment, publish, publish, publish, publish].map((command) => n.map(command)),
+      at.map(revised),
+    ];
+    for (let more = 0; (wanted = untried()).length && more < 60; more++) {
+      count("extra batches");
+      await fc.assert(sequence([...commands, ...rare]), { numRuns: 20 }).catch((e: Error) => {
+        // The seed alone does not run it again: these sequences also draw on `rare` and go for what was left.
+        e.message = `in an extra batch, going for ${wanted.join(", ")}\n${e.message}`;
+        throw e;
+      });
+    }
+    const left = untried();
+    expect(
+      left,
+      `no sequence got through: ${left.join(", ")}. Give a route a command here or a reason in ELSEWHERE, a button or an action a request it can send`,
+    ).toEqual([]);
+    expect(
+      Object.keys(ELSEWHERE).filter((label) => taken.has(label) || !ROUTES.some((r) => r.label === label)),
+      "in ELSEWHERE, but a command reaches it or there is no such route",
+    ).toEqual([]);
     expect(assembled, "read.ts no longer says when it assembles, so patched reads cannot be told").toBeGreaterThan(0);
     expect(patched, "no write patched the stored snapshot, so none was compared").toBeGreaterThan(0);
   } finally {
+    wanted = []; // the crawl's databases depend on their seed alone
     // What was done, refused or had nothing to do.
     if (process.env.PROPERTY_RUNS) process.stdout.write(`${JSON.stringify(Object.fromEntries([...ran].sort()))}\n`);
   }

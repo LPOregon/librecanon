@@ -4692,7 +4692,9 @@ it writes them, and fails a scenario that misses its `expect`.
 - Property tests of the pure logic (`app/core/properties.test.ts`, generators in `app/core/testgen.ts`) and
   random sequences of committee actions against the real write handlers (`app/worker/sequences.test.ts`), the
   record checked after each step. A failure shrinks to the shortest case; `PROPERTY_RUNS` raises the number of
-  runs.
+  runs. Each run must take every write route (but those the test lists with what runs them instead), every button of a
+  proposal's page and every action on the test's closed list: after the usual sequences more follow, up to a limit,
+  aimed at what is left, and the test fails naming what none of them got through.
 - The setup command (`app/setup/*.test.ts`) and the updater (`app/updater/*.test.ts`), against a faked
   Cloudflare API.
 
