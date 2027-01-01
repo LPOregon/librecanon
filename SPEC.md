@@ -901,6 +901,17 @@ links back to the text, where the bar is.
   applies below a standing decision, where the Worker refuses it (`409 parent-decided`, checked again in the
   batch), because only **Open the vote** reopens that decision.
 
+  **The proposal, straight after its amendment.** Taking an amendment up reopens a decided proposal, which then needs a result of
+  its own: a yes to the amendment is not a yes to the proposal as amended. Outside a meeting, once an amendment's result is in (and,
+  when it is adopted, it is folded), its full record draws the proposal's own step under the amendment's, when the proposal's
+  decision was reopened and that step offers results (so nothing under the proposal is left to settle), whoever reopened it and why.
+  It is headed “#7 as amended” where any amendment has been folded into #7, which is when the record will say so; else “#7,
+  unchanged” where its wording is the one the reopened decision was made on, and “#7, reworded” where an edit or agreed wording
+  has changed it since (“#7” alone where that decision names no wording). The heading's tooltip says what is being recorded, and
+  the #7 in it links to #7's page, where its wording is. It is the same step: nothing in it is preselected or carried over from the earlier
+  decision, and it writes the same status event. One level at a time: only what the amendment directly amends. On Text the note
+  already holds both steps, and in a meeting the bar's **Next** goes to the proposal, which the agenda has after its amendments.
+
   **An amendment that no longer fits its proposal** as that now reads (its change conflicts, and the proposal
   is neither behind, decided nor a minority report) can still go to a vote and be rejected or held over, but
   no route offers an outcome with `enables_fold`, because the fold would be refused after the adoption was

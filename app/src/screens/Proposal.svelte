@@ -78,7 +78,7 @@
     waitingForSigners,
   } from "../../core/minority";
   import Seg from "../Seg.svelte";
-  import { amendable, votedBelow } from "../../core/chairStep";
+  import { amendable, recordAbove, votedBelow } from "../../core/chairStep";
   import { authorless, isAuthor as isAuthorOf, offersOn, signatureOf, type Offered } from "../../core/proposalActions";
   import { newBaseText, openAbove, ownParent, retypable, waitsFor, wordedAt, workingText } from "../../core/edit/draft";
   import { acceptSeeds, changedSeeds, openingSeeds, refiledSeeds, refiledTitle } from "../../core/edit/selection";
@@ -243,6 +243,7 @@
   let decisionSheets = $state<DecisionSheets>();
   let wordingSheet = $state<ViewWordingSheet>();
   let chairStep = $state<NoteChair>();
+  let upperStep = $state<NoteChair>();
   let recordSheets = $state<RecordSheets>();
   let primaryBtn: HTMLButtonElement | undefined = $state();
   let recoverBtn: HTMLButtonElement | undefined = $state();
@@ -349,6 +350,15 @@
   $effect(() => (meetKey === null ? undefined : followMeeting(meetKey)));
   const kept = $derived(meetKey === null ? null : readMeeting($keptMeetings[meetKey] ?? null, set, role));
   const meetingOn = $derived(kept !== null && kept.until === undefined);
+  // Straight after an amendment's result the proposal above takes its own here (SPEC §5); in a meeting the bar goes there instead.
+  const upper = $derived(p && !meetingOn ? recordAbove(set, p, role) : undefined);
+  // What its heading and the heading's tooltip add after its number, by how it reads.
+  const UPPER = {
+    amended: [" as amended", " as amended"],
+    unchanged: [", unchanged", ", which stays as it was"],
+    reworded: [", reworded", " as it reads now"],
+    "": ["", " as it reads now"],
+  } as const;
   const standing = $derived(p ? standingDecision(set, p) : null);
   // The decisions a later reconsideration took back, so the history says which rows no longer stand.
   const takenBack = $derived(new Set((p?.statusHistory ?? []).flatMap((e) => (e.reconsiders === undefined ? [] : [e.reconsiders]))));
@@ -664,7 +674,7 @@
   const typing = $derived(commentForm?.typing() ?? false);
   const pagePrimary = $derived(!dialogOpen && !typing);
   // Gold says "this is the thing to do here", and for the chair that is the decision, which has no expected outcome (DESIGN §8).
-  const deciding = $derived(isChair && !!chairStep?.offered());
+  const deciding = $derived(isChair && (!!chairStep?.offered() || !!upper));
   const isGold = (a: Action) => pagePrimary && !(deciding && a.label === "Comment");
   const stage = $derived(p ? stageOf(set, p) : null);
   // Read in context: this proposal alone, or added to the selection the reader already holds (SPEC §8 item 3).
@@ -775,7 +785,7 @@
     busy = true;
     try {
       const fromComment = commentForm?.awaitingRecord() ?? false;
-      const fromStep = chairStep?.awaitingRecord() ?? false;
+      const fromStep = [chairStep, upperStep].find((s) => s?.awaitingRecord());
       await refreshSnapshot();
       if ($writeRecovery !== null) {
         error = "The record could not be read yet. Try again.";
@@ -783,7 +793,7 @@
       }
       error = null;
       await tick();
-      if (fromStep && chairStep?.focus()) return;
+      if (fromStep?.focus()) return;
       if (fromComment || !primaryBtn) commentForm?.focus();
       else primaryBtn.focus();
     } catch {
@@ -1954,6 +1964,14 @@
               onAgree={actions.some((a) => a.label === "Record as agreed wording") ? () => startEdit("agree") : undefined}
               pageRecovers
             />
+            {#if upper}
+              {@const q = upper.above}
+              {@const [head, about] = UPPER[upper.reads]}
+              <h2 class="upper-head" title={`Record what the committee agreed about #${q.id}${about}.`}>
+                <a href={hashFor({ kind: "proposal", set: set.id, id: q.id })}>#{q.id}</a>{head}
+              </h2>
+              <NoteChair bind:this={upperStep} {set} p={q} {role} toast={(text) => toaster?.show(text)} pageRecovers />
+            {/if}
             {#if meetable(set, proposal, $snapshot ?? undefined)}<div class="meet"><StartMeeting {set} item={proposal.id} /></div>{/if}
           </div>
           {#if stage?.kind === "considering" || stage?.kind === "decided"}
@@ -2441,11 +2459,16 @@
   .facts > :has(+ span > :global(.behind))::after {
     content: none;
   }
-  /* A plain button's words start where the lines around it do, on a line of its own, not run into the note before it. */
+  /* The proposal above an amendment, headed in the stage's own voice: it is the tool speaking, not the rules. */
+  .upper-head {
+    margin: var(--s-3) 0 var(--s-2);
+    font: 600 var(--t-body) / 1.3 var(--sans);
+  }
   /* Clear of the rule the step above ends with, and its button as wide as those below it. */
   .meet:not(:empty) {
     margin-top: var(--s-3);
   }
+  /* A plain button's words start where the lines around it do, on a line of its own, not run into the note before it. */
   /* The stage's own button too: inside the sentence it shared the last line with half a count. */
   .zone > .btn.is-plain,
   .stage > .btn.is-plain,

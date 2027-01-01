@@ -34,6 +34,8 @@ The chair's next step is shown on the proposal, here and in its note on Text, on
 
 An amendment is decided before the proposal it changes. Once it is adopted, its words go into that proposal. If they have not, the chair chooses **Fold in**.
 
+Where a decided proposal was reopened for it, the amendment's page then shows the proposal's own step too, headed “#7 as amended”, “#7, unchanged”, or “#7, reworded”: record there what the committee agreed about the proposal. The #7 in the heading opens it, so that you can read its wording first. Nothing is carried over from the amendment or the earlier decision. At a meeting, **Next** goes to the proposal instead.
+
 At a meeting the chair can take the proposals in order from one bar: see *Run a meeting* on the help page for Text.
 
 When something needs putting right:

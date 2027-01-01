@@ -6,6 +6,7 @@ import {
   amendable,
   misfitWords,
   outdatedBy,
+  recordAbove,
   recordLines,
   reopenedWhy,
   stepOf,
@@ -458,4 +459,71 @@ test("a vote is known by the event that opened it or last agreed its wording", (
   expect(agreedLast(p({ considerationHistory: [...agreed, considered("13", "release", 2), considered("14", "begin", 2)] }))).toBe(false);
   const reopened = [entry("14", "recommended"), entry("15", "discussing", { reconsiders: "14" })];
   expect(voteOpening(p({ considerationHistory: once, statusHistory: reopened }))).toBe(15);
+});
+
+/** A decision on a proposal's first wording, reopened: its vote is open again, and nothing stands. */
+const reopenedAgain = (over: Partial<SnapProposal> = {}): Partial<SnapProposal> => ({
+  locked: true,
+  status: "discussing",
+  wordingRevision: 1,
+  statusHistory: [entry("10", "recommended", { boundRev: 1 }), entry("12", "discussing", { reconsiders: "10" })],
+  ...over,
+});
+/** An adopted amendment folded in. */
+const folded = (over: Partial<SnapProposal> = {}): Partial<SnapProposal> => ({
+  ...decided("adopted"),
+  state: "closed",
+  folded: true,
+  ...over,
+});
+const above = (patches: Record<string, Partial<SnapProposal>>, id: string, role: string | undefined = "chair") => {
+  const set = patched(patches);
+  const found = recordAbove(set, of(set, id), role);
+  return found && { id: found.above.id, reads: found.reads };
+};
+/** #3 as #3a's page reads it, turned down and with nothing folded in. */
+const reads = (over: Partial<SnapProposal>) => above({ "3": reopenedAgain(over), "3a": decided("rejected") }, "3a")?.reads;
+
+test("the proposal above takes its result straight after its amendment's, adopted and folded or rejected", () => {
+  expect(above({ "3": reopenedAgain(), "3a": folded() }, "3a")).toEqual({ id: "3", reads: "amended" });
+  expect(above({ "3": reopenedAgain(), "3a": decided("rejected") }, "3a")).toEqual({ id: "3", reads: "unchanged" });
+});
+
+test("it reads as amended wherever the record will say so, and unchanged only where its wording is the one decided", () => {
+  // Any amendment folded into it, even one before the decision that was reopened: the Worker marks the new decision "as amended".
+  const sibling = { "2": folded({ parentId: "3" }) };
+  expect(above({ "3": reopenedAgain(), "3a": decided("rejected"), ...sibling }, "3a")).toEqual({ id: "3", reads: "amended" });
+  // Edited or agreed anew since, say with the vote closed and opened again.
+  expect(reads({ revision: 2, wordingRevision: 2 })).toBe("reworded");
+  // The same change restated on a newer text is no new wording.
+  expect(reads({ revision: 2, wordingRevision: 1 })).toBe("unchanged");
+  // A decision that names no wording: nothing is said of it.
+  expect(reads({ statusHistory: [entry("10", "recommended"), entry("12", "discussing", { reconsiders: "10" })] })).toBe("");
+});
+
+test("nothing above while something under it is left to settle", () => {
+  const at = (sibling: Partial<SnapProposal>) =>
+    above({ "3": reopenedAgain(), "3a": decided("rejected"), "2": { parentId: "3", ...sibling } }, "3a");
+  expect(at({})).toBeUndefined();
+  expect(at(decided("adopted"))).toBeUndefined();
+  expect(at(decided("rejected"))).toEqual({ id: "3", reads: "unchanged" });
+  // Its own fold refused or unanswered: the step on it still offers Fold in.
+  expect(above({ "3": reopenedAgain(), "3a": decided("adopted") }, "3a")).toBeUndefined();
+});
+
+test("nothing above unless a decision on it was reopened, the vote is open and the chair asks", () => {
+  const result = { "3a": decided("rejected") };
+  expect(above({ "3": { locked: true, status: "discussing" }, ...result }, "3a")).toBeUndefined();
+  expect(above({ "3": reopenedAgain({ locked: false }), ...result }, "3a")).toBeUndefined();
+  expect(above({ "3": decided("recommended"), ...result }, "3a")).toBeUndefined();
+  expect(above({ "3": reopenedAgain(), ...result }, "3a", "member")).toBeUndefined();
+  expect(above({ "3": reopenedAgain() }, "3a")).toBeUndefined();
+  expect(above({ "3": reopenedAgain() }, "3")).toBeUndefined();
+});
+
+test("each level offers the one directly above it", () => {
+  // #1c amends #1 too, and is out of the way.
+  const rejected = { "1b": under1a(decided("rejected")), "1c": decided("rejected") };
+  expect(above({ "1": reopenedAgain(), "1a": reopenedAgain(), ...rejected }, "1b")).toEqual({ id: "1a", reads: "unchanged" });
+  expect(above({ "1": reopenedAgain(), "1a": decided("rejected"), ...rejected }, "1a")).toEqual({ id: "1", reads: "unchanged" });
 });

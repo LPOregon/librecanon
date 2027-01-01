@@ -155,6 +155,29 @@ export const stepOf = (set: SetSnapshot, p: SnapProposal, role: string | undefin
 };
 
 /**
+ * The proposal above an amendment whose result is in, when its own can be recorded straight after (SPEC §5, The chair's step): a decision on it
+ * was reopened and nothing under it is left to settle. A meeting has its own way there, so the caller asks only outside one.
+ * `reads`, for the heading: `amended` as the record will then say it (any amendment folded into it, whenever), else `unchanged` or `reworded`
+ * since the decision that was reopened, and "" where that decision names no wording.
+ */
+export const recordAbove = (
+  set: SetSnapshot,
+  p: SnapProposal,
+  role: string | undefined,
+): { above: SnapProposal; reads: "amended" | "unchanged" | "reworded" | "" } | undefined => {
+  const above = ownParent(set, p);
+  const resultIn = p.folded || (p.state === "open" && isDecided(set, p));
+  if (role !== "chair" || !above || !resultIn || !voteReopened(set, above)) return undefined;
+  const step = stepOf(set, above, role);
+  if (step.kind !== "open" || !step.outcomes.length) return undefined;
+  if (set.proposals.some((c) => c.parentId === above.id && c.folded)) return { above, reads: "amended" };
+  const takenBack = above.statusHistory.at(-1)!.reconsiders;
+  const decidedOn = above.statusHistory.find((e) => e.id === takenBack)?.boundRev;
+  // A restatement on a newer text is no change of wording, and `wordingRevision` leaves it out.
+  return { above, reads: decidedOn === undefined ? "" : (above.wordingRevision ?? 0) > decidedOn ? "reworded" : "unchanged" };
+};
+
+/**
  * The results the chair can record on `p` along with other proposals, in one go (SPEC §5, Several at once); none where the bar could not take
  * a plain result on it now. Never an amendment, whose result folds, nor a declared minority report.
  */

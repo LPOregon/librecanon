@@ -3169,3 +3169,148 @@ template:
   await expect(after.getByRole("button", { name: "Confirm publication" })).toBeVisible();
   await expect(after.getByText(notice)).toHaveCount(0);
 });
+
+test("the proposal takes its own result straight after its amendment's, turned down or folded in", async ({ page, request }, testInfo) => {
+  test.setTimeout(90_000);
+  const set = `above${testInfo.repeatEachIndex}`; // an import is refused twice
+  const config = `v: 2
+id: ${set}
+name: Above Committee
+short: Above
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+  - { id: accepted, label: Accepted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+  - { id: rejected, label: Rejected, applies_to: [amendment], decided: true, roles: [chair] }
+`;
+  const original = [
+    "# Bylaws",
+    "## Article I. Meetings\n\nThe deadline is ten days.",
+    "## Article II. Quorum\n\nThe quorum is five members.",
+    "## Article III. Notice\n\nNotice goes by mail.",
+    "## Article IV. Records\n\nRecords are kept one year.",
+    "## Article V. Dues\n\nDues are ten dollars.\n",
+  ].join("\n\n");
+  const sha = (text: string) => createHash("sha256").update(text).digest("hex");
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
+  expect(imported.status(), await imported.text()).toBe(201);
+  sql(`INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair')`);
+  const propose = async (title: string, before: string, after: string, parent?: number) => {
+    const filed = await post(request, ADMIN_EMAIL, "/api/propose", {
+      set,
+      title,
+      sections: [],
+      changes: [{ doc: "bylaws", baseSha: sha(before), text: after }],
+      ...(parent && { parent }),
+    });
+    expect(filed.status(), await filed.text()).toBe(201);
+    return (await filed.json()) as { number: number; id: string };
+  };
+  /** A recommended proposal and one amendment to it, neither of them taken up. */
+  const pair = async (from: string, to: string, instead: string) => {
+    const wording = original.replace(from, to);
+    const parent = await propose(`Make it ${to}`, original, wording);
+    const amendment = await propose(`Make it ${instead}`, wording, wording.replace(to, instead), parent.number);
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", {
+      set,
+      number: parent.number,
+      event: "status",
+      status: "recommended",
+      tally: { yes: 9, no: 3, abstain: 1 },
+      expectedRev: 1,
+    });
+    expect(vote.status(), await vote.text()).toBe(201);
+    return { parent: parent.id, amendment: amendment.id };
+  };
+  const turned = await pair("ten days", "twenty days", "thirty days");
+  const taken = await pair("five members", "seven members", "nine members");
+  const met = await pair("by mail", "by email", "by post or email");
+  // Later in the text and still to decide: Next must not go here before the proposal whose amendment was just taken.
+  await propose("Keep records longer", original, original.replace("one year", "seven years"));
+  await as(page, ADMIN_EMAIL);
+  const heading = (name: string) => page.getByRole("heading", { name, exact: true });
+  const said = (text: string) => page.getByRole("status").filter({ hasText: text });
+  const record = async (id: string, result: string, manner: string) => {
+    await stepOn(page, id).getByRole("button", { name: result, exact: true }).click();
+    await stepOn(page, id).getByRole("button", { name: manner, exact: true }).click();
+  };
+
+  // Taking the amendment up reopens the proposal, which is offered its own result only once the amendment's is in.
+  await page.goto(`/#/${set}/p/${turned.amendment}`);
+  await openVote(page, turned.amendment);
+  await expect(heading(`#${turned.parent}, unchanged`)).toHaveCount(0);
+  await record(turned.amendment, "Rejected", "By consensus");
+  await expect(said(`#${turned.parent} is open again: record its result.`)).toHaveCount(1);
+  await expect(heading(`#${turned.parent}, unchanged`)).toBeVisible();
+  await page.reload(); // from the record alone
+  await expect(heading(`#${turned.parent}, unchanged`)).toBeVisible();
+  // Its wording is a press away.
+  await expect(heading(`#${turned.parent}, unchanged`).getByRole("link")).toHaveAttribute("href", `#/${set}/p/${turned.parent}`);
+  // The proposal's own step, with nothing chosen: no manner stands until a result is pressed.
+  await expect(stepOn(page, turned.parent).getByRole("button", { name: "By consensus" })).toHaveCount(0);
+  await record(turned.parent, "Recommended", "By consensus");
+  await expect(said(`#${turned.parent} recorded as Recommended, by consensus.`)).toHaveCount(1);
+  await expect(heading(`#${turned.parent}, unchanged`)).toHaveCount(0);
+  await expect(stepOn(page, turned.parent)).toHaveCount(0);
+
+  // Adopted, it is folded in, its own step goes, and the proposal's is the one left.
+  await page.goto(`/#/${set}/p/${taken.amendment}`);
+  await openVote(page, taken.amendment);
+  await record(taken.amendment, "Accepted", "By consensus");
+  await expect(heading(`#${taken.parent} as amended`)).toBeVisible();
+  await expect(stepOn(page, taken.amendment)).toHaveCount(0);
+  await record(taken.parent, "Recommended", "Without objection");
+  await expect(said(`#${taken.parent} recorded as Recommended, without objection.`)).toHaveCount(1);
+  await expect(heading(`#${taken.parent} as amended`)).toHaveCount(0);
+  await page.goto(`/#/${set}/p/${taken.parent}`);
+  await expect(page.locator(".head .chip", { hasText: "Recommended as amended" })).toBeVisible();
+
+  // Three levels: the step offered under #X.a1.1 is an amendment's, so recording it there folds it, and the step goes between the two writes.
+  const dues = original.replace("ten dollars", "twelve dollars");
+  const top = await propose("Dues of twelve", original, dues);
+  const mid = await propose("Dues of fifteen", dues, dues.replace("twelve", "fifteen"), top.number);
+  const low = await propose("Dues of twenty", dues.replace("twelve", "fifteen"), dues.replace("twelve", "twenty"), mid.number);
+  for (const [number, status] of [
+    [low.number, "rejected"],
+    [mid.number, "rejected"],
+    [top.number, "recommended"],
+  ] as const) {
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", { set, number, event: "status", status, consensus: true, expectedRev: 1 });
+    expect(vote.status(), await vote.text()).toBe(201);
+  }
+  await page.goto(`/#/${set}/p/${low.id}`);
+  await stepOn(page, low.id).getByRole("button", { name: "Reopen", exact: true }).click();
+  await stepOn(page, low.id).getByLabel("Why reopen it?").fill("Look again");
+  await stepOn(page, low.id).getByRole("button", { name: "Reopen", exact: true }).click();
+  await record(low.id, "Rejected", "By consensus");
+  await expect(heading(`#${mid.id}, unchanged`)).toBeVisible();
+  await record(mid.id, "Accepted", "By consensus");
+  await expect(said(`#${mid.id} recorded as Accepted, by consensus. #${top.id} now reads as amended.`)).toHaveCount(1);
+  await expect(stepOn(page, mid.id)).toHaveCount(0);
+  await page.goto(`/#/${set}/p/${mid.id}`);
+  await expect(page.locator(".head .chip", { hasText: `Folded into #${top.id}` })).toBeVisible();
+  await record(top.id, "Recommended", "By consensus");
+  await expect(heading(`#${top.id} as amended`)).toHaveCount(0);
+
+  // In a meeting the bar has its own way there: Next names the proposal, and the amendment's page adds nothing meanwhile.
+  await page.goto(`/#/${set}/p/${met.amendment}`);
+  await page.getByRole("button", { name: "Start meeting on this item" }).click();
+  const bar = page.getByRole("region", { name: "Meeting", exact: true });
+  const press = (name: string) => bar.getByRole("button", { name, exact: true }).click();
+  await press("Open the vote"); // which reopens the proposal
+  await press("Accepted");
+  await press("By consensus");
+  await press(`Next: #${met.parent}`); // leaving it folds it in
+  await expect(bar.locator(".what b.id")).toHaveText(`#${met.parent}`);
+  await page.goto(`/#/${set}/p/${met.amendment}`);
+  await expect(page.getByText("A meeting is in progress.")).toBeVisible();
+  await expect(heading(`#${met.parent} as amended`)).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to the meeting" }).click();
+  await press("End meeting");
+  await page.goto(`/#/${set}/p/${met.amendment}`);
+  await expect(heading(`#${met.parent} as amended`)).toBeVisible();
+});

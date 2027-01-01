@@ -610,6 +610,8 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Under the step the stage zone shows the set's configured recommendation rule in one `.help.is-state` line while the vote is open or once it is decided, and nothing when none is
   configured. New term lists both committee rules and, where one is not configured, RONR’s default, labelled “Robert’s Rules default, if your bylaws adopt it”
   (SPEC §5). Quorum varies by organization and body: no fixed fraction or inferred quorum indicator. The recorder enters the outcome; a count never selects it.
+  On an amendment's page the proposal's step can stand under the amendment's own (SPEC §5), headed “#7 as amended”, “#7, unchanged” or “#7, reworded”,
+  #7 a link, in the `.stage` line's voice (sans 600, `--t-body`), not a serif heading.
 - **Draft, vote open, decided** (SPEC §5; decided 2026-11-14, reworded 2026-12-24, #182). On an unlocked draft the
   author sees Edit and Withdraw. While the vote is open they are absent and the stage line says “Vote open: the author cannot edit it; the chair can
   record agreed wording, or a member can propose an amendment.” Amend remains available. “Close the vote” asks why, and the history keeps the wording
