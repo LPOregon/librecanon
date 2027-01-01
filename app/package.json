@@ -40,7 +40,7 @@
     "workerd": true
   },
   "devDependencies": {
-    "@fontsource-variable/schibsted-grotesk": "^6.0.0",
+    "@fontsource-variable/schibsted-grotesk": "^6.0.1",
     "@fontsource-variable/source-serif-4": "^6.0.1",
     "@playwright/test": "^1.66.1",
     "@sveltejs/ts-content-mapper": "^0.2.2",
