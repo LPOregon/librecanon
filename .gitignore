@@ -12,14 +12,7 @@ app/site/shots/
 .ruff_cache/
 *.tsbuildinfo
 app/public/data/
-# AI assistant files: local only
-.claude/
-.superpowers/
-CLAUDE.md
-AGENTS.md
-docs/superpowers/
 app/test-results/
-threat-model/
 dist-scripts/
 
 app/.wrangler/
@@ -30,9 +23,3 @@ app/wrangler.generated.toml
 docs/local-reports/
 docs/design/sweep-2026-11-21/
 release/
-
-# tokenade — per-project cache / scaffold flag / dedup refs
-.tokenade/
-
-# tokenade — legacy per-project embedding model cache (now global)
-.fastembed_cache/
