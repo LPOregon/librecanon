@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Edit } from "./merge/merge";
-import { formalStatement } from "./notice";
+import type { Provision } from "./structuralNumbering";
+import { formalStatement, renumberingStatement } from "./notice";
 
 const base = [
   "# Bylaws",
@@ -49,6 +50,21 @@ describe("formal statement of an amendment (RONR 57:14)", () => {
         "Plank",
       ),
     ).toContain("Section 1, Planks 3 and 4"));
+  it("makes it plural so in a renumbering too", () => {
+    const moved = (id: string, adoptedLabel: string, resultLabel: string) => ({ id, adoptedLabel, resultLabel }) as unknown as Provision;
+    expect(renumberingStatement([moved("a", "Policy 3", "Policy 4"), moved("b", "Policy 4", "Policy 5")], "Policy")).toBe(
+      "Renumber Policies 3 and 4 as Policies 4 and 5, respectively.",
+    );
+  });
+  it("makes a unit word that ends in y plural as English does", () =>
+    expect(
+      formalStatement(
+        ["## Part 1 – Money", "### 3. Rent", "Rent is fair.", "### 4. Deposits", "Deposits are fair."],
+        [2, 5, ["Rent and deposits are fair."]],
+        null,
+        "Policy",
+      ),
+    ).toContain("Part 1, Policies 3 and 4"));
   it("cites the article alone, without a comma, for article-level text", () =>
     expect(formalStatement(["## Article IV – Meetings", "Meetings are public."], [1, 2, []], null)).toBe(
       "To amend Article IV by striking out the sentence “Meetings are public.”",

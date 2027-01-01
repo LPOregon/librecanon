@@ -15,6 +15,7 @@ import {
 } from "./decision";
 import type { DecidedEntry } from "./closingReport";
 import { markdownToDocx } from "./docx";
+import { pluralWord } from "./edit/sections";
 import { publishableMinority } from "./edition";
 import { sha256Hex } from "./hash";
 import { plainBlanks } from "./redline";
@@ -135,7 +136,7 @@ function age(generatedAt: Date, snapshotAt: string): string {
         : seconds >= 60
           ? [Math.floor(seconds / 60), "minute"]
           : [seconds, "second"];
-  return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
+  return `${amount} ${amount === 1 ? unit : pluralWord(unit)}`;
 }
 
 function commentLines(p: SnapProposal): string[] {

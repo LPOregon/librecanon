@@ -208,7 +208,17 @@
   };
   const recommendedIds = $derived(packageIds(set));
   const selectPackage = () => choose(recommendedIds);
-  const clearSelection = () => choose([]);
+  /** The bar goes with the last of them. A press by keyboard is left on the first row that was ticked, or the search box when none is
+   *  listed; a click is left alone, or the next Space would tick a row out of sight. */
+  const clearSelection = async (press: MouseEvent) => {
+    const was = ids;
+    choose([]);
+    if (press.detail !== 0) return;
+    await tick();
+    const box = was.map((id) => document.getElementById(`select-${id}`)).find((el) => el);
+    if (box) box.focus();
+    else showAndSearch({});
+  };
   const hasPackage = $derived(recommendedIds.length > 0);
   let search: HTMLInputElement | undefined = $state();
   /** The box was given focus with its text selected: the reader's first click on it keeps the selection, as a first click does. */
@@ -720,7 +730,7 @@
   <li class="row" class:is-child={child} class:is-withdrawn={withdrawn} onclick={(e) => leaveBy(e, p.id)}>
     {#if selectable.has(p.id)}
       <label class="check-cell">
-        <input class="check" type="checkbox" checked={checked.has(p.id)} onchange={() => toggle(p.id)} />
+        <input id={`select-${p.id}`} class="check" type="checkbox" checked={checked.has(p.id)} onchange={() => toggle(p.id)} />
         <span class="visually-hidden">Select #{p.id}</span>
       </label>
     {:else}

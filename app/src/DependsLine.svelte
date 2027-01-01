@@ -9,12 +9,10 @@
   let {
     set,
     line,
-    label = "Depends on",
     from,
   }: {
     set: SetSnapshot;
     line: string;
-    label?: string;
     /** On the page of a proposal the line names: whose line it is. */
     from?: string;
   } = $props();
@@ -31,7 +29,7 @@
 
 <span class="depends">
   {#if from}Named in <a href={hrefOf(from)}>#{from}</a>’s Depends on line{#if settled}{" "}(#{from} is {settled}){/if}:{:else}<b>
-      {label}:
+      Depends on:
     </b>{/if}
   {#each parts as part, i (i)}{#if part.id}<a href={hrefOf(part.id)}>
         {part.text}

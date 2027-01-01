@@ -16,6 +16,7 @@ import { refiledSeeds, refiledTitle } from "../core/edit/selection";
 import { spliceRange } from "../core/edit/split";
 import { applySuggestion } from "../core/edit/suggestionTarget";
 import { sha256Hex } from "../core/hash";
+import { reportMarkdown } from "../core/interim";
 import { splitlines } from "../core/merge/merge";
 import { rankGrid, rankingDraft, rankingList, rankingVote } from "../core/ranking";
 import { redactSnapshot } from "../core/redact";
@@ -34,7 +35,7 @@ import {
   type PassageRecord,
 } from "../core/passageIdeas";
 import { offersOn, type Offered } from "../core/proposalActions";
-import { competingChoices, eligibleStatuses, reopensAbove, replacedBy } from "../core/proposalView";
+import { competingChoices, eligibleStatuses, inParent, reopensAbove, replacedBy } from "../core/proposalView";
 import {
   leftOut,
   notRecommended,
@@ -47,7 +48,7 @@ import {
   reportBody,
   reportList,
 } from "../core/report";
-import { isWithdrawn } from "../core/select";
+import { cycleProposals, isWithdrawn } from "../core/select";
 import { mayComment, mayPropose, type Session } from "../core/session";
 import type { RationaleView, SetSnapshot, Snapshot, SnapProposal } from "../core/snapshot";
 import { text } from "../core/testgen";
@@ -169,7 +170,7 @@ const ACTIONS = [
   ...["sign", "change the reservation on", "take a name off", "declare", "undeclare", "report against"],
   ...["record wording on", "give a new title to", "change what decides", "record what became of"],
   ...["explain", "say the reason still holds on", "accept an explanation of", "accept a newer explanation of", "decline an explanation of"],
-  ...["leave an idea", "reply to idea", "resolve idea", "reopen idea", "edit idea", "file idea"],
+  ...["leave an idea", "reply to idea", "resolve idea", "reopen idea", "edit idea", "file idea", "file for its writer idea"],
   ...["suggest on", "withdraw a suggestion on", "dismiss a suggestion on", "accept a suggestion on", "place and accept a suggestion on"],
   ...["suggest on idea", "withdraw a suggestion on idea", "dismiss a suggestion on idea", "accept a suggestion on idea"],
   ...["place and accept a suggestion on idea", "offer a suggestion on", "record a suggestion on"],
@@ -182,8 +183,10 @@ type Action = (typeof ACTIONS)[number];
 type Label = Action | `${Action} #${string}`;
 /** What a label says is done, without what it is done to. */
 const actionOf = (label: string) => label.replace(/#.*/, "").trim();
-/** The commands that send their own requests, by what they count. */
-const WHOLE = ["restore", "clearRoles", "deleteSet", "updateAll"];
+/** What an accepted suggestion must come through for its check in `checkRecord` to say anything. */
+const OUTLIVED = "accepted words outlive a later wording";
+/** The commands that send their own requests, by what they count, and what has to have come up. */
+const WHOLE = ["restore", "clearRoles", "deleteSet", "updateAll", OUTLIVED];
 
 /** What took a request: write routes by label, buttons of a proposal's page (`button: …`) and actions (`action: …`). */
 const taken = new Set<string>();
@@ -232,7 +235,15 @@ async function addPerson(p: Person) {
 }
 
 /** `uncleared`: the closed cycle whose roles are not yet cleared. */
-type Model = { people: Person[]; log: string[]; uncleared?: string };
+type Model = {
+  people: Person[];
+  log: string[];
+  uncleared?: string;
+  /** Who left each idea, by its id. */
+  writers: Map<string, string>;
+  /** The suggestions accepted onto a proposal that still reads as they left it, each step since. */
+  kept: Map<string, { number: number; words: string; rev: number }>;
+};
 
 const snapshot = () => assembleSnapshot(t.db);
 /** As the screens get it. */
@@ -256,7 +267,9 @@ type Offer = {
 /** What the extra sequences go for. The same for a whole batch, so that a failure shrinks. */
 let wanted: string[] = [];
 const isWanted = (o: Pick<Offer, "label"> & Partial<Offer>) =>
-  [o.button, o.path && routeOf(o.path), `action: ${actionOf(o.label)}`].some((what) => what && wanted.includes(what));
+  [o.button, o.path && routeOf(o.path), `action: ${actionOf(o.label)}`].some((what) => what && wanted.includes(what)) ||
+  // What OUTLIVED begins with.
+  (wanted.includes(OUTLIVED) && actionOf(o.label) === "accept a suggestion on");
 /** Those that are wanted, or all of them when none is. */
 function aimed<T>(all: T[], is: (x: T) => boolean): T[] {
   const sought = all.filter(is);
@@ -283,13 +296,14 @@ function reword(base: string, at: number, replace: boolean): string {
   return `${lines.filter((l, i) => i > 0 || l !== "").join("\n")}\n`;
 }
 
-async function draft(set: SetSnapshot, parent: SnapProposal | undefined, at: number, replace: boolean) {
+/** `from`: the wording typed over, the adopted or parent text unless given. */
+async function draft(set: SetSnapshot, parent: SnapProposal | undefined, at: number, replace: boolean, from?: string) {
   const base = newBaseText(set, parent, DOC);
   return {
     set: SET,
     title: `Change ${at}`,
     sections: at % 2 ? [{ heading: "Justification", text: "It reads better." }] : [],
-    changes: [{ doc: DOC, baseSha: await sha256Hex(base), text: reword(base, at, replace) }],
+    changes: [{ doc: DOC, baseSha: await sha256Hex(base), text: reword(from ?? base, at, replace) }],
     ...(parent && { parent: parent.number }),
   };
 }
@@ -328,7 +342,7 @@ function commentOffers(model: Model, set: SetSnapshot): Offer[] {
           as: who.email,
           label: `comment on #${p.id}`,
           path: "/api/comment",
-          body: { set: SET, number: p.number, body: "Looks right to me." },
+          body: { set: SET, number: p.number, body: `Looks right to me, take ${model.log.length}.` },
         })),
     );
 }
@@ -414,7 +428,35 @@ async function checkRecord(model: Model) {
   const set = snap.sets.find((s) => s.id === SET)!;
   const where = () => model.log.join("\n");
   for (const { slug } of set.editions) await ask(model, by(model, model.log.length), `/api/editions/${SET}/${slug}`);
-  await ideasOf(model, by(model, model.log.length));
+  // An idea is its writer's, whoever files it.
+  for (const i of await ideasOf(model, by(model, model.log.length)))
+    expect(i.author, `idea ${i.ideaId.slice(-2)} is shown as another's\n${where()}`).toBe(model.writers.get(i.ideaId));
+  // An accepted suggestion reads as reworded only once its words are gone.
+  for (const [id, { number, words, rev }] of model.kept) {
+    const p = set.proposals.find((x) => x.number === number);
+    if (!p || !effectiveText(set, p, DOC).includes(words)) model.kept.delete(id);
+    else {
+      const s = (await passage(model, by(model, model.log.length), { number })).suggestions.find((x) => x.suggestionId === id);
+      expect(s, `an accepted suggestion on #${p.id} is gone\n${where()}`).toBeDefined();
+      expect(s!.rewordedRev, `a suggestion on #${p.id} whose words all stand reads as reworded\n${where()}`).toBeUndefined();
+      if ((p.wordingRevision ?? 0) > rev) count(OUTLIVED);
+    }
+  }
+  /** The report in the full record. */
+  const full = reportMarkdown(snap, set, new Date(`${DAY}T12:00:00Z`), { today: DAY });
+  // Under a recommended item, the amendments to it still to be decided.
+  const underItem = (id: string) => full.split(/^#{2,3} /m).find((part) => part.startsWith(`#${id} —`)) ?? "";
+  for (const p of packageList(set).filter((p) => !p.parentId))
+    for (const c of set.proposals.filter(
+      (c) => c.parentId === p.id && c.state === "open" && !isWithdrawn(c) && !isDecided(set, c) && !inParent(set, c),
+    ))
+      expect(underItem(p.id), `the full record does not say that #${c.id} waits under #${p.id}\n${where()}`).toMatch(
+        new RegExp(`not yet decided: .*#${c.id.replaceAll(".", "\\.")}(?![\\w-]|\\.\\w)`),
+      );
+  // It holds what everybody wrote on this cycle's proposals.
+  for (const p of cycleProposals(set, set.config.cycle))
+    for (const c of p.comments.filter((c) => c.body))
+      expect(full.includes(c.body), `the full record leaves out a comment on #${p.id}: ${c.body}\n${where()}`).toBe(true);
   // What the app serves: one person a step, in turn, so every role reads it over a run.
   const reader = model.people[model.log.length % model.people.length]!;
   const before = assembled;
@@ -751,6 +793,7 @@ const idea = (pick: number, at: number, replace: boolean) =>
       ...(kind !== 0 && { question: "Why so?" }),
       ...(kind !== 1 && { draft: { sections: [], changes: [{ doc: DOC, baseSha: doc.sha, text: reword(doc.text, at, replace) }] } }),
     };
+    m.writers.set(body.ideaId, by(m, pick).name);
     await send(m, "idea", [{ as: by(m, pick).email, label: "leave an idea", path: "/api/passage-ideas", body }], 0);
   });
 
@@ -768,7 +811,11 @@ const ideaStep = (pick: number, at: number, replace: boolean) =>
       for (const who of m.people) {
         const rec = await passage(m, who, { ideaId });
         const own = rec.idea!;
-        const offer = (label: "reply to" | "reopen" | "resolve" | "edit" | "file", action: string, body: Record<string, unknown>) =>
+        const offer = (
+          label: "reply to" | "reopen" | "resolve" | "edit" | "file" | "file for its writer",
+          action: string,
+          body: Record<string, unknown>,
+        ) =>
           offers.push({
             as: who.email,
             label: `${label} idea #${ideaId.slice(-2)}`,
@@ -778,7 +825,11 @@ const ideaStep = (pick: number, at: number, replace: boolean) =>
         offer("reply to", "reply", { replyId: uuid(), body: "I agree." });
         if (rec.canResolve) offer(own.resolvedAt ? "reopen" : "resolve", "resolve", { resolved: !own.resolvedAt });
         if (rec.canEdit && !own.filed) offer("edit", "edit", { title: own.title, sections: [], changes, expectedRev: own.revision });
-        if (fileable(rec, own, () => doc.sha)) offer("file", "file", { expectedRev: own.revision, expectedVisibility: snap.visibility });
+        if (fileable(rec, own, () => doc.sha))
+          offer(rec.filedUnderFiler ? "file for its writer" : "file", "file", {
+            expectedRev: own.revision,
+            expectedVisibility: snap.visibility,
+          });
       }
     await send(m, "ideaStep", ofOneKind(offers, pick >> 8), pick >> 12);
   });
@@ -899,7 +950,29 @@ const suggestionStep = (pick: number) =>
       }
     const at0 = m.log.length;
     // The kind of answer first, or the ones everybody may give would crowd out Accept.
-    await send(m, "suggestionStep", ofOneKind(offers, pick), pick >> 3);
+    const done = await send(m, "suggestionStep", ofOneKind(offers, pick), pick >> 3);
+    const [, onto] = /accept a suggestion on #(\S+)$/.exec(m.log[at0] ?? "") ?? [];
+    if (done && onto) {
+      const { number } = set.proposals.find((p) => p.id === onto)!;
+      const { revision, suggestions } = await passage(m, chairOf(m), { number });
+      for (const s of suggestions.filter((s) => s.disposition === "accepted" && s.appliedRev === revision))
+        m.kept.set(s.suggestionId, { number, words: s.replacement, rev: revision });
+      // Half the time, or while that is what is wanted, its author goes on writing elsewhere, over the wording as it now stands.
+      const after = await snapshot();
+      const p = after.sets[0]!.proposals.find((x) => x.number === number)!;
+      const author = m.people.find((w) => w.name === p.author);
+      if (
+        ((pick >> 9) % 2 || wanted.includes(OUTLIVED)) &&
+        author &&
+        !votedBelow(after.sets[0]!, p) &&
+        offersOn(after, after.sets[0]!, p, whoIs(author), null).has("edit")
+      ) {
+        const parent = after.sets[0]!.proposals.find((q) => q.id === p.parentId);
+        const { title, sections, changes } = await draft(after.sets[0]!, parent, pick % 40, false, effectiveText(after.sets[0]!, p, DOC));
+        const body = { set: SET, title, sections, changes, expectedRev: p.revision };
+        await send(m, "edit", [onProposal(author, "edit", p, "edit", body)], 0);
+      }
+    }
     if (m.log.length > at0) count(`suggestion: ${m.log[at0]!.replace(/^.*?: | ?#[\w.-]+/g, "").trim()}`);
   });
 
@@ -951,7 +1024,8 @@ async function requestsOf(
   const set = snap.sets[0]!;
   const seen = await passage(m, who, { number: p.number });
   const parent = set.proposals.find((q) => q.id === p.parentId);
-  const typed = () => draft(set, parent, at, replace);
+  // Half the time over the wording as it stands, which keeps what was accepted into it.
+  const typed = () => draft(set, parent, at, replace, pick % 2 ? effectiveText(set, p, DOC) : undefined);
   const report = p.minorityReport;
   const standing = standingDecision(set, p);
   const signature = { for: report?.for, rev: p.revision };
@@ -1379,6 +1453,7 @@ const deleteSet = () =>
     expect(again.status, `the set is not taken again ${await again.text()}\n${m.log.join("\n")}`).toBe(201);
     await seat(m);
     m.uncleared = undefined;
+    m.kept.clear(); // proposals are numbered from 1 again
     count("deleteSet");
     await checkRecord(m);
   });
@@ -1564,7 +1639,7 @@ async function begin(lines: string[], barred = false): Promise<Model> {
   for (const p of PEOPLE) await addPerson(p);
   signIns = PEOPLE.map((p) => p.email);
   await setDocument(t.db, SET, DOC, `${(lines.length ? lines : ["# Bylaws"]).join("\n")}\n`);
-  return { people: [...PEOPLE], log: [] };
+  return { people: [...PEOPLE], log: [], writers: new Map(), kept: new Map() };
 }
 
 /** Sends the offers with these labels in turn, as the chair; each must be on offer at that point. */

@@ -9,6 +9,8 @@ const BLANKS = ["[[x]]", "[[n]]"];
 const word = fc.oneof(
   { weight: 9, arbitrary: fc.constantFrom("the", "party", "may", "shall", "meet", "vote", "chair", "members") },
   { weight: 1, arbitrary: fc.constantFrom(...BLANKS) },
+  // Marks inside a word: a redline that cuts one of these in two reads as another change.
+  { weight: 2, arbitrary: fc.constantFrom("5.3", "5.4", "3,500", "5,000", "Vice-Chair", "co-chair", "5.3,", "(Policy 5.3)") },
 );
 const sentence = fc.array(word, { minLength: 1, maxLength: 6 }).map((ws) => `${ws.join(" ").replace(/^./, (c) => c.toUpperCase())}.`);
 const title = fc.constantFrom("Name", "Dues", "Officers", "Meetings");

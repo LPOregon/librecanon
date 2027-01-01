@@ -265,7 +265,7 @@ phone (< 48rem)
   headings and jumps clear, follows its real height (`--bar-min-h` is the one-line height).
 - A “Skip to content” link is the first focusable element; Proposals adds “Skip to search”. A focused one stands in the top bar, not over the page's heading.
   Home scrolls to the top and takes the keyboard's place with it (not from a field, a sheet, a menu or a box that scrolls by itself).
-- A control that removes or disables itself hands focus on: clearing filters to the search box, a posted comment to its field, an order arrow to the moved item.
+- A control that removes or disables itself hands focus on: clearing filters to the search box, a posted comment to its field, an order arrow to the moved item, Clear to the first row it unticked, an opened gap to its text, Present to the head of the text, a question to its own words. The crawl presses the buttons of the main screens to hold this (`SPEC.md` §13). A click on Clear moves it to no row.
 - **Loading**: the shell paints at once from static markup; the screen area shows a skeleton
   shaped like the screen that is coming (`.skeleton` lines and rows), never the word
   “Loading…” alone and never a spinner. No layout shift when data arrives.

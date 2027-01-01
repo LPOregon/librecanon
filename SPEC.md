@@ -4623,6 +4623,10 @@ notice sentence. Every name, rule and argument in it is invented.
     zip, for markup that belongs to Markdown, and compares the items each one heads with the screen it came
     from. Combined's Markdown file is not read.
   - A page error, a logged error, a failed request or an unexpected refusal by the server fails it.
+  - On the lived-in database it also presses the buttons in sight on the main screens by keyboard, as the chair and
+    the first of each name, with writes cut off, and fails where the focus is left nowhere. What a menu or a sheet
+    holds is not pressed.
+  - What a nonvoting member may be offered is a list in the crawl: a button that is not on it fails.
   - CI runs it a second time with `CRAWL_STATE=larkspur-closed-2028`, on the second database in `fixtures/`.
     Rules written for the lived-in round's own proposals are skipped there, and so is a rule the database holds
     no case for (it has no minority report).
@@ -4694,7 +4698,8 @@ it writes them, and fails a scenario that misses its `expect`.
   record checked after each step. A failure shrinks to the shortest case; `PROPERTY_RUNS` raises the number of
   runs. Each run must take every write route (but those the test lists with what runs them instead), every button of a
   proposal's page and every action on the test's closed list: after the usual sequences more follow, up to a limit,
-  aimed at what is left, and the test fails naming what none of them got through.
+  aimed at what is left, and the test fails naming what none of them got through. A check that only speaks in a rare
+  case (an accepted suggestion that outlives a later edit) has that case on the same list, so it cannot pass on nothing.
 - The setup command (`app/setup/*.test.ts`) and the updater (`app/updater/*.test.ts`), against a faked
   Cloudflare API.
 

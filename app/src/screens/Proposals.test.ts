@@ -36,10 +36,11 @@ const render6 = (patch: (p: SnapProposal) => void) => {
 };
 
 it("draws no tick box on a proposal the committee decided against (B14)", () => {
-  const boxes = (html: string) => (html.match(/<input class="check"[^>]*>/g) ?? []).length;
+  const boxes = (html: string) => (html.match(/<input [^>]*class="check"[^>]*>/g) ?? []).length;
   const all = boxes(render6(() => {}));
+  expect(all).toBeGreaterThan(0);
   expect(boxes(render6((p) => Object.assign(p, { status: "not-recommended", locked: true })))).toBe(all - 1);
-  expect(render6(() => {})).not.toMatch(/<input class="check"[^>]*disabled/);
+  expect(render6(() => {})).not.toMatch(/<input (?=[^>]*class="check")[^>]*disabled/);
 });
 
 const list = (view: Partial<ListView>, patch: (byId: (id: string) => SnapProposal) => void = () => {}) => {

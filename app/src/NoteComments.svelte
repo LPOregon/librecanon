@@ -11,6 +11,7 @@
   import { snapshot, writeRecovery } from "../core/state";
   import { isOwnComment } from "../core/waiting";
   import CommentForm from "./screens/CommentForm.svelte";
+  import { handOnInComment } from "./handOn";
   import Markdown from "./Markdown.svelte";
   import RecoveryBar from "./RecoveryBar.svelte";
 
@@ -103,14 +104,44 @@
       {#if may && c.id !== undefined && isOwnComment(c, $session?.name, ownComments)}
         {@const id = c.id}
         {#if asking === id}
-          <p role="alert">{withdrawAsk($snapshot?.visibility)}</p>
+          <p role="alert" tabindex="-1" data-ask>{withdrawAsk($snapshot?.visibility)}</p>
           <div class="toolbar">
-            <button type="button" class="btn" disabled={blocked} onclick={() => void withdraw(id)}>Yes, withdraw it</button>
-            <button type="button" class="btn is-plain" onclick={() => (asking = null)}>Cancel</button>
+            <button
+              type="button"
+              class="btn"
+              disabled={blocked}
+              onclick={(e) => {
+                void handOnInComment(e.currentTarget);
+                void withdraw(id);
+              }}
+            >
+              Yes, withdraw it
+            </button>
+            <button
+              type="button"
+              class="btn is-plain"
+              onclick={(e) => {
+                asking = null;
+                void handOnInComment(e.currentTarget, "[data-withdraw]:enabled");
+              }}
+            >
+              Cancel
+            </button>
           </div>
         {:else}
           <div class="toolbar">
-            <button type="button" class="btn is-plain" disabled={blocked} onclick={() => (asking = id)}>Withdraw comment</button>
+            <button
+              type="button"
+              class="btn is-plain"
+              disabled={blocked}
+              data-withdraw
+              onclick={(e) => {
+                asking = id;
+                void handOnInComment(e.currentTarget, "[data-ask]");
+              }}
+            >
+              Withdraw comment
+            </button>
           </div>
         {/if}
       {/if}

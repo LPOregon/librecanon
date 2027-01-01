@@ -2,6 +2,7 @@
 // shortcut: no paragraph forms (12:8 1(b), 2(b), 3(b) substitute); a whole paragraph or section is quoted as sentences, which is exact but not RONR's terminology, and a passage that spans headings is quoted flat. Upgrade if a committee wants "substitute" in its Notice.
 import { labelNumber, type Provision } from "./structuralNumbering";
 import { articlesTouched, citeParts, formalCite, type Touched } from "./compute";
+import { pluralWord } from "./edit/sections";
 import type { Edit } from "./merge/merge";
 import { diffWithBlanks, type DiffPart } from "./redline";
 
@@ -99,7 +100,7 @@ function citeAll(entries: Touched[]): string {
     .map(([key, { unit, nums }]) => {
       if (nums.length === 0) return key;
       const list = nums.length === 1 ? nums[0]! : `${nums.slice(0, -1).join(", ")}${nums.length > 2 ? "," : ""} and ${nums.at(-1)}`;
-      return `${key.slice(0, -unit.length)}${unit}${nums.length > 1 ? "s" : ""} ${list}`;
+      return `${key.slice(0, -unit.length)}${nums.length > 1 ? pluralWord(unit) : unit} ${list}`;
     })
     .join(" and ");
 }
@@ -167,6 +168,6 @@ export function renumberingStatement(provisions: readonly Provision[], noun = "S
   const shifts = provisions.filter((p) => p.adoptedLabel && p.resultLabel && p.adoptedLabel !== p.resultLabel);
   if (!shifts.length) return "";
   const list = (labels: string[]) => (labels.length < 2 ? labels[0] : `${labels.slice(0, -1).join(", ")} and ${labels.at(-1)}`);
-  const what = noun + (shifts.length === 1 ? "" : "s");
+  const what = shifts.length === 1 ? noun : pluralWord(noun);
   return `Renumber ${what} ${list(shifts.map((p) => labelNumber(p.adoptedLabel!)))} as ${what} ${list(shifts.map((p) => labelNumber(p.resultLabel!)))}${shifts.length === 1 ? "" : ", respectively"}.`;
 }

@@ -303,9 +303,9 @@ export async function markOwnActivity(
   }
 }
 
-export function activityLabel(noun: string, total: number, unseen: number): string {
+export function activityLabel(thing: string, total: number, unseen: number): string {
   const count = unseen || total;
-  return count ? `${count} ${unseen ? "new " : ""}${noun}${count === 1 ? "" : "s"}` : "";
+  return count ? `${count} ${unseen ? "new " : ""}${thing}${count === 1 ? "" : "s"}` : "";
 }
 
 export async function forgetPrivateActivity(who: Session, set: string, current: () => boolean, target?: string | number, refused = true) {

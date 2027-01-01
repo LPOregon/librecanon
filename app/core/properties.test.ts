@@ -24,6 +24,7 @@ import {
   type DiffPart,
 } from "./redline";
 import { anyLines, anyPaste, text, tinyVariants, variants } from "./testgen";
+import { wordDiff } from "./wordDiff";
 
 if (process.env.PROPERTY_RUNS) fc.configureGlobal({ numRuns: Number(process.env.PROPERTY_RUNS) });
 
@@ -207,6 +208,26 @@ describe("drawing", () => {
   // Once drew "\u1EFF-a" as "-\u1EFFa": wordDiff's hyphen stand-in met the same letter in the text.
   it("a diff, gathered or not, loses nothing and draws nothing twice", () => {
     return fc.assert(fc.property(anyPair, lossless), { examples: [[[[], ["\u1EFF-a"]]]] });
+  });
+
+  // "5.3" was once drawn as "5", "." and "3", and "3,500" against "5,000" as two changes.
+  it("a word diff never cuts a number or a hyphenated word in two", () => {
+    // In Latin letters: the library's own words are of no others.
+    const whole = /[a-z\d]+(?:(?:-|(?<=\d)[.,](?=\d))[a-z\d]+)+/gi;
+    return fc.assert(
+      fc.property(anyPair, ([old, next]) => {
+        const parts = wordDiff(old.join("\n"), next.join("\n"));
+        for (const side of ["added", "removed"] as const) {
+          const shown = parts.filter((p) => !p[side]);
+          const text = shown.map((p) => p.value).join("");
+          let at = 0;
+          const cuts = new Set(shown.map((p) => (at += p.value.length)));
+          for (const m of text.matchAll(whole))
+            for (let i = m.index + 1; i < m.index + m[0].length; i++)
+              expect(cuts.has(i), `${m[0]} is cut in ${JSON.stringify(parts)}`).toBe(false);
+        }
+      }),
+    );
   });
 
   it("separated only puts one space between a struck run and the added run after it", () => {

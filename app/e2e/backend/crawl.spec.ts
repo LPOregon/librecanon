@@ -165,12 +165,15 @@ type Seen = {
   headMeta: string;
   wordingHeadings: string[];
   itemHeadings: string[];
+  /** What each button in sight, or in a menu of the page, is called. */
+  buttons: string[];
 };
 type DialogSeen = { role: Role; screen: string; title: string; body: string; hasField: boolean; blocks: string[] };
 type FilterSeen = { role: Role; filter: string; header: string; rows: number; recommended: number; conflicted: number };
 type StatusDef = { id: string; label: string; decided?: boolean; in_package?: boolean; enables_fold?: boolean };
 type Proposal = {
   id: string;
+  revision: number;
   title: string;
   author: string;
   status: string;
@@ -216,6 +219,9 @@ const capture = (page: Page, role: Who, screen: string): Promise<Seen> =>
         headMeta: [...main.querySelectorAll(".head p.meta.facts > span")].map((s) => s.textContent!.trim()).join(" · "),
         wordingHeadings: [...main.querySelectorAll("section[data-doc-id] .context-head")].map((h) => h.textContent!.trim()),
         itemHeadings: [...main.querySelectorAll("h3")].map((h) => h.textContent!.replace(/\s+/g, " ").trim()),
+        buttons: [...main.querySelectorAll("button, a.btn")]
+          .filter((b) => b.checkVisibility({ visibilityProperty: true }) || !!b.closest("[popover]"))
+          .map((b) => (b.getAttribute("aria-label") ?? b.textContent!).replace(/\s+/g, " ").trim()),
       };
     },
     [role, screen] as const,
@@ -402,6 +408,8 @@ async function combined(page: Page, sel: string[]) {
     .toBe(String(sel.filter(selectable).length));
 }
 
+/** A file's own running head and foot, which are not among its paragraphs. */
+const runningHeads: { part: string; at: string; text: string }[] = [];
 /** A file a screen let this role download, as paragraphs; Word names its headings by style, a Markdown line by its hashes. */
 type Got = { role: Who; screen: string; name: string; kind: "docx" | "txt" | "md"; paras: { heading: boolean; text: string }[]; on: Seen };
 const downloads: Got[] = [];
@@ -446,6 +454,15 @@ async function fetchDownloads(page: Page, on: Seen) {
         ? docxParas(readStoredZip(bytes)["word/document.xml"] ?? "")
         : text.split("\n").map((line) => ({ heading: kind === "txt" || /^#{1,6} /.test(line), text: line }))
     ).filter((para) => para.text.trim());
+    if (kind === "docx")
+      for (const [part, xml] of Object.entries(readStoredZip(bytes)))
+        if (/^word\/(header|footer)\d*\.xml$/.test(part))
+          for (const { text } of docxParas(xml.replace(/<w:tab\/>/g, "<w:t>\t</w:t>")))
+            runningHeads.push(
+              ...text
+                .split("\t")
+                .flatMap((piece) => (piece.trim() ? [{ part, at: `${on.screen} › ${fileName} ${part}`, text: piece }] : [])),
+            );
     // A file whose shape changed would otherwise parse to nothing and pass every rule.
     expect(paras.length, `${on.screen} › ${fileName}: paragraphs read`).toBeGreaterThan(0);
     downloads.push({ role: on.role, screen: on.screen, name: fileName, kind, paras, on });
@@ -524,6 +541,17 @@ test.beforeAll(async ({ browser, request }) => {
 
       await take(`${SET}/text`, "Bylaws");
       await help("Bylaws");
+      // The notes beside the text, open: what each person may do there is offered nowhere else. One still to decide, one decided.
+      const settled = (id: string) => decided.has(proposals.find((p) => p.id === id)!.status);
+      for (const id of [open.find((id) => !settled(id) && !voting.has(id)), open.find(settled)])
+        if (id) {
+          await go(page, `${SET}/text?note=${id}`);
+          const note = page.locator(`.notes .margin-card[data-proposal-id="${id}"]`).first();
+          const own = await note
+            .locator("button:not(.note-head)")
+            .evaluateAll((els) => els.map((b) => (b.getAttribute("aria-label") ?? b.textContent!).replace(/\s+/g, " ").trim()));
+          seen.push({ ...(await capture(page, role, `Bylaws, note on #${id}`)), buttons: own });
+        }
 
       await take(SET, "Proposals");
       filters.push(...(await filterRows(page, role)));
@@ -989,6 +1017,168 @@ rule("13 · the Report and the Notice list each minority report once", undefined
     }
   }
   if (LIVED) expect(judged, "Reports and Notices crawled").toBe(Object.keys(ROLES).length * 4);
+  none(bad);
+});
+
+// A tie read long after it was written: what it names may since have been decided the other way.
+rule("20 · a Depends on line says, after each proposal it names, how that one stands", undefined, () => {
+  // Not the published editions: one keeps the standing of its day.
+  const lines = [
+    ...seen
+      .filter((s) => !/\/reports\//.test(s.screen))
+      .flatMap((s) =>
+        s.blocks
+          .flatMap((b) => b.split("\n"))
+          .map((text) => ({ at: where(s), kind: text.includes("’s Depends on line") ? "named" : "screen", text })),
+      ),
+    ...downloads
+      .filter((d) => !/\/reports\//.test(d.screen))
+      .flatMap((d) =>
+        d.paras.map(({ text }, i) => ({
+          at: `${where(d)} › ${d.name}`,
+          kind: "file",
+          text: /^Depends on:\s*$/.test(text) ? `${text} ${d.paras[i + 1]?.text ?? ""}` : text,
+        })),
+      ),
+  ].flatMap(({ at, kind, text }) => {
+    const line = /^\s*(?:Named in #\S+’s Depends on line[^:]*|Depends on):(.*)$/.exec(text.replace(/\\/g, ""))?.[1];
+    const named = line === undefined ? [] : idsIn(line).filter((id) => ids.includes(id));
+    return named.length ? [{ at, kind, line: line!, named }] : [];
+  });
+  needs(lines.length > 0, "Depends on line that names a proposal");
+  if (LIVED) expect([...new Set(lines.map((l) => l.kind))].sort(), "where the lines were read").toEqual(["file", "named", "screen"]);
+  // From the record, in the set's own words for a decision: written here, not taken from the app.
+  const stands = (id: string): RegExp => {
+    const p = proposals.find((x) => x.id === id)!;
+    const def = statuses.find((d) => d.id === p.status);
+    const exactly = (words: string) => new RegExp(`^${words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    if (p.state === "withdrawn") return exactly("withdrawn");
+    if (def?.decided) return exactly(def.label);
+    if (p.state !== "open") return /^(closed|folded into #\S+)$/i;
+    return voting.has(id) ? /^vote open/i : exactly("still to decide");
+  };
+  none(
+    lines.flatMap(({ at, line, named }) =>
+      named.flatMap((id) => {
+        const said = new RegExp(`#${id.replace(/\./g, "\\.")} \\(([^)]*)\\)`).exec(line)?.[1];
+        return said !== undefined && stands(id).test(said)
+          ? []
+          : [`${at}: "${line.trim()}" says #${id} is ${said ?? "nothing"}, not ${stands(id).source}`];
+      }),
+    ),
+  );
+});
+
+// A name or date left empty once left its " · " standing at the head of every page of a file.
+rule("21 · no line of a file starts or ends with a separator, and nothing prints a missing value", undefined, () => {
+  const missing = /\[object |\bundefined\b|\bNaN\b/;
+  // In a file a paragraph is a line; on a screen the browser cuts one at each piece that stands by itself.
+  const broken = new RegExp(`^\\s*·|·\\s*$|·\\s*·|${missing.source}`);
+  // A foot is in every file; the head is where the fault was.
+  expect(
+    runningHeads.some((h) => h.part.startsWith("word/header")),
+    "the running head of a Word file was read",
+  ).toBe(true);
+  none(
+    [
+      ...seen.flatMap((s) => s.blocks.map((text) => ({ at: where(s), text, bad: missing }))),
+      ...dialogs.flatMap((d) => d.blocks.map((text) => ({ at: where(d), text, bad: missing }))),
+      ...downloads.flatMap((d) => d.paras.map((para) => ({ at: `${where(d)} › ${d.name}`, text: para.text, bad: broken }))),
+      ...runningHeads.map((h) => ({ ...h, bad: broken })),
+    ]
+      .filter(({ text, bad }) => bad.test(text) && !record.includes(JSON.stringify(text.trim()).slice(1, -1)))
+      .map(({ at, text }) => `${at}: "${text.trim().slice(0, 80)}"`),
+  );
+});
+
+// A nonvoting adviser may comment and suggest wording, and was once offered "Change the wording". What they may be offered is listed, so a
+// new button fails here until somebody has said that it is for them too.
+const EGGS = "Read the lunch receipt|Nudge the sleeping porcupine";
+const ANYONES = new RegExp(
+  `^(${[
+    // finding and reading
+    "(All|Awaiting decision|Not yet taken up|Next meeting|Held over|Updated|Decided|Withdrawn) N",
+    "Mine.*|Filter by .*|Add them|Jump to .*|See it in the text today|Committee ranking|Clear|Clear selection|Select all|Combine N proposals|Previous change|Next change",
+    "(Load|Replace with the) recommended proposals|· .* ·|More.*|View .*|Show .*|Hide in the text|Read in context|Present",
+    // taking away
+    "Copy link|Print|Print N selected|Share|Export|Markdown|Copy as plain text|Download .*",
+    // saying something
+    "Comment|Comment on #N|Post comment|Reply|Withdraw comment|Suggest a change|Suggest wording",
+    EGGS,
+  ].join("|")})$`,
+);
+const plainName = (b: string) => b.replace(/#[\w.-]+/g, "#N").replace(/\d+/g, "N");
+rule("22 · someone who may not propose is offered nothing but what anyone on the committee may do", undefined, () => {
+  const judged = seen.filter((s) => /^(Proposal #|Proposals$|Combined |Reports|Bylaws, note on )/.test(s.screen) && s.buttons.length);
+  const theirs = judged.filter((s) => s.role === "nonvoting");
+  needs(theirs.length > 0, "nonvoting member");
+  // The chair has more, on the page and in its menus, or the names were not read.
+  const chairs = judged.filter((s) => s.role === "chair").flatMap((s) => s.buttons);
+  for (const name of LIVED ? ["Open the vote", "Change title", "Change the wording", "New proposal"] : [])
+    expect(chairs, "offered to the chair").toContain(name);
+  if (LIVED) expect(theirs.filter((s) => s.screen.startsWith("Bylaws, note on ")).length, "notes read as a nonvoting member").toBe(2);
+  none(theirs.flatMap((s) => s.buttons.filter((b) => b && !ANYONES.test(plainName(b))).map((b) => `${where(s)}: "${b}"`)));
+});
+
+// Every button in sight on the main screens, found by looking: one added later is pressed without a change here. As the chair, who has the
+// most of them; the first of each name; not those in a menu or a sheet, nor what follows a write that went through (e2e/hand-on.spec.ts has
+// some). On one database only: it takes a minute or two, and the buttons are the same.
+livedIn("23 · a button pressed by keyboard never leaves the focus nowhere", undefined, async ({ browser, request }) => {
+  test.setTimeout(900_000);
+  const open = ids.filter(selectable);
+  const inVote = ids.find((id) => voting.has(id));
+  const screens = [
+    `${SET}/text`,
+    SET,
+    `${SET}?sel=${open.slice(0, 2).join(",")}`,
+    `${SET}/combine`,
+    `${SET}/combine?sel=${open.slice(0, 2).join(",")}`,
+    `${SET}/reports`,
+    ...[open[0], inVote, ids.find((id) => !selectable(id)), ids.find((id) => proposals.find((p) => p.id === id)!.revision > 1)].flatMap(
+      (id) => (id ? [`${SET}/p/${id}`] : []),
+    ),
+  ];
+  let pressed = 0;
+  const bad = await as(browser, request, "chair", async (page) => {
+    // Nothing is written: a write is cut off as a lost connection would.
+    await page.route("**/api/**", (r) => (r.request().method() === "GET" ? r.continue() : r.abort("aborted")));
+    const lost: string[] = [];
+    for (const hash of [...new Set(screens)]) {
+      const buttons = page.locator("main button:visible:enabled");
+      // Not `go`: it waits for half a second of quiet, and this loads some two hundred pages.
+      const fresh = async () => {
+        await page.goto("about:blank");
+        await page.goto("/" + hash);
+        await expect(page.locator("main h1, main h2").first()).toBeAttached();
+        await expect(page.locator('[role="status"][aria-label^="Loading"]')).toHaveCount(0);
+        await expect(buttons.first()).toBeVisible();
+      };
+      await go(page, hash);
+      // One stands for all that differ by a number: "· 20 unchanged sections ·". An icon has its label.
+      const named = async () =>
+        (
+          await buttons.evaluateAll((els) => els.map((b) => (b.getAttribute("aria-label") ?? b.textContent!).replace(/\s+/g, " ").trim()))
+        ).map(plainName);
+      // Not an Easter egg: it comes and goes.
+      for (const name of new Set((await named()).filter((n) => n && !new RegExp(`^(${EGGS})$`).test(n)))) {
+        await fresh();
+        // What the Worker is asked for after the page is up brings a few of them.
+        await expect
+          .poll(async () => (await named()).includes(name), { message: `${hash}: "${name}" is there again`, timeout: 10_000 })
+          .toBe(true);
+        await buttons.nth((await named()).indexOf(name)).focus();
+        await page.keyboard.press("Enter");
+        pressed++;
+        // Held for a moment, and given two seconds to get there: a press may load something first.
+        await page.waitForTimeout(200);
+        const nowhere = () => page.evaluate(() => !document.activeElement || document.activeElement === document.body);
+        for (let i = 0; i < 18 && (await nowhere()); i++) await page.waitForTimeout(100);
+        if (await nowhere()) lost.push(`${hash}: "${name}"`);
+      }
+    }
+    return lost;
+  });
+  expect(pressed, "buttons pressed").toBeGreaterThan(30);
   none(bad);
 });
 

@@ -15,6 +15,7 @@
   import ProposalActivity from "./ProposalActivity.svelte";
   import ProposalComparison from "./ProposalComparison.svelte";
   import CommentForm from "./CommentForm.svelte";
+  import { handOnInComment } from "../handOn";
   import { commentOn } from "../commentOn";
   import AssignSheet from "./AssignSheet.svelte";
   import Unconfirmed from "../Unconfirmed.svelte";
@@ -1824,20 +1825,30 @@
                       </button>
                       <!-- Told by the name, or where names are hidden by the ids the Worker gives the reader; it checks the fingerprint itself (§9). -->
                       {#if isOwnComment(c, $session?.name, ownComments) && confirmWithdraw !== id}
-                        <button type="button" class="btn is-plain" disabled={busy || blocked} onclick={() => (confirmWithdraw = id)}>
+                        <button
+                          type="button"
+                          class="btn is-plain"
+                          disabled={busy || blocked}
+                          data-withdraw
+                          onclick={(e) => {
+                            confirmWithdraw = id;
+                            void handOnInComment(e.currentTarget, "[data-ask]");
+                          }}
+                        >
                           Withdraw comment
                         </button>
                       {/if}
                     </div>
                     {#if confirmWithdraw === id}
                       <div role="alert" class="no-print">
-                        <p>{withdrawAsk($snapshot?.visibility)}</p>
+                        <p tabindex="-1" data-ask>{withdrawAsk($snapshot?.visibility)}</p>
                         <div class="toolbar">
                           <button
                             type="button"
                             class="btn"
                             disabled={busy || blocked}
-                            onclick={() => {
+                            onclick={(e) => {
+                              void handOnInComment(e.currentTarget);
                               confirmWithdraw = null;
                               void act(
                                 "Comment withdrawn.",
@@ -1853,7 +1864,16 @@
                           >
                             Yes, withdraw it
                           </button>
-                          <button type="button" class="btn is-plain" onclick={() => (confirmWithdraw = null)}>Cancel</button>
+                          <button
+                            type="button"
+                            class="btn is-plain"
+                            onclick={(e) => {
+                              confirmWithdraw = null;
+                              void handOnInComment(e.currentTarget, "[data-withdraw]:enabled");
+                            }}
+                          >
+                            Cancel
+                          </button>
                         </div>
                       </div>
                     {/if}

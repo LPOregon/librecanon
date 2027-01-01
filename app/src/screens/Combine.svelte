@@ -689,7 +689,10 @@
     ].join("\n\n");
     void copy(text, "Text copied.", "Couldn’t copy the text.");
   };
-  const togglePresent = () => write({ ...cur, present: present ? undefined : true });
+  const togglePresent = () => {
+    write({ ...cur, present: present ? undefined : true });
+    void focusText();
+  };
 </script>
 
 {#snippet railRow(p: SnapProposal, selected = false)}

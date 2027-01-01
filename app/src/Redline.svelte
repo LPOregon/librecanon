@@ -39,7 +39,7 @@
   import { tokens, type Segment } from "../core/merge/merge";
   import { blocksOf, paragraphAt, textBlocks, type TextBlock } from "../core/outline";
   import type { DocDef } from "../core/snapshot";
-  import type { Snippet } from "svelte";
+  import { tick, type Snippet } from "svelte";
   import Icon from "./Icon.svelte";
 
   let {
@@ -201,6 +201,20 @@
     const next = pieces[i + 1];
     const end = next?.kind === "hunk" && next.hunk.baseStart === gap.end ? contentStart(base, next.hunk) : gap.end;
     return unchangedLabel(base, Math.max(gap.start, body), end, structure);
+  };
+
+  /** Opens or closes a gap. Its button goes, so the focus is handed to what stands in its place. */
+  const showGap = async (button: HTMLElement, start: number, open: boolean) => {
+    const text = button.parentElement;
+    const next = new Set(expanded);
+    if (open) next.add(start);
+    else next.delete(start);
+    expanded = next;
+    await tick();
+    const mark = text?.querySelector<HTMLElement>(`[data-gap="${start}"]`);
+    const to = open ? (mark?.nextElementSibling as HTMLElement | null) : mark;
+    if (open) to?.setAttribute("tabindex", "-1");
+    to?.focus({ preventScroll: open });
   };
 
   const gapOpen = (start: number, end: number): boolean =>
@@ -621,17 +635,14 @@
         {@render hunkBlock(piece.hunk, piece.index, needsHeadings(i))}
       {:else if isGap(i)}
         {#if gapOpen(piece.start, piece.end)}
+          <span hidden data-gap={piece.start}></span>
           {@render flow(base, Math.max(piece.start, body), piece.end, [], true)}
           {#if expanded.has(piece.start)}
             <button
               type="button"
               class="gap gap-hide btn is-plain no-print"
               disabled={!!editor}
-              onclick={() => {
-                const next = new Set(expanded);
-                next.delete(piece.start);
-                expanded = next;
-              }}
+              onclick={(e) => void showGap(e.currentTarget, piece.start, false)}
             >
               · Hide {gapLabel(i)} ·
             </button>
@@ -641,7 +652,8 @@
             type="button"
             class="gap btn is-plain"
             disabled={!!editor}
-            onclick={() => (expanded = new Set(expanded).add(piece.start))}
+            data-gap={piece.start}
+            onclick={(e) => void showGap(e.currentTarget, piece.start, true)}
           >
             · {gapLabel(i)} ·
           </button>
