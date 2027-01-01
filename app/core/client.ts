@@ -292,12 +292,12 @@ export async function loadReviewConfig(fetchImpl: typeof fetch = fetch): Promise
 
 /**
  * GET /api/admin/log: the admin log's rows, newest first, or those before the row `before`. Null when signed out or not an admin; throws when the
- * answer could not be had.
+ * answer could not be had. `fromTop` says the row `before` is gone (the daily sweep dropped it) and these are the newest ones instead.
  */
 export async function loadAdminLog(
   before: string | null,
   fetchImpl: typeof fetch = fetch,
-): Promise<{ rows: AuditRow[]; more: boolean } | null> {
+): Promise<{ rows: AuditRow[]; more: boolean; fromTop?: true } | null> {
   const query = before === null ? "" : `?before=${encodeURIComponent(before)}`;
   const response = await fetchImpl(`/api/admin/log${query}`, {
     cache: "no-store",
@@ -305,6 +305,10 @@ export async function loadAdminLog(
     signal: AbortSignal.timeout(15_000),
   });
   if (response.type === "opaqueredirect" || [401, 403, 404].includes(response.status)) return null;
+  if (response.status === 400 && before !== null) {
+    const newest = await loadAdminLog(null, fetchImpl);
+    return newest && { ...newest, fromTop: true };
+  }
   if (!response.ok || !(response.headers.get("content-type") ?? "").includes("json")) throw new Error("Couldn’t read the admin log.");
   const data: unknown = await response.json();
   if (!isObj(data) || !Array.isArray(data["rows"]) || typeof data["more"] !== "boolean") throw new Error("Couldn’t read the admin log.");

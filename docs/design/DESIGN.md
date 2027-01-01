@@ -835,7 +835,7 @@ separated by `--s-7` and `--t-title` headings. A `.rail` beside the column lists
   whose danger button says “Restore and give these rights”. Cancel stands beside the running button.
 - **Admin log** (`SPEC.md` §10): the last section, admins only, closed in a `<details>` until opened. A table of when, who, what, to whom, set and detail,
   newest first, stacked into labelled lines below 40rem, with roles, settings and documents in words. **Show earlier** adds older rows and moves focus to the
-  first of them.
+  first of them; if the row it reads back from has been dropped by age, the newest rows replace the list and focus goes to the first.
 Destructive actions use `.btn.is-danger` and always confirm in a `<dialog>`.
 Chairs and admins see one `.meta` line with the software version (the first 12 characters, in `--mono`) and its date,
 to quote when asking for help.

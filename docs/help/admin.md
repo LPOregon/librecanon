@@ -56,9 +56,11 @@ Looking up and changing an address are recorded in the **Admin log**. The person
 ## Admin log
 **Admin log**, at the foot of Admin, lists who changed people's roles, names and addresses, settings and document sets, who looked up an address, who started a new term, and who restored a backup.
 Only an admin sees it, newest first.
+Entries are kept for 180 days, unless whoever set up the site chose another period, and older ones are dropped once a day.
 It records no email address, except where a person's name is one (allowed by version 0.11.0). It keeps the names people had at the time, including people since removed.
 Deleting a set keeps its entries.
 Restoring a backup removes no entry: it adds the ones the backup holds that the site lacks, then the restore itself.
+Those older than the period are dropped again within a day; the backup file keeps them.
 It helps settle an honest dispute. Whoever runs the site's Cloudflare account can still change it.
 
 ## Time zone

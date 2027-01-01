@@ -7,6 +7,8 @@ import { handleRead, refuse, type EdgeCache, type ReadDeps } from "./read";
 import { cloudflareAccess } from "./access";
 import { handleWrite } from "./write";
 import { reclaimStaging } from "./backupStage";
+import { pruneLog } from "./auditLog";
+import { namedDays, retentionDays } from "../core/auditLog";
 import { endpoint } from "./reviewSettings";
 import { AccessTokenError, verifyAccessJwt, type AccessKey } from "../core/accessJwt";
 
@@ -28,6 +30,8 @@ type Env = {
   /** The machine-review endpoint (SPEC §15, §20): two Worker secrets, the provider's OpenAI-compatible https base and its bearer key (secrets, so a deploy that replaces plain variables keeps them). Unset means review cannot be turned on. */
   REVIEW_BASE_URL?: string;
   REVIEW_API_KEY?: string;
+  /** Days the admin log is kept, 30 to 3650 (SPEC §10); unset or anything else means 180. */
+  AUDIT_LOG_DAYS?: string;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
 };
 
@@ -121,9 +125,18 @@ export function createWorker(accessFetch?: typeof fetch, schemaIds: string[] = B
       if (new URL(request.url).pathname.startsWith("/api/")) res.headers.set("cross-origin-resource-policy", "same-origin");
       return res;
     },
-    /** Daily: an abandoned restore upload holds a whole archive (fingerprints, committee-only text), so it is dropped once it expires. */
+    /**
+     * Daily: an abandoned restore upload holds a whole archive (fingerprints, committee-only text), so it is dropped once it expires, and admin
+     * log rows past the period go. Each runs though the other fails.
+     */
     async scheduled(_event: unknown, env: Env): Promise<void> {
-      await reclaimStaging(env.DB, Date.now());
+      const now = Date.now();
+      // Said, since nothing else shows the period: the value itself is never logged.
+      if (env.AUDIT_LOG_DAYS && namedDays(env.AUDIT_LOG_DAYS) === undefined)
+        console.error("AUDIT_LOG_DAYS is not a whole number of days from 30 to 3650: using 180");
+      const swept = await Promise.allSettled([reclaimStaging(env.DB, now), pruneLog(env.DB, now, retentionDays(env.AUDIT_LOG_DAYS))]);
+      const failed = swept.flatMap((s) => (s.status === "rejected" ? [s.reason] : []));
+      if (failed.length) throw failed.length > 1 ? new AggregateError(failed, "the daily sweep failed") : failed[0];
     },
   };
 }

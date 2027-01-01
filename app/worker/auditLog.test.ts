@@ -1,8 +1,10 @@
 // The admin log (SPEC §7, §10, §20): which requests write a row and what it says, who may read it, and what a restore does with it.
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { restoreBackup } from "../core/backupTransfer";
 import { fingerprint } from "../core/members";
 import { AccessError, type AccessClient } from "./access";
+import { pruneLog } from "./auditLog";
+import { createWorker } from "./index";
 import { handleRead } from "./read";
 import { addMember } from "./seedD1";
 import { KEY, NOW, ORIGIN, afterBatch, json, writeKit } from "./testkit";
@@ -472,6 +474,102 @@ describe("GET /api/admin/log", () => {
   it("refuses a `before` that is not a row's id, and any method but GET and HEAD", async () => {
     for (const before of ["", "nope", crypto.randomUUID()]) expect((await read(`?before=${before}`)).status).toBe(400);
     expect((await read("", ROOT, {}, "POST")).status).toBe(405);
+  });
+});
+
+/** A row `days` old (less `ms`), written straight to the table. */
+const aged = (detail: string, days: number, now: number, ms = 0) =>
+  t.db
+    .prepare("INSERT INTO audit_log (uid, at, actor_id, actor_name, action, detail) VALUES (?, ?, 1, 'Ruth Root', 'settings', ?)")
+    .bind(crypto.randomUUID(), new Date(now - days * 86_400_000 + ms).toISOString(), detail)
+    .run();
+const kept = async () => (await lines()).map((l) => l[4]);
+/** A restore upload left unfinished. */
+const upload = async () => {
+  const taken = await archive(ROOT, withPolicy());
+  await restoreBackup(
+    new File([JSON.stringify(taken)], "backup.json"),
+    false,
+    new AbortController().signal,
+    async (input, init) =>
+      String(input).endsWith("/finish")
+        ? Response.json({ error: "stopped" }, { status: 409 })
+        : call(String(input), JSON.parse(String(init?.body)), ROOT, withPolicy()),
+    null,
+    async () => true,
+  );
+};
+const daily = (env: Record<string, unknown>) => {
+  const worker = createWorker();
+  return worker.scheduled({}, env as Parameters<typeof worker.scheduled>[1]);
+};
+
+describe("the daily sweep of the log", () => {
+  const at = Date.parse(NOW);
+
+  it("drops what is older than the period and keeps a row just on it", async () => {
+    await aged("past", 180, at, -1);
+    await aged("on", 180, at);
+    await aged("new", 1, at);
+    const before = await version();
+    await pruneLog(t.db, at, 180);
+    expect(await kept()).toEqual(["on", "new"]);
+    expect(await version()).toBe(before); // the log is in no snapshot
+  });
+
+  it("keeps 180 days, or what the site's variable says", async () => {
+    await aged("200", 200, Date.now());
+    await aged("100", 100, Date.now());
+    await aged("10", 10, Date.now());
+    await daily({ DB: t.db });
+    expect(await kept()).toEqual(["100", "10"]);
+    await daily({ DB: t.db, AUDIT_LOG_DAYS: "30" });
+    expect(await kept()).toEqual(["10"]);
+  });
+
+  it("runs though the sweep of restore uploads fails, and still reports the failure", async () => {
+    await aged("200", 200, Date.now());
+    await aged("10", 10, Date.now());
+    const db = { prepare: (sql: string) => t.db.prepare(sql), batch: () => Promise.reject(new Error("uploads down")) };
+    await expect(daily({ DB: db })).rejects.toThrow("uploads down");
+    expect(await kept()).toEqual(["10"]);
+  });
+
+  it("says a value it cannot use, without the value, and says nothing of one it can", async () => {
+    const said = vi.spyOn(console, "error").mockImplementation(() => {});
+    await daily({ DB: t.db });
+    await daily({ DB: t.db, AUDIT_LOG_DAYS: 90 });
+    expect(said).not.toHaveBeenCalled();
+    await daily({ DB: t.db, AUDIT_LOG_DAYS: "10 years" });
+    expect(said.mock.calls).toEqual([[expect.stringContaining("AUDIT_LOG_DAYS")]]);
+    expect(String(said.mock.calls[0])).not.toContain("10 years");
+    said.mockRestore();
+  });
+
+  it("drops restore uploads though the log's sweep fails", async () => {
+    await upload();
+    await t.db.prepare("UPDATE backup_restore_stage SET expires = 0").run();
+    const db = {
+      prepare: (sql: string) => {
+        if (sql.startsWith("DELETE FROM audit_log")) throw new Error("log down");
+        return t.db.prepare(sql);
+      },
+      batch: t.db.batch.bind(t.db),
+    };
+    await expect(daily({ DB: db })).rejects.toThrow("log down");
+    expect(await t.db.prepare("SELECT count(*) AS n FROM backup_restore_stage").first()).toEqual({ n: 0 });
+  });
+
+  it("drops an old row a restore brought back", async () => {
+    await aged("old", 400, at);
+    await aged("new", 1, at);
+    const taken = await archive(ROOT, withPolicy());
+    await pruneLog(t.db, at, 180);
+    expect((await restore(taken, ROOT, withPolicy())).status).toBe(201);
+    expect(await kept()).toContain("old");
+    await pruneLog(t.db, at, 180);
+    expect((await lines()).map(([a]) => a)).toEqual(["settings", "restore"]);
+    expect(await kept()).not.toContain("old");
   });
 });
 

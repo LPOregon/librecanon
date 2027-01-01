@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AUDIT_ACTIONS, MAX_DETAIL, detailWords, listed, type AuditAction } from "./auditLog";
+import { AUDIT_ACTIONS, MAX_DETAIL, detailWords, keptSince, listed, retentionDays, type AuditAction } from "./auditLog";
 import { loadAdminLog } from "./client";
 
 const title = (doc: string) => (doc === "bylaws" ? "Bylaws" : undefined);
@@ -52,6 +52,31 @@ describe("listed", () => {
   });
 });
 
+describe("how long the log is kept", () => {
+  it.each<[string | undefined, number]>([
+    [undefined, 180],
+    ["", 180],
+    ["abc", 180],
+    ["0", 180],
+    ["29", 180],
+    ["30", 30],
+    [" 365 ", 365],
+    ["3650", 3650],
+    ["3651", 180],
+    ["180.5", 180],
+    ["-90", 180],
+    ["1e3", 180],
+  ])("%j days reads %i", (raw, days) => expect(retentionDays(raw)).toBe(days));
+
+  it("reads a variable added as JSON, which arrives as a number", () => {
+    expect(retentionDays(90)).toBe(90);
+    expect(retentionDays(true)).toBe(180);
+  });
+
+  it("counts back whole days, in the form the log stores a time", () =>
+    expect(keptSince(Date.parse("2027-01-01T03:17:00Z"), 30)).toBe("2026-12-02T03:17:00.000Z"));
+});
+
 describe("loadAdminLog", () => {
   const answer = (status: number, body = "", type = "application/json") => {
     const asked: string[] = [];
@@ -67,6 +92,19 @@ describe("loadAdminLog", () => {
     expect(await loadAdminLog(null, fetchImpl)).toEqual({ rows: [], more: false });
     await loadAdminLog("abc", fetchImpl);
     expect(asked).toEqual(["/api/admin/log", "/api/admin/log?before=abc"]);
+  });
+
+  it("starts again at the newest rows when the row it read back from is gone", async () => {
+    const asked: string[] = [];
+    const fetchImpl = (async (url: string) => {
+      asked.push(url);
+      return url.includes("before")
+        ? new Response("{}", { status: 400, headers: { "content-type": "application/json" } })
+        : new Response('{"rows":[],"more":false}', { headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    expect(await loadAdminLog("abc", fetchImpl)).toEqual({ rows: [], more: false, fromTop: true });
+    expect(asked).toEqual(["/api/admin/log?before=abc", "/api/admin/log"]);
+    await expect(loadAdminLog(null, answer(400, "{}").fetchImpl)).rejects.toThrow("admin log");
   });
 
   it("gives nothing to a caller who is signed out or no admin, and throws when there is no answer to believe", async () => {

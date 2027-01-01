@@ -419,8 +419,8 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
     } else if (name === "auditLog") {
       const person = (id: unknown) => Number(id) >= 1 && Number(id) <= MAX_VERSION;
       if (!IDEA_ID.test(str(row, "uid"))) bad(where + " has an invalid uid");
-      // With seconds, since rows are ordered by this text. A day's grace for clocks: a later row would head the log for good, as a
-      // restore never removes one.
+      // With seconds, since rows are ordered by this text. A day's grace for clocks: a later row would head the log for a whole
+      // period, as a restore never removes one.
       if (!isInstant(row.at) || !/T\d\d:\d\d:\d\d/.test(row.at) || Date.parse(row.at) > Date.parse(source.now) + 86_400_000)
         bad(where + " has an invalid time");
       if (!Object.hasOwn(AUDIT_ACTIONS, str(row, "action"))) bad(where + " has an unknown action");

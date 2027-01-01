@@ -2162,8 +2162,8 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
 28. **`audit_log`** (§10 "The admin log", §20): `uid TEXT PRIMARY KEY` (lowercase UUID v4), `at`, `actor_id`,
     `actor_name`, `action` (Closed lists, below), `target_id`, `target_name` (both set or both null),
     `set_id`, `detail`. People are roster ids and the names they had then, never fingerprints. No foreign key on
-    any column: a removed person and a deleted set keep their rows. Rows are added and never changed or removed:
-    `delete-set` leaves them, and a restore only adds (below).
+    any column: a removed person and a deleted set keep their rows. Rows are added and never changed: `delete-set`
+    leaves them, a restore only adds (below), and only the daily sweep removes them, by age (§10, "Kept").
 
 Comments, status events, report rationales and suggestions are indexed by `(set_id, proposal_id)`.
 
@@ -2355,7 +2355,8 @@ Rules for every write:
   the database's message.
 - **Finish.** The validated rows replace the instance state in one `db.batch(...)`, the admin log apart: the
   archive's log rows the instance lacks are added, a row whose `uid` it already holds stays as it is, none is
-  removed, and a `restore` row follows. Otherwise restoring an old backup would erase the record of everything
+  removed, and a `restore` row follows (rows older than the log's period leave at the next daily sweep,
+  §10). Otherwise restoring an old backup would erase the record of everything
   since. The batch is guarded by the caller
   still being an admin and by `data_version` being what it was when the upload started (a write that landed in
   between is a `409`, never silently replaced). A repeat of a finish returns the same result.
@@ -4525,6 +4526,11 @@ the fact (`audit_log`, §7; limits in §20).
   none. An `import-set` is written even when nothing differs, since it
   ends a founder's right.
 - **`reveal`** writes its row even when no address is found, and twice when asked twice: each was a look-up.
+- **Kept.** 180 days, or the whole number of days from 30 to 3650 in the site Worker's `AUDIT_LOG_DAYS`; unset
+  or anything else reads as 180. It is set in Cloudflare and on no screen, so an admin of the app cannot shorten it.
+  The Worker's daily scheduled sweep deletes rows whose `at` is older, and nothing else removes one. The sweep writes
+  no row and moves no `data_version`. A restore adds every row its archive holds, however old; the next sweep drops
+  those past the period. Admin reading back from a row the sweep has since dropped starts again at the newest.
 - **Reading.** `GET /api/admin/log[?before=<uid>]`, admins only (`403` otherwise), `private, no-store`, never
   edge-cached or in the snapshot: `{ rows, more }`, 100 rows newest first, or those older than the row
   `before`, which must be a row's `uid` (`400`). A row is `{ uid, at, actor, action, target?, set?, detail? }`:
@@ -4790,7 +4796,8 @@ notice sentence. Every name, rule and argument in it is invented.
   installs it only where that project runs.
 - **Admin log** (`worker/auditLog.test.ts`): after a synthetic member is added, re-roled and removed and a
   backup restored, an admin reads all four. The random sequences (`worker/sequences.test.ts`) hold every
-  request to one row for a change on a logged route and none otherwise.
+  request to one row for a change on a logged route and none otherwise. The daily sweep drops only rows past
+  the period, and nothing else deletes one (`worker/closedLists.test.ts`).
 - **Worker tests** use a real SQLite database, never SQL mocks (`worker/testdb.ts`): `npm test` runs them on
   in-process `node:sqlite` behind the D1 interface, `npm run test:workerd` on wrangler's local D1, and CI runs
   both.
@@ -5836,6 +5843,7 @@ The steps for an organization:
    re-entering every member's email. Optional: to allow machine review (Machine review settings, above; §20), set the
    `REVIEW_BASE_URL` secret (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`), as a secret
    in the dashboard so a deploy keeps it, and the `REVIEW_API_KEY` secret; an admin then turns it on in Admin.
+   Optional: `AUDIT_LOG_DAYS`, the admin log's period (§10), added the same way.
 3. The access part (`librecanon access`) creates the Access application and policy.
    - The application uses emailed codes as the sign-in method (One-time PIN is enabled if the account lacks it). The session
      length and methods set on an existing application by hand are kept.
@@ -7327,8 +7335,10 @@ is deleted when loaded, discarded or swept.
 - A chair can add or remove members of their own set and record decisions; status history records decisions.
   The membership tables describe current authority; the admin log (§10) records how they changed.
 - **The admin log adds detection, not prevention.** It lives in the same D1: whoever controls the Cloudflare
-  account can alter it, and an admin who restores an archive can add rows nobody on this instance wrote (never
-  change or remove one). It serves an honest dispute, not a takeover. The person looked up or re-addressed is
+  account can alter it or shorten its period, and an admin who restores an archive can add rows nobody on this
+  instance wrote (never change or remove one). It serves an honest dispute, not a takeover, and only one raised
+  within the period (§10, 180 days unless set); a downloaded backup keeps what the log held when it was
+  made. The person looked up or re-addressed is
   still not told. Its ids in rows an archive brought may name other people here, so Admin shows the recorded
   names.
 - Editions freeze their inputs at publish time (§18); normal app operations never rewrite one. This is not

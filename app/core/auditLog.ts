@@ -27,6 +27,24 @@ export type AuditAction = keyof typeof AUDIT_ACTIONS;
 /** A row as Admin reads it (`GET /api/admin/log`): names, never ids or anything taken from an address. */
 export type AuditRow = { uid: string; at: string; actor: string; action: AuditAction; target?: string; set?: string; detail?: string };
 
+/** Days the log is kept when the site sets no period of its own, and the fewest and most it may set (SPEC §10). */
+const KEEP_DAYS = 180;
+const FEWEST_DAYS = 30;
+const MOST_DAYS = 3650;
+
+/** The period the site's `AUDIT_LOG_DAYS` names, in whole days, if it names one. It is a number when the variable was added as JSON. */
+export function namedDays(raw: unknown): number | undefined {
+  const text = String(raw ?? "").trim();
+  const days = /^\d+$/.test(text) ? Number(text) : 0;
+  return days >= FEWEST_DAYS && days <= MOST_DAYS ? days : undefined;
+}
+
+/** The period in force: anything that names none reads as the default, never as keep nothing. */
+export const retentionDays = (raw: unknown): number => namedDays(raw) ?? KEEP_DAYS;
+
+/** The time of the oldest row still kept, written as the log writes a time. */
+export const keptSince = (now: number, days: number): string => new Date(now - days * 86_400_000).toISOString();
+
 /** In UTF-16 units. A rename's detail is the longest: `to ` and 100 characters that may each take two. */
 export const MAX_DETAIL = 210;
 

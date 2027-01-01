@@ -60,6 +60,10 @@ The address defaults to `librecanon-<org>.<your-subdomain>.workers.dev`. The edg
 
 Zero Trust › Integrations › Identity providers › Add › Passkeys (auto-prompt off), then enable it on the Access application beside One-time PIN (rerunning `access` keeps it). A lost passkey is recovered with the emailed code; a stolen device is dealt with by removing the passkey in Zero Trust › Users.
 
+### Admin log retention (optional)
+
+The admin log is kept for 180 days. For another period, in the dashboard (Workers & Pages › `librecanon-<org>` › Settings › Variables and Secrets) add the secret `AUDIT_LOG_DAYS`, a whole number of days from 30 to 3650; anything else reads as 180. As a secret, a deploy keeps it. Entries past the period are deleted once a day; after that, read them in a backup file made while they were held. A value the site cannot use is noted in the Worker's logs. A new site, as when restoring into one, starts at 180 days, so add the secret again before you restore.
+
 ### Machine review (optional)
 
 For an OpenAI-compatible reviewer, in the dashboard (Workers & Pages › `librecanon-<org>` › Settings › Variables and Secrets) add the secret `REVIEW_BASE_URL` (the provider's OpenAI-compatible `https://` base, the part before `/chat/completions`) and the secret `REVIEW_API_KEY`; an admin then turns it on in Admin. Add them as secrets, not plain text, so a deploy keeps them.
@@ -180,7 +184,7 @@ D1 keeps 7 days of point-in-time history on the Workers Free plan (`wrangler d1 
 
 ## Rotating and leaving
 
-After the updater has rolled a release back (Admin says so), `wrangler secret put` on the site is refused with "the latest version of your Worker isn't currently deployed", because the removed release is still the newest version uploaded. The Cloudflare API refuses the same secret calls `npx librecanon@<version> setup` makes, so if setup needs to put one then (a lost key or token), or to change a binding (a new database or Access setting), it stops and says to run it again once the updater has deployed a release. For the machine-review secrets, wait until then too. **Do not follow the suggestions in Cloudflare's error message** (deploy the latest version first, or use `wrangler versions secret put`): the latest version is the release the updater removed, and both build on it. Its dashboard suggestion is untested and may do the same.
+After the updater has rolled a release back (Admin says so), `wrangler secret put` on the site is refused with "the latest version of your Worker isn't currently deployed", because the removed release is still the newest version uploaded. The Cloudflare API refuses the same secret calls `npx librecanon@<version> setup` makes, so if setup needs to put one then (a lost key or token), or to change a binding (a new database or Access setting), it stops and says to run it again once the updater has deployed a release. For the machine-review and admin log secrets, wait until then too. **Do not follow the suggestions in Cloudflare's error message** (deploy the latest version first, or use `wrangler versions secret put`): the latest version is the release the updater removed, and both build on it. Its dashboard suggestion is untested and may do the same.
 
 - **Setup token (`librecanon-<org>-setup`):** create a new one whenever you need to run the command again; delete it afterwards.
 - **The worker token (`librecanon-<org>-worker`) and the updater token (`librecanon-<org>-updater`):** to re-mint one, delete it in the dashboard (Manage account › Account API tokens) and run `setup` again with a new setup token: it notices the token is gone, mints a new one and stores it as the Worker secret.

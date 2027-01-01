@@ -66,6 +66,11 @@ describe("the closed lists", () => {
       }
     }
     expect(found).toBeGreaterThan(15);
+    // The log's rows leave by age alone (SPEC §10): one statement takes them, in the daily sweep.
+    expect(
+      sources.flatMap(({ f, src }) => [...src.matchAll(/DELETE FROM audit_log\b/g)].map(() => f)),
+      "a second way to delete from the log",
+    ).toEqual(["worker/auditLog.ts"]);
     // Each of these takes its value as `EventKind`, `RevisionReason` or `AuditAction` (a parameter's type below, or a `satisfies` where it
     // is bound): check that before adding one.
     expect(bound.sort()).toEqual([

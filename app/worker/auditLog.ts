@@ -1,5 +1,5 @@
 // The admin log's rows (SPEC §7, §10, §20): written in the batch of the change they record, and read by an admin alone.
-import { MAX_DETAIL, type AuditAction, type AuditRow } from "../core/auditLog";
+import { MAX_DETAIL, keptSince, type AuditAction, type AuditRow } from "../core/auditLog";
 import { IDEA_ID as UUID } from "../core/passageIdeas";
 import type { D1, D1Statement } from "./d1";
 import { privately, refuse, type ReadDeps } from "./read";
@@ -35,6 +35,11 @@ export function auditRows(
         actor,
       ),
   ];
+}
+
+/** Drops the rows older than the period: the only thing that takes a row from the log (SPEC §10). The daily sweep runs it. */
+export async function pruneLog(db: D1, now: number, days: number): Promise<void> {
+  await db.prepare("DELETE FROM audit_log WHERE at < ?").bind(keptSince(now, days)).run();
 }
 
 const PAGE_ROWS = 100;

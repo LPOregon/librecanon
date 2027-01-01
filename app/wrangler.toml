@@ -7,7 +7,7 @@ compatibility_date = "2026-11-01"
 # No Version/Preview URLs: each would be another public hostname that Access must also cover (SPEC §15).
 preview_urls = false
 
-# Daily sweep of expired restore uploads (backupStage.reclaimStaging).
+# Daily sweep of expired restore uploads (backupStage.reclaimStaging) and of admin log rows past their period (auditLog.pruneLog).
 [triggers]
 crons = ["17 3 * * *"]
 

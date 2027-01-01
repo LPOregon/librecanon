@@ -2123,6 +2123,39 @@ test("the Admin log reads a page at a time, keeps the keyboard's place, and says
   await expect(log.getByRole("button", { name: "Show earlier" })).toHaveCount(0);
 });
 
+test("the Admin log starts again at the newest rows when the one it read back from has been swept", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  let swept = false;
+  await page.route(/\/api\/admin\/log/, (route) => {
+    if (new URL(route.request().url()).searchParams.get("before") === null)
+      return route.fulfill({ json: swept ? { rows: [logged(3)], more: false } : { rows: [logged(1)], more: true } });
+    swept = true;
+    return route.fulfill({ status: 400, json: { error: "bad-request" } });
+  });
+  await page.goto("/#/birthday-party/admin");
+  const log = page.locator("details", { has: page.getByText(LOG) });
+  await page.getByText(LOG).click();
+  await log.getByRole("button", { name: "Show earlier" }).press("Enter");
+  await expect(log.locator("tbody tr", { hasText: "Person 3" })).toBeFocused();
+  await expect(log.locator("tbody tr")).toHaveCount(1);
+});
+
+test("the Admin log keeps the keyboard's place when nothing earlier is left to show", async ({ page }) => {
+  await signIn(page, admin);
+  await mockRoster(page, []);
+  await page.route(/\/api\/admin\/log/, (route) => {
+    const older = new URL(route.request().url()).searchParams.has("before");
+    return route.fulfill({ json: older ? { rows: [], more: false } : { rows: [logged(1)], more: true } });
+  });
+  await page.goto("/#/birthday-party/admin");
+  const log = page.locator("details", { has: page.getByText(LOG) });
+  await page.getByText(LOG).click();
+  await log.getByRole("button", { name: "Show earlier" }).press("Enter");
+  await expect(log.locator("tbody tr", { hasText: "Person 1" })).toBeFocused();
+  await expect(log.getByRole("button", { name: "Show earlier" })).toHaveCount(0);
+});
+
 test("the Admin log keeps the keyboard's place when reading again fails or is refused", async ({ page }) => {
   await signIn(page, admin);
   await mockRoster(page, []);
@@ -2155,7 +2188,7 @@ test("the Admin log that is empty when read again takes the focus to the line sa
   await expect(log.getByRole("alert")).toContainText("could not be read");
   failing = false;
   await log.getByRole("button", { name: "Try again" }).press("Enter");
-  await expect(log.getByText("Nothing is logged yet.")).toBeFocused();
+  await expect(log.getByText("Nothing is logged.")).toBeFocused();
 });
 
 test("the Admin log takes its rows off the page for someone no longer an admin", async ({ page }) => {

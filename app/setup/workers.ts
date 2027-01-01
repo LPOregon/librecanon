@@ -9,7 +9,7 @@ import { PERMISSIONS, ensureToken } from "./tokens";
 
 export const siteName = (org: string): string => `librecanon-${org}`;
 export const updaterName = (org: string): string => `librecanon-${org}-updater`;
-const SITE_CRON = "17 3 * * *"; // the site's daily sweep of expired restore uploads
+const SITE_CRON = "17 3 * * *"; // the site's daily sweep: expired restore uploads, old admin log rows
 export const PLACEHOLDER_TAG = "placeholder";
 export const FIRST_DEPLOY_CRON = "*/5 * * * *";
 const POLL = 20_000;

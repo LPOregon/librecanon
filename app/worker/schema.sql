@@ -75,8 +75,8 @@ CREATE TABLE member_roles (
   PRIMARY KEY (fingerprint, set_id)
 ) STRICT;
 
--- The admin log (SPEC §7, §10, §20): who changed the roster, a setting or a set, and who looked up an address. Rows are added, never changed or
--- removed; a restore only adds. No foreign keys: a removed person and a deleted set keep their rows. People are roster ids and names, never fingerprints.
+-- The admin log (SPEC §7, §10, §20): who changed the roster, a setting or a set, and who looked up an address. Rows are added and never changed;
+-- a restore only adds, and only the daily sweep removes them, by age. No foreign keys: a removed person and a deleted set keep their rows. People are roster ids and names, never fingerprints.
 CREATE TABLE audit_log (
   uid TEXT PRIMARY KEY,
   at TEXT NOT NULL,

@@ -61,6 +61,7 @@ import type { ReviewConfig, ReviewView } from "../core/review";
 // @ts-expect-error: a plain script, shared with start.mjs
 import { ADMIN_EMAIL, KEY as SERVER_KEY } from "../e2e/backend/constants.mjs";
 import type { AccessClient } from "./access";
+import { pruneLog } from "./auditLog";
 import { handleRead } from "./read";
 import { addMember, addSet, setDocument } from "./seedD1";
 import { assembleSnapshot } from "./snapshot";
@@ -748,6 +749,16 @@ const restore = () =>
     const second = await kit.archive(chairEmail, deps());
     expect(stable(second), `the second backup differs\n${m.log.join("\n")}`).toEqual(stable(archive));
     expect(second["auditLog"]).toEqual([...(archive["auditLog"] as object[]), expect.objectContaining({ action: "restore" })]);
+    // The daily sweep takes a row older than the period, which a restore can bring, and no row of this run.
+    const held = await logRows();
+    await t.db
+      .prepare(
+        "INSERT INTO audit_log (uid, at, actor_id, actor_name, action) VALUES (?, '2000-01-01T00:00:00.000Z', 1, 'Long Ago', 'settings')",
+      )
+      .bind(crypto.randomUUID())
+      .run();
+    await pruneLog(t.db, Date.parse(`${DAY}T00:00:00Z`), 180);
+    expect(await logRows(), `the sweep kept an old row or dropped a new one\n${m.log.join("\n")}`).toBe(held);
     count("restore");
     await checkRecord(m);
   });

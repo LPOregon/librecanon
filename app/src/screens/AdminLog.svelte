@@ -29,19 +29,22 @@
   async function load(before: string | null, by: typeof pressed = null) {
     pressed = by;
     const mine = ++reads;
-    const from = before === null ? 0 : rows.length;
+    const held = before === null ? 0 : rows.length;
     asked = before;
     status = "loading";
     try {
       const out = await loadAdminLog(before);
       if (!mounted || mine !== reads) return;
       // Refused (signed out, or no longer an admin): what was read goes off the page.
-      rows = !out ? [] : before === null ? out.rows : [...rows, ...out.rows];
+      // `fromTop`: the row read back from has been swept, so what came replaces what was shown.
+      const from = out?.fromTop ? 0 : held;
+      rows = !out ? [] : from === 0 ? out.rows : [...rows, ...out.rows];
       more = out?.more ?? false;
       status = out ? "ok" : "refused";
       if (!by) return;
       await tick();
-      if (out && rows.length) table?.tBodies[0]?.rows[from]?.focus();
+      // The last row when the sweep has left nothing earlier to add.
+      if (out && rows.length) table?.tBodies[0]?.rows[Math.min(from, rows.length - 1)]?.focus();
       else said?.focus();
     } catch {
       if (mounted && mine === reads) status = "failed";
@@ -94,7 +97,7 @@
     {:else if status === "refused"}
       <p class="notice" role="alert" tabindex="-1" bind:this={said}>You are signed out, or no longer an admin.</p>
     {:else if !rows.length}
-      <p tabindex="-1" bind:this={said}>Nothing is logged yet.</p>
+      <p tabindex="-1" bind:this={said}>Nothing is logged.</p>
     {/if}
     <!-- One button, kept while it reads, so the focus is not dropped. -->
     {#if status === "failed" || (status !== "refused" && (more || (status === "loading" && pressed)))}
