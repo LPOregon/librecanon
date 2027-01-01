@@ -1018,7 +1018,8 @@ label.chip:has(:checked) {
     display: inline-flex;
     justify-self: start;
   }
-  /* A narrow list keeps a decided item's count (the media query below shows it), on a second line of its chip. */
+  /* A status chip in a narrow list takes a second line rather than being cut, as does a count the media query below keeps. */
+  .row > .status > .chip,
   .row .chip:has(> .vote) {
     flex-wrap: wrap;
     height: auto;

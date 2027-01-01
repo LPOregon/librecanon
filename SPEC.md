@@ -960,7 +960,7 @@ links back to the text, where the bar is.
       the chair. A bar coming up on a meeting started on an earlier day sends nothing until the chair moves.
       The list of a meeting ended that day sends the take-down again when it comes up or is dismissed; an
       older list sends nothing, since the line may by then be another chair's.
-  - **What the bar shows.** “Also on this passage” names the others there with their standing, each a jump. The
+  - **What the bar shows.** “Also on this passage” names the others there, each with its standing unless it is still to decide, and each a jump. The
     count and **List of items** both open the agenda, scrolled to the current
     item. Picking the current item there, or closing the editor, brings that item back into view. **Next: #7** names
     the item it goes to: the first still to settle after the current one, else the first passed over, never one
@@ -1331,9 +1331,10 @@ note?, was?}`:
     “Conflicts with #F at Policy 1.2, which rewrites the paragraph.” One that is recommended or still to decide
     and changes the same provision without a clash is named too: “#M (recommended) also changes this section. See
     them combined”, the last words opening Combined with both; one that says the same there: “#Q makes the same
-    change here.” “Also on this passage” names the other open proposals there, each with its standing; the
+    change here.” “Also on this passage” names the other open proposals there, each with its standing, but one still to
+    decide, which its bare number says; the
     meeting's bar names what the item amends and the amendments to it as well. A standing that all of those listed
-    share is said once, after their numbers: “#3 and #7, both still to decide, also change this section.” Where
+    share is said once, after their numbers: “#3 and #7, both recommended, also change this section.” Where
     the proposal changes more than one place, each is listed with the places it shares instead: “Also changed by:
     #K (recommended) at Art. III §2; #G (recommended) at Policy 2.2.”
 - **The chair's change of title.** The set's chair may change the title, and only the title, of an open
@@ -2413,11 +2414,17 @@ one not on the list), forgets that selection and the Proposals list's search and
      selection, and, for the chair or an admin, a badge when the procedure is exceptional.
      - Amendments nest under their proposal. A withdrawn amendment is not counted in its proposal's
        "N amendments".
+     - A row's chip is the status alone, with “as amended”, “if time permits” or “removed from report”; the tally and
+       manner are in its tooltip, and on the proposal page and Reports.
      - A row in the default status shows no status chip, unless it is withdrawn or its vote is open. In place of
        the status: **Held over until <date>** while a hold stands, **In #M** where its words are in its parent,
        and on a closed one its outcome, never gold, with the committee's decision as a plain line.
      - A row names each competing version with where it stands, and **Also on this passage** (where it
-     changes several places, **Also changed by**, each with its own standing and the places shared); one filed for
+     changes several places, **Also changed by**, each with the places shared), standings as on the proposal page. Where
+     every row under an article heading names only others listed there, the rest there are its own family or its competing
+     versions, and one place is common to all, the heading says it once instead (“All change the same section.”, “Both …”
+     for two, the document's own word). Not under **Decided** or **Next meeting**, and no line naming places or a competing
+     version of what an amendment amends is ever dropped. One filed for
      somebody else says “Suggested by …” beside the author (never on a redacted instance, §20); one the committee
        decided against shows the decision's reason on one line; one carried over says “Carried over from 2027
        (#S)”; the meeting's item says **Before the committee now**, or **Just decided** (§5, Members' line).
@@ -2432,7 +2439,7 @@ one not on the list), forgets that selection and the Proposals list's search and
 
      | Chip | Lists |
      | --- | --- |
-     | **All** | Every proposal in the cycle shown. |
+     | **All** | Every proposal in the cycle shown, but what is open and was decided against, and whatever is under one: those are under **Decided** (an undecided amendment under one is on its proposal's page), and any search shows every match, those among them. A declared minority report asking for adoption stays listed, signed or not, where the set allows them. The meeting's item stays while its row says **Before the committee now** or **Just decided**. A closed cycle keeps everything. |
      | **Awaiting decision** | What Reports counts as still to decide (item 6 below): nothing held over to a later day, and nothing under an item already settled. |
      | **Mine** | Proposals and amendments filed under the reader's roster name, withdrawn ones left out; another person's amendment to one of them is theirs. Names are what the snapshot shows, so it is empty on a redacted instance, and a signed-out reader's kept choice falls back to All. |
      | **Next meeting** | The agenda a meeting started now would have, in its order (§5), and under it “Held over to a later day” with each item's date and reason. **Copy list** copies one line an item. The chair and an admin have **Set meeting order** there. |
@@ -2465,14 +2472,20 @@ one not on the list), forgets that selection and the Proposals list's search and
      for says "Nothing is proposed for Article IV.". A search that finds nothing shows only “No matches.”.
    - **Counts.** The summary line's first count is the number listed; under a search it reads “0 of 6 proposals
      match “pet””. A status count says how many of them the adopted text already has: “19 recommended (1 already
-     in the adopted text)”. It, the line's status counts and “N updated since your last visit” cover only the
-     proposals listed under the current filter, search and article. The chip counts follow the article only, so
+     in the adopted text)”. It and the line's status counts cover only the proposals listed under the current filter,
+     search and article. So does “N updated since your last visit”, except under **All**, where it counts what **Updated**
+     does, so that a rejection **All** leaves out is still announced. Under **All** the line also says how many were left
+     out for being decided against (“3 not recommended”, in the set's own labels), each a link to **Decided**. “N in all”
+     and “of M” count every proposal not withdrawn, those among them. Under **All**, without a
+     search, a proposal's “N amendments” counts only those listed. The chip counts follow the article only, so
      typing a search never moves them. Whenever a status filter, search or article narrows the list the screen
      says "Showing N of M proposals, narrowed to …" with a **Clear filters** button, so a filter kept in memory
      after leaving the screen is never invisible. That line and the header say what they count (proposals, or
      proposals and amendments when the cycle has any).
-   - **Conflicts.** Each open row shows "N conflicts": other open proposals, not decided against, that it
-     hard-conflicts with in a pairwise merge. An amendment and its own ancestor are never counted, nor is an
+   - **Conflicts.** Each open row shows "conflicts with #F", a link, or "N conflicts": other open proposals, not decided against, that it
+     hard-conflicts with in a pairwise merge. An amendment under one decided against is not
+     counted either, here or on any other screen, until that decision is reopened (one to a declared minority report is).
+     Its own page says what it “would have conflicted with”. An amendment and its own ancestor are never counted, nor is an
      amendment whose words are in its parent (the parent clashes for both), and soft
      conflicts are not. Unselected rows say "conflicts with your selection", and the summary line counts the listed
      proposals that are in conflict ("N in conflict").

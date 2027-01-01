@@ -539,7 +539,9 @@ async function conflictingTwoThree(page: Page) {
 test("Proposals says how many conflicts a row has", async ({ page }) => {
   await conflictingTwoThree(page);
   await page.goto("/#/birthday-party");
-  await expect(rowOf(page, "2")).toContainText("1 conflict");
+  // One clash names the other, as a link to it.
+  await expect(rowOf(page, "2").locator(".marks")).toContainText("conflicts with #3");
+  await expect(rowOf(page, "2").locator(".marks").getByRole("link", { name: "#3" })).toHaveAttribute("href", "#/birthday-party/p/3");
   await expect(rowOf(page, "1")).not.toContainText("conflict");
   // The summary counts the proposals in conflict (two here), not the pairs.
   await expect(page.locator(".head > h1 + .meta")).toContainText("2 in conflict");
@@ -974,7 +976,7 @@ test("on a phone a long title shows whole on the list, not cut at two lines", as
   expect(await title.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
 });
 
-test("on a phone a decided item's count, corrected too, shows on its list row and under its title", async ({ page }) => {
+test("on a phone a decided item's count, corrected too, shows under its title and in its row chip's title", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await patchBirthdayParty(page, (set) => {
     Object.assign(
@@ -997,8 +999,10 @@ test("on a phone a decided item's count, corrected too, shows on its list row an
   });
   await page.goto("/#/birthday-party");
   const count = "6 yes, 3 no, 0 abstain · count corrected";
-  await expect(page.locator(".row .chip > .vote")).toHaveText(count);
-  await expect(page.locator(".row .chip > .vote")).toBeVisible();
+  // The row's chip is the status alone (SPEC §8).
+  const chip = page.locator(".row .status .chip");
+  await expect(chip).toHaveText("Recommended");
+  await expect(chip).toHaveAttribute("title", `Recommended ${count}`);
   await page.goto("/#/birthday-party/p/2");
   await expect(page.locator(".head .chip > .vote")).toHaveText(count);
   await expect(page.locator(".head .chip > .vote")).toBeInViewport();
@@ -1128,4 +1132,59 @@ test("a day with only a hold-over has its heading and minutes; a reader with no 
   await expect(page.getByRole("button", { name: "Copy short list" })).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Copy for the minutes" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^Decided 5\s+Dec/ })).toHaveCount(0);
+});
+
+test("what was decided against leaves All, is counted as a link to Decided, and is found by searching", async ({ page }) => {
+  await patchBirthdayParty(page, (set) => {
+    Object.assign(
+      set.proposals.find((p) => p.id === "6")!,
+      { status: "not-recommended", locked: true, statusHistory: [{ id: "910", status: "not-recommended", date: "2026-03-03" }] },
+    );
+  });
+  await page.goto("/#/birthday-party");
+  // It has no tick box, so it is found by its title.
+  const six = page.locator("#proposal-row-6");
+  await expect(rowOf(page, "4.0")).toBeVisible();
+  await expect(six).toHaveCount(0);
+  const search = page.getByRole("searchbox");
+  for (const words of ["#6", "nominees must attend"]) {
+    await search.fill(words);
+    await expect(six).toBeVisible();
+  }
+  await search.fill("");
+  await expect(six).toHaveCount(0);
+  await page.locator(".head").getByRole("link", { name: "1 not recommended" }).click();
+  await expect(page.getByRole("button", { name: /^Decided \d+$/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(six).toBeVisible();
+  await expect(search).toBeFocused();
+});
+
+test("coming back to a list the row read has left puts the focus on the search box", async ({ page }) => {
+  let changed = false;
+  await patchBirthdayParty(page, (set) => {
+    if (changed) set.proposals.find((p) => p.id === "6")!.revision += 1;
+  });
+  await signIn(page, { roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party");
+  await expect(page.locator("#proposal-row-6")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => k.startsWith("librecanon:activity:")))).toBe(true);
+  changed = true;
+  await page.reload();
+  await page.getByRole("button", { name: /^Updated 1$/ }).click();
+  await page.locator("#proposal-row-6").click();
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Nominees must attend");
+  // Reading it cleared its mark, so on return it is no longer among the updated.
+  await page.goBack();
+  await expect(page.locator("#proposal-row-6")).toHaveCount(0);
+  await expect(page.getByRole("searchbox")).toBeFocused();
+});
+
+test("a heading says a shared passage once, and a narrowed list brings the numbers back", async ({ page }) => {
+  await page.goto("/#/birthday-party");
+  const group = page.locator("section", { has: page.getByRole("checkbox", { name: "Select #4.0", exact: true }) });
+  await expect(group.getByText("All change the same article.")).toBeVisible();
+  await expect(rowOf(page, "4.0")).not.toContainText("Also on this passage");
+  await page.getByRole("searchbox").fill("attending member vote");
+  await expect(rowOf(page, "4.0")).toContainText("Also on this passage");
+  await expect(page.getByText("All change the same article.")).toHaveCount(0);
 });

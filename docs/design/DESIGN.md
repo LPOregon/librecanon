@@ -141,9 +141,9 @@ Gold on a chip means exactly one thing: this is in the committee's report. A pro
 committee does not recommend is settled, not condemned, so its chip is quiet; there is no
 loud "rejected" look and no red status.
 
-**A decided chip carries its vote** (proposal page, reports, list rows): the label, then the outcome in words inside the same chip, never a bare triple (a
+**A decided chip carries its vote** (proposal page, reports): the label, then the outcome in words inside the same chip, never a bare triple (a
 person misread “1–2–0” aloud): “Recommended 9 yes, 3 no, 1 abstain”, “Recommended · without
-objection”, “Recommended as amended 11 yes, 2 no, 0 abstain”. The date goes in the meta line or timeline, not the chip. Below 40rem a list row and the line under a proposal’s title keep the vote, wrapping inside the chip; other chips show the label alone. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`. A proposal turned down and recorded as amended reads its status’s name, then “, with its amendments” (“Cut, with its amendments”, not “Cut as amended”); which statuses read so comes from their configuration (SPEC.md §5).
+objection”, “Recommended as amended 11 yes, 2 no, 0 abstain”. The date goes in the meta line or timeline, not the chip. Below 40rem the line under a proposal’s title keeps the vote, wrapping inside the chip; other chips show the label alone. A Proposals row is the exception: its chip is the status alone (with “as amended”, “if time permits” or “removed from report”) and the vote and manner are in its `title`. “Without objection”, “by consensus” and “as amended” are built (SPEC.md §5): the chip adds ` · by consensus` the way it adds ` · without objection`. A proposal turned down and recorded as amended reads its status’s name, then “, with its amendments” (“Cut, with its amendments”, not “Cut as amended”); which statuses read so comes from their configuration (SPEC.md §5).
 A decision's manner is one button each in the chair's step (§8, Proposal); a placement vote's is a `.seg`, none preselected. The proposal page's **Wording** `.timeline` lists considerations, agreed wording and releases; **Try out a wording** (the chair's button on an undecided item reads **Record as agreed wording**) is the editor sheet in `agree` mode (titled “Record agreed wording · #N” for the chair on an undecided item, “Try out a wording · #N” otherwise), with a Committee agreement fieldset and one gold **Record as agreed wording** for the chair.
 
 No other chip colours. Procedure badges and "behind" badges are `.chip.is-warn` only when they
@@ -454,7 +454,7 @@ or admissibility. Show this in all its reading views without adding a warning pa
 
 
 **Proposals `#/<set>`** — job: decide what to look at. Display title is the organization's
-name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts”; the first counts what the filters list). A toolbar:
+name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts · 3 not recommended”; the first counts what the filters list, and the last, under “All” only, is a link to “Decided” for what “All” leaves out). A toolbar:
 once the set has an earlier cycle, a “Cycle” `<select>` first (the current one, marked “(current)”, then earlier ones, newest first;
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
 status filter as chips you toggle (“All 15”, “Awaiting decision”, then the reader's views “Mine”, “Next call”, “Decided” and “Updated” while each counts at least one, and “Withdrawn” once there is one; no chip per configured status, #148; the chips wrap; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
@@ -468,6 +468,7 @@ propose”; signed-in people without proposing rights see neither. This entry re
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
 Above the rows, when the record has an event, one quiet `no-print` line “Latest recorded · #id title · what happened, date” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has one plain copy button, “Copy for the minutes” for a person with a role (“Copy short list” for others, and while the list is narrowed), and a toast says it was copied: a line added above the list moved the rows. Beside decided days, one with only a hold-over or the like has its heading, at 0.
+A row names the one it conflicts with (“conflicts with #4.2”, a link) or counts several; where every row under an article heading shares a passage, one `.meta` line under the heading says it (“All change the same section.”) and the rows drop their own.
 Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”, and the offer to search everything under it, with the other buttons.
 The tray's action (“Read in context” / “Combine N proposals”) remains the screen's only gold primary button; New proposal does not compete with it.
 

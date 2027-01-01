@@ -52,7 +52,7 @@
   import { lastDoc, refreshSnapshot, readPassively, remembered, snapshot, textRoute, writeRecovery } from "../../core/state";
   import { numberedSegments, projectNumbering } from "../../core/structuralNumbering";
   import { articlesTouched, statusChipOf, subUnitOf } from "../../core/compute";
-  import { conflictMap } from "../../core/report";
+  import { clashesNoMore, conflictMap } from "../../core/report";
   import {
     guidanceOf,
     isDecided,
@@ -1402,7 +1402,7 @@
       {#each conflicts as other (other)}
         <p class="meta">
           <a href={hashFor({ kind: "proposal", set: set.id, id: other })}>
-            {settled ? "Would have conflicted with" : "Conflicts with"} #{other}
+            {clashesNoMore(set, proposal) ? "Would have conflicted with" : "Conflicts with"} #{other}
           </a>{unbroken(clashTail(set, proposal.id, other))}.
         </p>
       {/each}
@@ -1424,7 +1424,7 @@
                 href={hashFor({ kind: "proposal", set: set.id, id: m.p.id })}
               >
                 #{m.p.id}
-              </a>{" "}({m.words}){m.at ? unbroken(` at ${m.at}`) : ""}{/each}.
+              </a>{m.words ? ` (${m.words})` : ""}{m.at ? unbroken(` at ${m.at}`) : ""}{/each}.
           {:else}
             {@render names(mates.beside, sharedStanding(mates.beside))}
             {mates.beside.length === 1 ? "also changes" : "also change"} this {mates.unit}.
@@ -2281,7 +2281,7 @@
           href={hashFor({ kind: "proposal", set: set.id, id: m.p.id })}
         >
           #{m.p.id}
-        </a>{#if !shared}{" "}({m.words}){m.at ? unbroken(` at ${m.at}`) : ""}{/if}{/each}{#if shared}, {shared},{/if}
+        </a>{#if !shared}{m.words ? ` (${m.words})` : ""}{m.at ? unbroken(` at ${m.at}`) : ""}{/if}{/each}{#if shared}, {shared},{/if}
     {/snippet}
     {#snippet chipOf(q: SnapProposal)}
       {@const own = standingChip(set, q)}

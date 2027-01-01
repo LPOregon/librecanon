@@ -8,12 +8,15 @@
     entry = null,
     withdrawn = false,
     placement = null,
+    short = false,
   }: {
     def: StatusDef | null;
     id: string;
     entry?: StatusEntry | null;
     withdrawn?: boolean;
     placement?: Placement | null;
+    /** A list row: the status alone. The tally and the manner stay in the `title`, and in full on the proposal's page. */
+    short?: boolean;
   } = $props();
 
   const counted = $derived(entry ? countOf(entry) : null);
@@ -42,6 +45,6 @@
 </script>
 
 <span class={cls} {title}>
-  {label}{amended}{#if vote}
-    <span class="vote">{vote}</span>{/if}{manner}{placed}
+  {label}{amended}{#if vote && !short}
+    <span class="vote">{vote}</span>{/if}{short ? "" : manner}{placed}
 </span>

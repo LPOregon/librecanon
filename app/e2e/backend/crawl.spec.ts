@@ -177,7 +177,7 @@ type Seen = {
   buttons: string[];
 };
 type DialogSeen = { role: Role; screen: string; title: string; body: string; hasField: boolean; blocks: string[] };
-type FilterSeen = { role: Role; filter: string; header: string; rows: number; recommended: number; conflicted: number };
+type FilterSeen = { role: Role; filter: string; header: string; rows: number; ids: string[]; recommended: number; conflicted: number };
 type StatusDef = { id: string; label: string; decided?: boolean; in_package?: boolean; enables_fold?: boolean };
 type Proposal = {
   id: string;
@@ -365,9 +365,11 @@ async function filterRows(page: Page, role: Role): Promise<FilterSeen[]> {
                 .map((p) => p.textContent!.trim())
                 .find((t) => /^\d+ (of \d+ )?proposals?\b/.test(t)) ?? "",
             rows: rows.length,
+            ids: rows.map((r) => r.querySelector("a.id")!.textContent!.trim().slice(1)),
             recommended: rows.filter((r) => [...r.querySelectorAll(".chip")].some((c) => /^Recommended/.test(c.textContent!.trim())))
               .length,
-            conflicted: rows.filter((r) => /\b\d+ conflicts?\b/.test(r.innerText)).length,
+            // One clash names the other ("conflicts with #4.2"), more are counted.
+            conflicted: rows.filter((r) => /\b\d+ conflicts\b|conflicts with #/.test(r.innerText)).length,
           };
         },
         [role, filter] as const,
@@ -404,6 +406,7 @@ let ids: string[] = [];
 let SELECTIONS = [["C"], ["C", "B"], ["C", "B", "D"], ["1", "5", "B", "G"], ["4.2", "4.3"], ["5", "5-alt"], ["1", "1c", "2", "5"]];
 
 let statuses: StatusDef[] = [];
+let reportsAllowed = true;
 let setName = "";
 let documents: { id: string; title: string }[] = [];
 
@@ -538,6 +541,7 @@ test.beforeAll(async ({ browser, request }) => {
   record = JSON.stringify(set);
   proposals = set.proposals;
   statuses = set.config.statuses;
+  reportsAllowed = set.config.minority_report?.allowed ?? whole.minorityReport.allowed;
   setName = set.config.name;
   documents = set.config.documents;
   const decided = new Set(set.config.statuses.filter((d) => d.decided).map((d) => d.id));
@@ -1180,9 +1184,24 @@ rule("22 · someone who may not propose is offered nothing but what anyone on th
   );
 });
 
+// What "All" leaves out, from the record: an open proposal decided against, and whatever is under one; never a declared minority report,
+// which asks the convention to adopt it, where the set allows one. Written here, not taken from the app.
+const declared = (p: Proposal): boolean => reportsAllowed && p.minorityReport?.for === p.id;
+const against = (p: Proposal): boolean => {
+  const def = statuses.find((d) => d.id === p.status);
+  if (declared(p)) return false;
+  return p.state === "open" && !!def?.decided && (p.parentId === undefined ? !def.in_package : !def.enables_fold);
+};
+const leftOut = (p: Proposal): boolean => {
+  const parent = proposals.find((x) => x.id === p.parentId);
+  return !declared(p) && (against(p) || (!!parent && leftOut(parent)));
+};
+
 // Counted in two places, by two pieces of code, and once not the same.
 rule("24 · a count is the number of rows it stands for, wherever it is said", undefined, () => {
   let totals = 0;
+  // "in all" counts every proposal not withdrawn, those "All" leaves out among them.
+  const hidden = proposals.filter((p) => p.state !== "withdrawn" && leftOut(p)).length;
   const bad = filters.flatMap((f) => {
     // "Next meeting" lists under its own rows those held over to a later day, and does not count them.
     const own = f.filter.startsWith("Next meeting") ? undefined : / (\d+)$/.exec(f.filter)?.[1];
@@ -1191,7 +1210,9 @@ rule("24 · a count is the number of rows it stands for, wherever it is said", u
     if (total) totals++;
     return [
       ...(own && Number(own) !== f.rows ? [`${f.role}: the filter says "${f.filter}" and lists ${f.rows}`] : []),
-      ...(total && Number(total) !== all ? [`${f.role} · ${f.filter}: "${f.header}" says ${total} in all, and All lists ${all}`] : []),
+      ...(total && Number(total) !== all + hidden
+        ? [`${f.role} · ${f.filter}: "${f.header}" says ${total} in all, and All lists ${all} with ${hidden} left out`]
+        : []),
     ];
   });
   if (LIVED) expect(totals, "filters that say how many there are in all").toBeGreaterThan(Object.keys(ROLES).length * 2);
@@ -1268,6 +1289,32 @@ rule(
   },
 );
 
+// A proposal decided against is read under "Decided", and no longer stands among those under "All".
+rule("27 · what was decided against is listed under Decided and not under All", undefined, () => {
+  const hidden = proposals.filter((p) => p.state !== "withdrawn" && leftOut(p));
+  needs(hidden.length > 0, "open proposal decided against");
+  if (LIVED)
+    expect(
+      hidden.some((p) => p.parentId !== undefined),
+      "an amendment among those left out",
+    ).toBe(true);
+  none(
+    Object.keys(ROLES).flatMap((role) => {
+      const under = (name: RegExp) => filters.find((f) => f.role === role && name.test(f.filter))?.ids ?? [];
+      expect(
+        filters.some((f) => f.role === role && /^All \d+$/.test(f.filter)),
+        `All was read as ${role}`,
+      ).toBe(true);
+      const all = new Set(under(/^All \d+$/));
+      const decided = new Set(under(/^Decided \d+$/));
+      return hidden.flatMap((p) => [
+        ...(all.has(p.id) ? [`${role}: #${p.id} was decided against and is listed under All`] : []),
+        ...(against(p) && !decided.has(p.id) ? [`${role}: #${p.id} was decided against and is not under Decided`] : []),
+      ]);
+    }),
+  );
+});
+
 // What the saved database was given so that the rules have something to judge: gone from the screens, they would all still pass.
 livedIn("26 · the crawl saw what the database holds", undefined, () => {
   const text = (role: Who) =>
@@ -1280,6 +1327,7 @@ livedIn("26 · the crawl saw what the database holds", undefined, () => {
   expect(text("admin"), "the admin log").toContain("changed the role of");
   const ranking = dialogs.find((d) => d.title === "Committee ranking")?.body ?? "";
   for (const name of ["Hal Okafor", "Rosa Delgado", "Theo Brandt"]) expect(ranking, "each member's ranking").toContain(name);
+  expect(text("chair"), "a shared passage said once by the list's heading").toMatch(/(All|Both) change the same /);
   expect(text("chair"), "one result recorded for two items").toMatch(/Taken together with #(8|E)\b/);
   const report = seen.find((s) => s.role === "chair" && s.screen === "Reports · Report")!;
   const order = report.itemHeadings.flatMap((h) => /^#(\S+) —/.exec(h)?.[1] ?? []).slice(0, 3);

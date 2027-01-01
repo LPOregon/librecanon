@@ -399,7 +399,7 @@
         {#each mates as mate, i (mate.p.id)}
           <button type="button" class="btn is-plain mate" disabled={off} onclick={() => void goTo(mate.p.id)}>
             #{mate.p.id}
-          </button>{#if !shared}{" "}({mate.words}){/if}{i < mates.length - 1 ? ", " : ""}
+          </button>{#if !shared && mate.words}{" "}({mate.words}){/if}{i < mates.length - 1 ? ", " : ""}
         {/each}
         {#if shared}({shared}){/if}
       </p>

@@ -392,11 +392,13 @@
               href={href(other.id)}
             >
               #{other.id}
-            </a>{" "}({stands}){#if at}{" "}at {unbroken(at)}{/if}{/each}.
+            </a>{#if stands}{" "}({stands}){/if}{#if at}{" "}at {unbroken(at)}{/if}{/each}.
         {:else}
           {#each beside.others as { p: other, words: stands }, i (other.id)}{#if i > 0}{i === beside.others.length - 1
                 ? " and "
-                : ", "}{/if}<a class="id" href={href(other.id)}>#{other.id}</a>{#if !shared}{" "}({stands}){/if}{/each}{#if shared}, {shared},{/if}
+                : ", "}{/if}<a class="id" href={href(other.id)}>
+              #{other.id}
+            </a>{#if !shared && stands}{" "}({stands}){/if}{/each}{#if shared}, {shared},{/if}
           also {beside.others.length === 1 ? "changes" : "change"} this {beside.unit}.
         {/if}
         <a href={combined}>See them combined</a>

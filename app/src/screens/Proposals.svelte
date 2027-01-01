@@ -33,7 +33,7 @@
   import { asksAdoption, isDecided, placementOf, standingDecision, voteOpen } from "../../core/decision";
   import { nextMeeting, nextMeetingText } from "../../core/nextMeeting";
   import { carriedOverWords, closedChip, closedHeading, closedRowWords } from "../../core/closedYear";
-  import { passageMates, sharedStanding } from "../../core/passageMates";
+  import { passageMates, sharedPassage, sharedStanding } from "../../core/passageMates";
   import { leftSelectionWords, rivalStanding } from "../../core/listWords";
   import { hashFor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
@@ -83,6 +83,7 @@
     decidedAgainst,
     selectableIds,
     isWithdrawn,
+    leftOutOfAll,
     NO_PACKAGE,
     packageIds,
     restrictTo,
@@ -338,7 +339,14 @@
   const standing = $derived(standingOf(set, undefined, $snapshot ?? undefined));
   const awaiting = $derived(new Set([...standing.undecided, ...standing.amendments]));
   const held = $derived(new Set(standing.held.map((h) => h.p)));
-  const filtered = (f: string, from = scoped) =>
+  // "All" leaves out what was decided against, but for a declared minority report, which asks the convention to adopt it and wants
+  // signers, and the meeting's item while its row says so ("Before the committee now", "Just decided"), so a result makes none vanish.
+  const aside = $derived(leftOutOfAll(set, (p) => minorityAllowed && asksAdoption(p)));
+  const marked = $derived(
+    set.proposals.find((p) => $itemNow?.set === set.id && $itemNow.item === p.id && itemStands(set, p, today()).mark)?.id,
+  );
+  const inAll = (p: SnapProposal): boolean => !aside.has(p.id) || p.id === marked;
+  const filtered = (f: string, from = scoped): SnapProposal[] =>
     f === AWAITING_DECISION
       ? from.filter((p) => awaiting.has(p))
       : f === AWAITING_PICKUP
@@ -354,7 +362,11 @@
                 ? meeting.items.filter((p) => from.includes(p)) // in the agenda's order
                 : f === UPDATED
                   ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
-                  : visibleProposals(from, f);
+                  : f === "all"
+                    ? visibleProposals(from, f).filter(inAll)
+                    : visibleProposals(from, f);
+  /** The rows under the current filter. A search under "All" finds what it leaves out too: whoever types is looking for it. */
+  const listed = (from: SnapProposal[]) => (filter === "all" && needle ? visibleProposals(from, filter) : filtered(filter, from));
   // shortcut: a/an goes by the first letter, fine for article, section, plank, rule and policy.
   // Where undecided proposals go next (SPEC §8): the same date the proposal page shows, absent once it has passed.
   const convention = $derived(goToLine(set.config));
@@ -398,7 +410,7 @@
   // Proposals per article under the current status and search, counted once rather than per option.
   const perSection = $derived.by(() => {
     const counts = new Map<string, number>();
-    for (const p of filtered(filter, searched)) for (const key of withDocuments(keysOf(p))) counts.set(key, (counts.get(key) ?? 0) + 1);
+    for (const p of listed(searched)) for (const key of withDocuments(keysOf(p))) counts.set(key, (counts.get(key) ?? 0) + 1);
     return counts;
   });
   // The article's own name with its document when there are several, without the heading's title: "Bylaws · Article IV".
@@ -414,11 +426,13 @@
     const parts = needle
       ? [`${shown.length} of ${countable.length} ${rowsWord} ${shown.length === 1 ? "matches" : "match"} “${view.query.trim()}”`]
       : [plural(top, "proposal"), ...(shown.length > top ? [plural(shown.length - top, "amendment")] : [])];
-    // A filter that is still on says so, with the "All" chip's count, so "0 proposals" never contradicts "All 26". Not for the withdrawn,
-    // which "All" leaves out: the "Showing" line under this one counts them in.
+    // A filter that is still on says so, with how many there are in all, so "0 proposals" never contradicts it: those decided against are
+    // among them, though "All" leaves them out. Not for the withdrawn: the "Showing" line under this one counts them in.
     if (filter !== "all")
       parts.push(
-        needle || filter === "withdrawn" ? `${filterName} only` : `${filterName} only (${countOf("all")} in all, amendments counted)`,
+        needle || filter === "withdrawn"
+          ? `${filterName} only`
+          : `${filterName} only (${visibleProposals(counted, "all").length} in all, amendments counted)`,
       );
     // Counted over the rows listed, so each figure agrees with what the filter leaves on screen.
     for (const s of set.config.statuses) {
@@ -437,9 +451,25 @@
     return updatedSince(readActivity(owner, set.id, p.number), p);
   };
 
-  const shown = $derived(filtered(filter));
+  const shown = $derived(listed(scoped));
   const later = $derived(filter === NEXT_CALL ? laterOf(scoped) : []);
-  const updatedCount = $derived([...shown, ...later.map((x) => x.p)].filter(isUpdated).length);
+  // Under "All" it counts what the "Updated" chip does, so a rejection it leaves out is still announced.
+  const updatedCount = $derived((filter === "all" ? scoped : [...shown, ...later.map((x) => x.p)]).filter(isUpdated).length);
+  /** Under "All", those left out that were decided against, counted in the set's own words; each count opens "Decided". */
+  const against = $derived.by(() => {
+    if (filter !== "all") return [];
+    const listedIds = new Set(shown.map((p) => p.id));
+    const out = visibleProposals(scoped, "all").filter((p) => !listedIds.has(p.id) && decidedAgainst(set, p));
+    return set.config.statuses.flatMap((s) => {
+      const n = out.filter((p) => p.status === s.id).length;
+      return n ? [{ id: s.id, words: `${n} ${s.label.toLowerCase()}` }] : [];
+    });
+  });
+  const toDecided = (event: MouseEvent) => {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    showAndSearch({ filter: DECIDED });
+  };
   // Under Decided nothing nests: an amendment sits under the date of its own decision, not its proposal's.
   const shownIds = $derived(new Set(filter === DECIDED ? [] : shown.map((p) => p.id)));
 
@@ -608,6 +638,8 @@
       const title = document.getElementById(`proposal-row-${left}`);
       title?.closest("li")?.scrollIntoView({ block: "center", behavior: "instant" });
       title?.focus({ preventScroll: true });
+      // A row that has left the view, as a proposal just decided against does: the search box takes the focus.
+      if (!title) showAndSearch({});
     });
   });
   /** Remember the row a reader leaves by, whichever of its links they follow; a link opened in another tab leaves them here. */
@@ -629,7 +661,11 @@
         : undefined;
     const live = proposal.comments.filter((c) => !c.withdrawnAt);
     const commentIds = live.flatMap((comment) => (comment.id === undefined ? [] : [comment.id]));
-    const children = set.proposals.filter((p) => p.parentId === proposal.id && !isWithdrawn(p)).map((p) => p.number);
+    // Where "All" leaves rows out, only those listed are counted, so the figure matches them.
+    const hiding = filter === "all" && !needle;
+    const children = set.proposals
+      .filter((p) => p.parentId === proposal.id && !isWithdrawn(p) && (!hiding || inAll(p)))
+      .map((p) => p.number);
     const wording = proposal.wordingRevision ?? proposal.revision;
     // Only one still to decide is news as a new amendment (SPEC §5).
     const toDecide = amendmentsToDecide(set, proposal).map((p) => p.number);
@@ -694,7 +730,8 @@
   }
 </script>
 
-{#snippet row({ p, child, note }: RowItem)}
+<!-- `saidAbove`: the group's heading already says who else is on the passage (`sharedPassage`). -->
+{#snippet row({ p, child, note }: RowItem, saidAbove: boolean)}
   {@const docs = docsById.get(p.id) ?? []}
   {@const first = docs[0]}
   {@const proc = first ? procedureFor(set, first.docId, first.touched) : { label: "" }}
@@ -724,10 +761,14 @@
       : behind.result === "conflict"
         ? "no longer fits"
         : "earlier text"}
-  {@const nConflicts = conflicts.get(p.id)?.length ?? 0}
-  {@const conflictWord = nConflicts > 0 ? plural(nConflicts, "conflict") : ""}
+  {@const clashes = conflicts.get(p.id) ?? []}
   {@const selWord = conflictsWith(conflicts, p.id, ids) ? "conflicts with your selection" : ""}
-  {@const words = [blanks.length > 0 ? blankWord : "", behindWord, conflictWord].filter(Boolean).join(", ")}
+  {@const words = [blanks.length > 0 ? blankWord : "", behindWord].filter(Boolean).join(", ")}
+  <!-- One other is named, as a link; more than one are counted. -->
+  {#snippet clash()}{#if clashes.length === 1}conflicts with <a href={`#/${set.id}/p/${clashes[0]}`}>#{clashes[0]}</a>{:else}{plural(
+        clashes.length,
+        "conflict",
+      )}{/if}{/snippet}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions: the links inside are the controls; Enter on one clicks it. -->
   <li class="row" class:is-child={child} class:is-withdrawn={withdrawn} onclick={(e) => leaveBy(e, p.id)}>
     {#if selectable.has(p.id)}
@@ -758,16 +799,16 @@
     {:else if holding}
       <span class="status"><span class="chip">{heldWords(holding.to)}</span></span>
     {:else if withdrawn || !def?.default || voteOpen(set, p)}
-      <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} /></span>
+      <span class="status"><StatusChip {def} id={p.status} {entry} {withdrawn} {placement} short /></span>
     {/if}
-    {#if words}
+    {#if words || clashes.length}
       <span class="marks">
         {#if blanks.length > 0}
           <span title={blanks.map((b) => blankWords(b, p.blanks[b])).join(", ")}>{blankWord}</span>
         {/if}
         {#if behind}<BehindBadge short onto={behind.onto} result={behind.result} />{/if}
-        {#if conflictWord}<span class="is-conflict">
-            <Icon name="conflict" />{conflictWord}
+        {#if clashes.length}<span class="is-conflict">
+            <Icon name="conflict" /><span>{@render clash()}</span>
           </span>{/if}
       </span>
     {/if}
@@ -811,7 +852,7 @@
               : ""}{i > 0 ? ", " : ""}<a href={`#/${set.id}/p/${a}`}>#{a}</a>{stands ? ` (${stands})` : ""}{/each}
         </span>
       {/if}
-      {#if mates.length > 0}
+      {#if mates.length > 0 && !saidAbove}
         <!-- Where this one changes several places, each other says which it shares, and no one standing is said for all. -->
         {@const placed = mates.some((m) => m.at)}
         {@const shared = placed ? null : sharedStanding(mates)}
@@ -820,15 +861,17 @@
               href={`#/${set.id}/p/${m.p.id}`}
             >
               #{m.p.id}
-            </a>{#if !shared}{" "}({m.words}){/if}{#if m.at}{" "}at {unbroken(m.at)}{/if}{/each}{#if shared}{" "}({shared}){/if}
+            </a>{#if !shared && m.words}{" "}({m.words}){/if}{#if m.at}{" "}at {unbroken(m.at)}{/if}{/each}{#if shared}{" "}({shared}){/if}
         </span>
       {/if}
       {#if proc.exceptional && isChair}
         <span class="item"><ProcBadge label={proc.label} detail={proc.detail} warn /></span>
       {/if}
-      {#if words}<span class="item narrow">{words}</span>{/if}
+      {#if words || clashes.length}<span class="item narrow">
+          {words}{words && clashes.length ? ", " : ""}{#if clashes.length}{@render clash()}{/if}
+        </span>{/if}
       <!-- Its room is kept while unticked, so that ticking a box elsewhere moves no row. -->
-      {#if conflictWord}<span class="item sel-conflict" class:is-reserved={!selWord} data-words="conflicts with your selection">
+      {#if clashes.length}<span class="item sel-conflict" class:is-reserved={!selWord} data-words="conflicts with your selection">
           {selWord}
         </span>{/if}
       <!-- Why the committee decided against it, on a line of its own. -->
@@ -851,7 +894,9 @@
   <div class="head">
     <h1>{set.config.name}</h1>
     <p class="meta" class:no-print={picked}>
-      {unbroken(summary)}{#if updatedCount > 0}<span class="no-print">{DOT}{updatedCount} updated since your last visit</span>{/if}
+      {unbroken(summary)}{#each against as a (a.id)}<span class="no-print">
+          {DOT}<a href={`#/${set.id}`} onclick={toDecided}>{a.words}</a>
+        </span>{/each}{#if updatedCount > 0}<span class="no-print">{DOT}{updatedCount} updated since your last visit</span>{/if}
     </p>
     {#if picked}<p class="meta print-only">{selectedWords}</p>{/if}
     {#if $session && $session.roles[set.id] === undefined && !past}
@@ -1007,6 +1052,13 @@
       {:else if section !== "" && !inView.some((p) => inSection(p, section))}
         <p class="lead">Nothing is proposed for {section.endsWith("|") ? docTitle(section) : sectionShort(section)}.</p>
         <button type="button" class="btn" onclick={clearFilters}>Clear filters</button>
+      {:else if filter === "all" && !needle && visibleProposals(scoped, "all").length > 0}
+        <p class="lead">
+          {section === ""
+            ? "Nothing proposed is still open."
+            : `Nothing is still open for ${section.endsWith("|") ? docTitle(section) : sectionShort(section)}.`}
+        </p>
+        {#if section !== ""}<button type="button" class="btn" onclick={clearFilters}>Clear filters</button>{/if}
       {:else}
         <p class="lead">No proposals match these filters.</p>
         <p>Try another status, {words.top} or search.</p>
@@ -1037,6 +1089,14 @@
       </button>
     </p>{/if}
   {#each groups as g (g.key)}
+    <!-- Only under an article: "Decided" groups by day and "Next meeting" keeps the agenda's order, so neither says it once. -->
+    {@const together =
+      filter === DECIDED || filter === NEXT_CALL
+        ? null
+        : sharedPassage(
+            set,
+            g.rows.map((r) => r.p),
+          )}
     <section class="no-print">
       <h2 class="group-head"><span class="label">{unbroken(sectionLabel(g.key))}</span><span class="label">{g.rows.length}</span></h2>
       {#if wholeDays && g.key.length > 1}<button type="button" class="btn is-plain" onclick={() => copyMinutes(g.key.slice(1))}>
@@ -1052,9 +1112,10 @@
           Copy list
         </button>
         <MeetingOrder {set} />{/if}
+      {#if together}<p class="meta">{together}</p>{/if}
       <ul class="rows">
         {#each g.rows as r (r.p.id)}
-          {@render row(r)}
+          {@render row(r, together !== null)}
         {/each}
       </ul>
     </section>

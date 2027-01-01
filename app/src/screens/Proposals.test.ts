@@ -36,11 +36,30 @@ const render6 = (patch: (p: SnapProposal) => void) => {
 };
 
 it("draws no tick box on a proposal the committee decided against (B14)", () => {
-  const boxes = (html: string) => (html.match(/<input [^>]*class="check"[^>]*>/g) ?? []).length;
-  const all = boxes(render6(() => {}));
-  expect(all).toBeGreaterThan(0);
-  expect(boxes(render6((p) => Object.assign(p, { status: "not-recommended", locked: true })))).toBe(all - 1);
+  const row = rowOf(
+    list({ filter: "@decided" }, (at) => decide(at("6"), "not-recommended")),
+    "6",
+  );
+  expect(row).toMatch(/class="check-cell[ "]/);
+  expect(row).not.toMatch(/<input [^>]*class="check[ "]/);
   expect(render6(() => {})).not.toMatch(/<input (?=[^>]*class="check")[^>]*disabled/);
+});
+
+it("leaves out of All what was decided against and what is under it, counts it, and finds it by searching", () => {
+  const no: Patch = (at) => decide(at("6"), "not-recommended");
+  const all = list({}, no);
+  expect(rowOf(all, "6")).toBe("");
+  expect(text(all)).toMatch(/1 not recommended/);
+  expect(rowOf(list({ query: "#6" }, no), "6")).not.toBe("");
+  expect(rowOf(list({ query: "Nominees must attend" }, no), "6")).not.toBe("");
+  expect(text(list({ query: "Nominees must attend" }, no))).not.toContain("1 not recommended");
+  expect(rowOf(list({ filter: "@decided" }, no), "6")).not.toBe("");
+  expect(text(list({ filter: "@decided" }, no))).not.toContain("1 not recommended");
+  // A meeting's "Just decided" keeps its row until the meeting moves on.
+  itemNow.set({ set: "birthday-party", item: "6" });
+  const marked = list({}, no);
+  itemNow.set(null);
+  expect(rowOf(marked, "6")).not.toBe("");
 });
 
 const list = (view: Partial<ListView>, patch: (byId: (id: string) => SnapProposal) => void = () => {}) => {
@@ -53,6 +72,19 @@ const list = (view: Partial<ListView>, patch: (byId: (id: string) => SnapProposa
   return html.replace(/\s+/g, " ");
 };
 const chips = (html: string) => [...html.matchAll(/<button[^>]*class="chip[^"]*"[^>]*> ?([A-Z][A-Za-z ]+ \d+)/g)].map((m) => m[1]);
+
+it("says nothing is still open where everything proposed has been decided against, and keeps a declared minority report listed", () => {
+  const all: Patch = (at) => {
+    for (const id of ["1", "2", "3", "4.0", "4.1", "4.2", "4.3", "4.4", "5", "5-alt", "6", "7", "8", "9", "1a", "1b", "1c", "3a"])
+      if (at(id)) decide(at(id), "not-recommended");
+  };
+  expect(text(list({}, all))).toContain("Nothing proposed is still open.");
+  const declared: Patch = (at) => {
+    decide(at("6"), "not-recommended");
+    at("6").minorityReport = { for: "6", signers: [] } as never;
+  };
+  expect(rowOf(list({}, declared), "6")).not.toBe("");
+});
 
 it("keeps the chip counts whatever is in the search box (B21)", () => {
   expect(chips(list({})).length).toBeGreaterThan(1);
@@ -143,14 +175,14 @@ it("replaces the status of an item with its hold while the hold stands", () => {
 
 it("says why the committee decided against a proposal", () => {
   const row = rowOf(
-    list({}, (at) => decide(at("6"), "not-recommended", "Covered by #2, which now has both halves.")),
+    list({ filter: "@decided" }, (at) => decide(at("6"), "not-recommended", "Covered by #2, which now has both halves.")),
     "6",
   );
   expect(row).toMatch(/<span class="why[^"]*"[^>]*>Covered by #2, which now has both halves\.<\/span>/);
 });
 
 it("names the other competing version on both rows, with where it stands", () => {
-  const html = list({}, (at) => {
+  const html = list({ filter: "@decided" }, (at) => {
     at("4.0").alternatives = ["4.1"];
     at("4.1").alternatives = [];
     decide(at("4.0"), "recommended");
@@ -335,6 +367,6 @@ it("says each other's own standing and place where this one changes several (F1-
     at("6").edits = { [docId]: [[0, 1, ["# A new title"]], edits[0]!].sort((a, b) => (a[0] as number) - (b[0] as number)) as never };
   };
   const row = text(rowOf(list({}, shared), "6"));
-  expect(row).toMatch(/Also changed by: #2 \(still to decide\) at Art\. /);
+  expect(row).toMatch(/Also changed by: #2 at Art\. /);
   expect(row).not.toContain("Also on this passage");
 });

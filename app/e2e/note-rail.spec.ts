@@ -92,13 +92,13 @@ test("a reader with no action of their own has a note's rows as plain buttons, a
 test("a standing all the mates share is said once, in the note, on the proposal's page and in its row", async ({ page }) => {
   await signIn(page, CHAIR);
   await openNote(page, "4.0");
-  await expect(card(page, "4.0")).toContainText(`${MATES}, all still to decide, also change this article. See them combined`);
+  await expect(card(page, "4.0")).toContainText(`${MATES} also change this article. See them combined`);
   await page.goto("/#/birthday-party/p/4.0");
-  await expect(page.locator(".head")).toContainText(`${MATES}, all still to decide, also change this article. See them combined`);
+  await expect(page.locator(".head")).toContainText(`${MATES} also change this article. See them combined`);
   await page.goto("/#/birthday-party");
-  await expect(page.locator(".row", { hasText: "Let every attending member vote" })).toContainText(
-    "Also on this passage: #3, #4.2, #4.3, #4.4, #6, #3a (all still to decide)",
-  );
+  // In the list every row under the article names only the others there, so the heading says it once (SPEC §8).
+  await expect(page.getByText("All change the same article.")).toBeVisible();
+  await expect(page.locator(".row", { hasText: "Let every attending member vote" })).not.toContainText("Also on this passage");
 });
 
 test("the chair's choices keep their own width and start at the aside's left edge", async ({ page }) => {

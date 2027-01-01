@@ -238,7 +238,7 @@ test("Edit stands second for the author, and the others on the passage are named
   const rail = page.getByRole("region", { name: "Take part and read" }).locator(".actions > button");
   await expect(rail.nth(0)).toHaveText("Comment");
   await expect(rail.nth(1)).toHaveText("Edit");
-  await expect(page.locator(".head")).toContainText(/#3 \(still to decide\)\s*also changes this/);
+  await expect(page.locator(".head")).toContainText(/#3\s+also changes this/);
 });
 
 test("the revisions of a proposal whose reasons alone were saved again run without a gap", async ({ page }) => {

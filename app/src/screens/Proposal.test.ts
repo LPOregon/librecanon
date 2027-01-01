@@ -445,7 +445,7 @@ it("names the place of a conflict and of the others on a proposal that changes s
     edit("5", { [bylaws]: [[at + 1, at + 1, ["It is open to all."]]] });
   }, "2");
   expect(text(html)).toMatch(/Conflicts with #3 at [^,]*1\.2[^,]*, which rewrites the paragraph\./);
-  expect(text(html)).toMatch(/Also changed by: #5 \(still to decide\) at /);
+  expect(text(html)).toMatch(/Also changed by: #5 at /);
   expect(text(html)).toContain("See them combined");
 });
 

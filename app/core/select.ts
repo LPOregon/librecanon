@@ -62,6 +62,16 @@ function inLineage(byId: Map<string, SnapProposal>, id: string, test: (p: SnapPr
   return false;
 }
 
+/**
+ * What "All" leaves out of the list (SPEC §8): an open proposal decided against, and whatever is under one. "Decided" lists those the
+ * committee decided, and a closed year keeps everything. `stays` names what is still live business though decided against.
+ */
+export function leftOutOfAll(set: SetSnapshot, stays: (p: SnapProposal) => boolean): Set<string> {
+  const byId = new Map(set.proposals.map((p) => [p.id, p]));
+  const against = (p: SnapProposal) => p.state === "open" && decidedAgainst(set, p) && !stays(p);
+  return new Set(set.proposals.filter((p) => !stays(p) && inLineage(byId, p.id, against)).map((p) => p.id));
+}
+
 /** Reject selections whose lineage includes a withdrawn proposal. */
 export function dropWithdrawn(byId: Map<string, SnapProposal>, ids: string[]): { ids: string[]; dropped: string[] } {
   const kept: string[] = [];

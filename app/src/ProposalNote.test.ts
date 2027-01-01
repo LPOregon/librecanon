@@ -94,7 +94,7 @@ it("says who else changes the same section, with a link that reads them together
     set.proposals[1]!.edits = { bylaws: [[at + 1, at + 1, ["Another sentence."]]] };
   };
   const { html, words } = note(same, { id: "1", open: true });
-  expect(words).toMatch(/#2 \(still to decide\) also changes this section\. See them combined/);
+  expect(words).toMatch(/#2 also changes this section\. See them combined/);
   expect(html).toMatch(/href="#\/birthday-party\/combine\?sel=1,2(&amp;|&)glance=1"/);
   expect(note(same, { id: "1" }).words).not.toContain("also changes this section");
 });
@@ -128,7 +128,7 @@ it("names a note's second button for what typing will do, and its Hide for what 
 
 it("names where each other proposal meets it, and its places in the other document, when it changes several", () => {
   const { words, html } = note(() => {}, { setId: "lp-national", id: "4", open: true });
-  expect(words).toMatch(/Also changed by: #8 \(still to decide\) at Art\.\s15\s§1, Rule\s8\s§2\. See them combined/);
+  expect(words).toMatch(/Also changed by: #8 at Art\.\s15\s§1, Rule\s8\s§2\. See them combined/);
   expect(words).toMatch(/Also changes Convention Special Rules of Order .+\./);
   expect(html).toContain('href="#/lp-national/text/special-rules?note=4"');
 });

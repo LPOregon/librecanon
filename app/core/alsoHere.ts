@@ -41,6 +41,17 @@ export const locationsOf = (set: SetSnapshot, p: SnapProposal): string[] => [
   ),
 ];
 
+/** The document's word for a provision every one of `ps` changes ("section", "rule"), or null where no one place is common to all. */
+export function commonUnit(set: SetSnapshot, ps: readonly SnapProposal[]): string | null {
+  const [first, ...rest] = ps.map((p) => new Map(placesOf(set, p).map((x) => [keyOf(x), x])));
+  for (const [key, { docId, at }] of first ?? []) {
+    if (!rest.every((places) => places.has(key))) continue;
+    const { top, sub } = unitWords(set.config.documents.find((d) => d.id === docId)?.structure);
+    return at.section ? sub : top;
+  }
+  return null;
+}
+
 export type AlsoHere = {
   p: SnapProposal;
   /** Recommended, or still for the committee to decide. */

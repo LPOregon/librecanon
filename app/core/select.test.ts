@@ -10,6 +10,7 @@ import {
   selectionForMerge,
   undecidedIds,
   underDecidedAgainst,
+  leftOutOfAll,
 } from "./select";
 import { hashFor, parseHash } from "./route";
 const p = (id: string, parentId?: string) => ({ id, parentId }) as SnapProposal;
@@ -216,4 +217,26 @@ describe("underDecidedAgainst", () => {
     } as unknown as SetSnapshot;
     expect(proposals.map((x) => underDecidedAgainst(set, x))).toEqual([true, true, false]);
   });
+});
+
+it('leaves out of "All" what is open and decided against, and what is under it, but not what stays', () => {
+  const set = {
+    config: {
+      statuses: [
+        { id: "new", label: "New" },
+        { id: "no", label: "Not recommended", decided: true },
+      ],
+    },
+    proposals: [
+      { id: "A", status: "no", locked: true, state: "open" },
+      { id: "A.1", status: "new", state: "open", parentId: "A" },
+      { id: "A.2", status: "new", state: "open", parentId: "A" },
+      { id: "B", status: "no", locked: true, state: "closed" },
+      { id: "C", status: "new", state: "open" },
+    ],
+  } as unknown as SetSnapshot;
+  expect([...leftOutOfAll(set, () => false)]).toEqual(["A", "A.1", "A.2"]);
+  // A declared minority report stays, even where it is under one decided against.
+  expect([...leftOutOfAll(set, (p) => p.id === "A.2")]).toEqual(["A", "A.1"]);
+  expect([...leftOutOfAll(set, (p) => p.id === "A")]).toEqual([]);
 });

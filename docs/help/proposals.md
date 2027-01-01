@@ -40,6 +40,9 @@ Your role is shown in the account menu at the top right.
 ## Finding what concerns you
 
 The chips above the list narrow it. A chip appears once it has something in it, then stays, at 0 if it empties.
+**All** is the list as it first stands. It leaves out what the committee decided against, and the amendments under those. The line above the list counts those decided against, and choosing the count opens **Decided**; an amendment still undecided under one is on that proposal's page. A search shows everything that matches, those among them, and one declared as a minority report stays listed.
+Under an article, "All change the same section" (or "Both …") stands for the numbers each row would otherwise list.
+A number in "Also on this passage" with nothing after it is still to be decided.
 **Awaiting decision** lists what the committee still has to decide. It leaves out anything held over to a later day and any amendment under something already settled.
 
 **Held over** lists what is held over to a later day; its chip appears once something is.

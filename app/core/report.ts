@@ -1,7 +1,7 @@
 // Pure helpers for Proposals and Reports: the committee's report order, pairwise conflict counts, and the package the Report and Notice show (SPEC §5; §6; §8; §18). No Svelte, no app state.
 import { alsoHere } from "./alsoHere";
 import { articlesTouched, combineSet, formalCite, procedureFor, ruleRank, subUnitOf } from "./compute";
-import { boundWording, isDecided, mannerText, placedInPackage, placementOf, standingDecision } from "./decision";
+import { asksAdoption, boundWording, isDecided, mannerText, placedInPackage, placementOf, standingDecision } from "./decision";
 import type { Edit } from "./merge/merge";
 import { mergedLines, splitlines } from "./merge/merge";
 import { notForDecision, reportsAllowed, shortOfSigners, toDecide } from "./meeting";
@@ -9,7 +9,7 @@ import { waitingForSigners } from "./minority";
 import { fmtDate } from "./format";
 import { formalStatement, renumberingStatement } from "./notice";
 import { heldNow, inParent, amendmentsToDecide } from "./proposalView";
-import { competingIds, decidedAgainst, isAncestor, isWithdrawn, selectionForMerge, type Selection } from "./select";
+import { competingIds, decidedAgainst, isAncestor, isWithdrawn, leftOutOfAll, selectionForMerge, type Selection } from "./select";
 import { HEADING } from "./outline";
 import { numberedSegments, proposalLocations, type Provision } from "./structuralNumbering";
 import { headingContext, paragraphPassages, plainBlanks, type ParagraphPassage } from "./redline";
@@ -59,13 +59,22 @@ export function moveTo(order: string[], id: string, to: number): string[] {
   return out;
 }
 
+/**
+ * Whether `p` no longer clashes with the rest: it was decided against, or it is under one that was and so cannot pass while that stands
+ * (an amendment to a declared minority report still can). Worked out from the record each time, so a reopened decision brings it back.
+ */
+export const clashesNoMore = (set: SetSnapshot, p: SnapProposal): boolean =>
+  decidedAgainst(set, p) || leftOutOfAll(set, asksAdoption).has(p.id);
+
 /** Hard conflicts between open proposals, optionally limited to pairs involving one proposal. */
 export function conflictMap(set: SetSnapshot, proposalId?: string): Map<string, string[]> {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
-  // A proposal decided against no longer clashes with the rest; its own page still lists what it would have. An amendment whose words are in
-  // its parent is finished: the parent clashes for both.
+  // A proposal decided against no longer clashes with the rest, nor does an amendment under it; its own page still lists what it would have.
+  // An amendment whose words are in its parent is finished: the parent clashes for both.
+  const under = leftOutOfAll(set, asksAdoption);
   const open = set.proposals.filter(
-    (p) => p.state === "open" && !isWithdrawn(p) && !inParent(set, p) && (p.id === proposalId || !decidedAgainst(set, p)),
+    (p) =>
+      p.state === "open" && !isWithdrawn(p) && !inParent(set, p) && (p.id === proposalId || !(decidedAgainst(set, p) || under.has(p.id))),
   );
   const map = new Map<string, string[]>(open.map((p) => [p.id, []]));
   const pair = (a: string, b: string) => {

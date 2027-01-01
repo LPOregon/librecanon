@@ -174,6 +174,18 @@ describe("conflict counts", () => {
     expect(conflictMap(two).has("k1")).toBe(false);
     expect(conflictMap(two).get("k2")).toEqual([]);
   });
+  it("leaves out an undecided amendment under a proposal decided against, until that decision is reopened", () => {
+    const no = { status: "not-recommended", locked: true } as Partial<SnapProposal>;
+    const under = (parent: Partial<SnapProposal>) =>
+      withProposals(s, [mk(s, "a", 1, "A", parent), mk(s, "b", 2, "B"), mk(s, "kid", 3, "K", { parentId: "a", status: "pending" })]);
+    expect(conflictMap(under(no)).get("b")).toEqual([]);
+    expect(conflictMap(under(no)).has("kid")).toBe(false);
+    expect(conflictMap(under(no), "kid").get("kid")).toEqual(["b"]); // its own page still says what it would have clashed with
+    expect(conflictMap(under({})).get("b")).toEqual(["a", "kid"]);
+    // An amendment to a declared minority report can still pass with it.
+    const declared = under({ ...no, minorityReport: { for: "a", signers: [] } } as never);
+    expect(conflictMap(declared).get("b")).toEqual(["kid"]);
+  });
   it("keeps an adopted amendment in conflict detection, since it joins the package with its parent", () => {
     const withKid = withProposals(s, [
       recommend(mk(s, "a", 1, "A")),
