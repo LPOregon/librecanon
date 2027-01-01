@@ -2,7 +2,7 @@ import { BACKUP_TABLES, isInstant, type BackupRow as Row, type BackupTable } fro
 import { advanceOrderedState, EVENT_KINDS, type StateEvent, type StatusConfig } from "../core/deriveState";
 import { sha256Hex } from "../core/hash";
 import { branding, minorityRule, organization } from "../core/instanceSettings";
-import { isSafeName } from "../core/members";
+import { isStoredName } from "../core/members";
 import { cycleArchiveOf, originText } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
 import { MAX_TIED } from "../core/goesWith";
@@ -118,7 +118,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
     return ((await db.batch(statements)) as { results: Row[] }[]).map(({ results }) => results[0]);
   }
   const named = (value: unknown, label: string) => {
-    if (!isSafeName(value)) bad(label + " is not a name the roster accepts");
+    if (!isStoredName(value)) bad(label + " is not a name the roster accepts");
   };
 
   if (cursor.table === -2) {
@@ -581,19 +581,16 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
               "WHERE x.scope = ? AND x.set_id = r.set_id AND x.rev >= coalesce(parents.filed_rev, 0) AND x.doc_id = c.value ->> '$.docId' AND x.sha = c.value ->> '$.baseSha') LIMIT 1",
           )
           .bind(set, set, proposalId, set, MAX_CHAIN, set, proposalId, row.rev, source.scope),
-        // A competing version is another filed proposal of the set, neither above nor below this one (`alternativesRefusal`).
+        // A competing version is another filed proposal of the set. One above or below this one is refused when it is written
+        // (`alternativesRefusal`), not here: v0.11.0 stored them, and a revision is never rewritten.
         db
           .prepare(
-            "WITH RECURSIVE named(id) AS (SELECT a.value FROM " +
+            "WITH named(id) AS (SELECT a.value FROM " +
               table(name) +
-              " r, json_each(r.alternatives_json) a WHERE r.set_id = ?1 AND r.proposal_id = ?2 AND r.rev = ?3), " +
-              "up(start, id) AS (SELECT id, id FROM named UNION SELECT ?2, ?2 UNION SELECT up.start, p.parent_id FROM " +
-              table("proposals") +
-              " p JOIN up ON p.id = up.id WHERE p.set_id = ?1 AND p.parent_id IS NOT NULL) " +
+              " r, json_each(r.alternatives_json) a WHERE r.set_id = ?1 AND r.proposal_id = ?2 AND r.rev = ?3) " +
               "SELECT 'absent' AS problem FROM named n WHERE NOT EXISTS (SELECT 1 FROM " +
               table("proposals") +
-              " p WHERE p.set_id = ?1 AND p.id = n.id AND p.number IS NOT NULL) " +
-              "OR EXISTS (SELECT 1 FROM up WHERE (up.start = ?2 AND up.id = n.id) OR (up.start = n.id AND up.id = ?2)) " +
+              " p WHERE p.set_id = ?1 AND p.id = n.id AND p.number IS NOT NULL AND p.id <> ?2) " +
               // The current revision names one its proposal goes with.
               "UNION ALL SELECT 'tied' FROM named n, " +
               table("proposals") +
@@ -608,7 +605,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       named(row.editor_name, where + ".editor_name");
       if (!(REVISION_REASONS as readonly unknown[]).includes(row.reason)) bad(where + " has an unknown reason");
       checkBackupRevision(where, row, bad);
-      if (competing?.problem === "absent") bad(where + " names a competing version that is not there, or that it amends or is amended by");
+      if (competing?.problem === "absent") bad(where + " names a competing version that is not there");
       if (competing?.problem === "tied") bad(where + " names a competing version that it goes with");
       if (owner && missing) bad(where + " has a baseSha absent from the adopted texts and ancestor revisions");
     } else if (name === "passageIdeas") {

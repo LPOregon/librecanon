@@ -1,7 +1,7 @@
 import { gzipSync, gunzipSync } from "node:zlib";
 import { expect, it, vi } from "vitest";
 import { BACKUP_TABLES } from "./backupFile";
-import { archiveWords, downloadBackup, readArchiveSummary, restoreBackup } from "./backupTransfer";
+import { addressNamesWords, archiveWords, downloadBackup, readArchiveSummary, restoreBackup } from "./backupTransfer";
 import { sha256Hex } from "./hash";
 import { WriteUncertain } from "./client";
 import { BACKUP_FORMAT_V } from "./snapshot";
@@ -187,7 +187,11 @@ it("hands back the refusal where nobody can be asked, and for a site that would 
 });
 
 it("says what a backup holds: when it was made, who could read the site, and its proposals, people and editions", async () => {
-  const rows = { proposals: [{ number: 1 }, { number: 2 }, { number: null }], members: [{}, {}], editions: [{}] };
+  const rows = {
+    proposals: [{ number: 1 }, { number: 2 }, { number: null }],
+    members: [{ name: "Pat Member" }, { name: "pat@example.org" }],
+    editions: [{}],
+  };
   const file = new File([gzipSync(JSON.stringify({ ...archive, ...rows }))], "backup.json.gz");
   expect(await readArchiveSummary(file, signal)).toEqual({
     exportedAt: "2026-12-05",
@@ -195,13 +199,17 @@ it("says what a backup holds: when it was made, who could read the site, and its
     proposals: 2,
     people: 2,
     editions: 1,
+    addressNames: 1,
   });
   await expect(readArchiveSummary(new File(["nonsense"], "b.json"), signal)).rejects.toThrow();
 });
 
 it("puts what a backup holds in words", () => {
-  const holds = { exportedAt: "2026-12-05", visibility: "private", proposals: 1, people: 1200, editions: 0 };
+  const holds = { exportedAt: "2026-12-05", visibility: "private", proposals: 1, people: 1200, editions: 0, addressNames: 0 };
   expect(archiveWords(holds)).toBe("Backup of 2026-12-05: 1 proposal, 1,200 people, 0 editions.");
   expect(archiveWords({ ...holds, exportedAt: "2026-12-05T12:00:00Z" })).toMatch(/^Backup of 5 Dec 2026, \d\d:00: 1 proposal/);
   expect(archiveWords({ ...holds, exportedAt: "the day before" })).toBe("Backup: 1 proposal, 1,200 people, 0 editions.");
+  expect(addressNamesWords(holds)).toBe("");
+  expect(addressNamesWords({ ...holds, addressNames: 1 })).toMatch(/^1 person in this backup has an email address as their name\./);
+  expect(addressNamesWords({ ...holds, addressNames: 2 })).toMatch(/^2 people in this backup have an email address as their name\./);
 });

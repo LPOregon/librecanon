@@ -20,7 +20,7 @@ The adopted text changes only when the organization adopts amendments; Admin imp
 
 Adding a person gives them a role on this committee, tied to the email address they sign in with.
 Adding or removing someone also updates the site's sign-in list.
-The committee's record keeps only a fingerprint of the address, never the address you type. The address itself is on the site's sign-in list in Cloudflare.
+The committee's record keeps only a fingerprint of the address, never the address you type as their address. A name cannot be an email address. The address itself is on the site's sign-in list in Cloudflare.
 The person who runs the site's Cloudflare account can see that list, and **Change address** shows one person's address to a chair or admin.
 
 A **member** proposes and amends wording and is counted in a vote. An **alternate** or a **non-voting** member comments and suggests wording for a member or the chair to file, and does not vote or propose.
@@ -56,7 +56,7 @@ Looking up and changing an address are recorded in the **Admin log**. The person
 ## Admin log
 **Admin log**, at the foot of Admin, lists who changed people's roles, names and addresses, settings and document sets, who looked up an address, who started a new term, and who restored a backup.
 Only an admin sees it, newest first.
-It never holds an email address, and it keeps the names people had at the time, including people since removed.
+It records no email address, except where a person's name is one (allowed by version 0.11.0). It keeps the names people had at the time, including people since removed.
 Deleting a set keeps its entries.
 Restoring a backup removes no entry: it adds the ones the backup holds that the site lacks, then the restore itself.
 It helps settle an honest dispute. Whoever runs the site's Cloudflare account can still change it.
@@ -79,11 +79,13 @@ On every setting, committee working material, such as passage comments, suggeste
 A backup holds the whole site's record, including every committee's working material.
 Keep it private, and keep it somewhere other than Cloudflare, so the record survives if the site or its account is lost.
 A downloaded backup cannot be recalled, and a copy holds everything, names and unpublished work included.
-It is not encrypted; it never holds an email address or a key.
+It is not encrypted. It never holds a key, or an email address unless one was given as a person's name.
 Machine-review suggestions are not in a backup, and a restore clears them.
 A large record can take a few minutes; keep the page open until it finishes.
 Pick a quiet time for a large record: any change while a backup or restore runs cancels it, as **Cancel** does.
 Before you restore, the page gives the backup's date and counts.
+It also counts the people on the roster whose name is an email address, which version 0.11.0 allowed: rename them in **People** after the restore. What they already wrote keeps the old name. People since removed or renamed are not counted, though such a name may still stand on what they wrote.
+The site keeps its own time zone when the backup has none.
 If it would make someone an admin or a chair, or let them import a set, it lists them for you to confirm.
 
 ## Importing a set

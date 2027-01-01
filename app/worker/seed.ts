@@ -2,7 +2,7 @@
 // Pure but for hashing: it reads nothing and writes nothing, so a seed that fails any check is refused before D1 is touched.
 import { ended } from "../core/edit/draft";
 import { deriveState, type StatusConfig } from "../core/deriveState";
-import { isSafeName } from "../core/members";
+import { isNewName } from "../core/members";
 import { inputProblems } from "../core/merge/blank-lines";
 import { splitlines } from "../core/merge/merge";
 import { sha256Hex } from "../core/hash";
@@ -181,7 +181,7 @@ export async function planSeed(
     const alternatives = p["alternatives"] === undefined ? [] : parseAlternatives(p["alternatives"]);
     if (!alternatives) fail("alternatives must be a list of at most 20 proposal ids");
     const proposer = p["proposer"] ?? "Seed import";
-    if (!isSafeName(proposer)) fail("proposer must be a plain name");
+    if (!isNewName(proposer)) fail("proposer must be a plain name");
     for (const k of ["report_number", "origin"] as const)
       if (p[k] !== undefined && oneLine(typeof p[k] === "number" ? String(p[k]) : p[k], 1000) === undefined)
         fail(`${k} must be a line of text`);

@@ -13,6 +13,7 @@ import {
 import { refusalText, type Outcome, type Refusal, WriteUncertain, ownerHeader } from "./client";
 import { fmtLocalDate } from "./format";
 import { sha256Hex } from "./hash";
+import { isNewName, isStoredName } from "./members";
 import { session as browserSession } from "./session";
 import { BACKUP_FORMAT_V } from "./snapshot";
 
@@ -183,11 +184,13 @@ export async function downloadBackup(signal: AbortSignal, fetchImpl: typeof fetc
 }
 
 /** What a backup file holds, for the admin to check before restoring it. An idea not yet filed is not counted as a proposal. */
-export type ArchiveSummary = { exportedAt: string; visibility: string | null; proposals: number; people: number; editions: number };
+export type ArchiveSummary = { exportedAt: string; visibility: string | null; proposals: number; people: number; editions: number } & {
+  /** People on the roster whose name is an email address, which v0.11.0 accepted (SPEC §10). */ addressNames: number;
+};
 
 /** Reads the whole file, so one that is cut short or damaged is refused here too. */
 export async function readArchiveSummary(file: File, signal: AbortSignal): Promise<ArchiveSummary> {
-  const summary: ArchiveSummary = { exportedAt: "", visibility: null, proposals: 0, people: 0, editions: 0 };
+  const summary: ArchiveSummary = { exportedAt: "", visibility: null, proposals: 0, people: 0, editions: 0, addressNames: 0 };
   for await (const item of readBackup(file, signal)) {
     if (item.kind === "field") {
       if (item.key === "exportedAt") summary.exportedAt = String(item.value);
@@ -195,7 +198,10 @@ export async function readArchiveSummary(file: File, signal: AbortSignal): Promi
         summary.visibility = item.value.visibility;
     } else if (item.kind === "row") {
       if (item.table === "proposals" && item.row.number !== null) summary.proposals++;
-      if (item.table === "members") summary.people++;
+      if (item.table === "members") {
+        summary.people++;
+        if (isStoredName(item.row.name) && !isNewName(item.row.name)) summary.addressNames++;
+      }
       if (item.table === "editions") summary.editions++;
     }
   }
@@ -208,6 +214,14 @@ export function archiveWords({ exportedAt, proposals, people, editions }: Archiv
   const made = Number.isNaN(Date.parse(exportedAt)) ? "" : ` of ${fmtLocalDate(exportedAt, true)}`;
   return `Backup${made}: ${[count(proposals, "proposal"), count(people, "person", "people"), count(editions, "edition")].join(", ")}.`;
 }
+
+/** What to do about names that are email addresses; "" when there is none. */
+export const addressNamesWords = ({ addressNames: n }: ArchiveSummary): string =>
+  n === 0
+    ? ""
+    : n === 1
+      ? "1 person in this backup has an email address as their name. Rename them in People after the restore; what they already wrote keeps the old name."
+      : `${n.toLocaleString("en-US")} people in this backup have an email address as their name. Rename them in People after the restore; what they already wrote keeps the old name.`;
 
 /** Rejects when `signal` is aborted: what an open question is raced against. */
 const aborted = (signal: AbortSignal) =>

@@ -539,7 +539,7 @@ describe("a restore", () => {
     ["an id that is not a uuid", { uid: "1" }],
     ["a time that is not a moment", { at: "yesterday" }],
     ["an action the engine does not record", { action: "erase" }],
-    ["a name that is an address", { actor_name: "a@example.org" }],
+    ["a name of two lines", { actor_name: "Ruth\nRoot" }],
     ["a person with an id and no name", { target_id: 1 }],
     ["an actor id below one", { actor_id: 0 }],
     ["a set id the Worker would not read", { set_id: "No Such" }],
@@ -557,6 +557,15 @@ describe("a restore", () => {
     expect(res.status).toBe(400);
     expect((await json(res))["error"]).toBe("invalid-archive");
     expect(await lines()).toEqual(before);
+  });
+
+  it("takes a name that is an address, which v0.11.0 let a person have", async () => {
+    await must("/api/admin/settings", { easterEggs: false });
+    const taken = await archive(ROOT, withPolicy());
+    const row = (taken["auditLog"] as Array<Record<string, unknown>>)[0]!;
+    Object.assign(row, { uid: "00000000-0000-4000-8000-000000000001", actor_name: "a@example.org" });
+    expect((await restore(taken, ROOT, withPolicy())).status).toBe(201);
+    expect((await lines()).map((line) => line[1])).toContain("a@example.org");
   });
 
   it("refuses an export time that is not a moment, which the log would otherwise repeat", async () => {

@@ -6,7 +6,7 @@
 import { setMeetingItem } from "./meetingNow";
 import { saveRanking } from "./rankings";
 import { sha256Hex } from "../core/hash";
-import { isSafeName } from "../core/members";
+import { isStoredName } from "../core/members";
 import { privately, refuse } from "./read";
 import {
   MAY,
@@ -657,7 +657,7 @@ export async function handleWrite(request: Request, deps: WriteDeps): Promise<Re
   }
   if (!member) return refuse(403, "not-on-list");
   // The name goes on every record, so one that could break rendering or exports is a broken roster row, not a request.
-  if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
+  if (!isStoredName(member.name)) return refuse(500, "bad-member-name");
   if (deps.limit && !(route.unmetered && member.admin)) {
     let allowed: boolean;
     try {

@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { describe, expect, it } from "vitest";
-import { ROLES, ROLE_WORDS, fingerprint, foldAddress, isSafeName } from "./members";
+import { ROLES, ROLE_WORDS, fingerprint, foldAddress, isNewName, isStoredName } from "./members";
 
 describe("fingerprint", () => {
   it("is HMAC-SHA-256 of the lower-cased email", async () => {
@@ -43,16 +43,17 @@ describe("fingerprint", () => {
   });
 });
 
-describe("isSafeName", () => {
-  it("accepts an ordinary name", () => expect(isSafeName("Pat O'Neil-Smith")).toBe(true));
+describe("isStoredName", () => {
+  it("accepts an ordinary name", () => expect(isStoredName("Pat O'Neil-Smith")).toBe(true));
   it("refuses markup, control characters, line and paragraph separators, edge spaces, and bad lengths", () => {
     for (const bad of ["<b>x", "x>y", "a\nb", "a\u0000b", "a\u2028b", "a\u2029b", " Pat", "Pat ", "", "x".repeat(101), 5, null])
-      expect(isSafeName(bad), String(bad)).toBe(false);
-    expect(isSafeName("x".repeat(100))).toBe(true);
+      expect(isStoredName(bad), String(bad)).toBe(false);
+    expect(isStoredName("x".repeat(100))).toBe(true);
   });
-  it("refuses an email address, and accepts a name that only holds an @", () => {
-    for (const bad of ["a@b.org", "Pat.Member+x@mail.example.org"]) expect(isSafeName(bad), bad).toBe(false);
-    for (const good of ["Ana @ HQ", "Ana@HQ", "@ana", "Pat (pat@example.org)", "J. Q. Public"]) expect(isSafeName(good), good).toBe(true);
+  it("refuses an email address as a new name only, and accepts a name that only holds an @", () => {
+    for (const bad of ["a@b.org", "Pat.Member+x@mail.example.org"]) expect([isNewName(bad), isStoredName(bad)], bad).toEqual([false, true]);
+    for (const good of ["Ana @ HQ", "Ana@HQ", "@ana", "Pat (pat@example.org)", "J. Q. Public"]) expect(isNewName(good), good).toBe(true);
+    expect(isNewName("Pat\nMember")).toBe(false);
   });
 });
 

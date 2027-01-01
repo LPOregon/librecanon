@@ -532,6 +532,23 @@ test("restore is guarded by an explicit tick and by the file being a backup", as
   expect(sent[0]).toEqual({ session: expect.any(String) });
 });
 
+test("a backup made by v0.11.0 can be chosen, and says who has an email address as their name", async ({ page }) => {
+  await signIn(page, admin);
+  const sent = await mockRestore(page);
+  await page.goto("/#/birthday-party/admin");
+  await page.getByLabel("Restore from a backup").setInputFiles("../fixtures/backup-v0.11.0.json");
+  const warning = page.getByText("1 person in this backup has an email address as their name. Rename them in People after the restore");
+  await expect(warning).toBeVisible();
+  await page.getByLabel(/replaces every record here/).check();
+  await page.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(page.getByRole("status")).toContainText("Restored.");
+  expect(sent).toHaveLength(1);
+  await expect(warning).toHaveCount(0);
+  await page.getByLabel("Restore from a backup").setInputFiles("../fixtures/backup-v0.11.0-lived-in.json.gz");
+  await expect(page.getByText(/^Backup of .* proposals, /)).toBeVisible();
+  await expect(warning).toHaveCount(0);
+});
+
 async function startRestore(page: import("@playwright/test").Page, buffer: Buffer, name = "b.json.gz") {
   await page.goto("/#/birthday-party/admin");
   await page.getByLabel("Restore from a backup").setInputFiles({ name, mimeType: "application/gzip", buffer });

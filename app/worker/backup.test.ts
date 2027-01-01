@@ -1,15 +1,19 @@
 // The paged export and the staged restore (SPEC §7, Portable backups): admin only, complete, validated over private staging, atomic.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { gunzipSync } from "node:zlib";
 import { describe, expect, it, vi } from "vitest";
 import { fingerprint } from "../core/members";
 import { sha256Hex as sha } from "../core/hash";
 import { restoreBackup } from "../core/backupTransfer";
-import { TABLES } from "./backup";
+import { TABLES, filled } from "./backup";
 import { addComment, addMember } from "./seedD1";
 import { KEY, NOW, afterBatch, json } from "./testkit";
 import { readDrift } from "./signInState";
 import {
   Archive,
   build,
+  builtArchive,
   call,
   CHAIR,
   count,
@@ -133,6 +137,7 @@ describe("export", () => {
     ]);
   });
 
+  // Of somebody named by a name: v0.11.0 let the name itself be an address, and its backups keep one (the v0.11.0 tests below).
   it("holds fingerprints and never an email address", async () => {
     await build();
     const archive = await exported();
@@ -227,6 +232,94 @@ describe("restore", { timeout: 60_000 }, () => {
     const after = await snapshot();
     expect(after.sets.reduce((n, s) => n + s.proposals.length, 0)).toBe(24);
     expect(JSON.stringify({ ...after, revision: 0 })).toBe(JSON.stringify({ ...before, revision: 0 }));
+  });
+
+  // Both were written by v0.11.0's own export (git archive v0.11.0), from a database its test kit filled by its routes and by SQL, and are never
+  // made again (SPEC §15, Format versions). The small one is this kit's `build` plus what v0.11.0 stored and later releases refuse to write: a
+  // member whose name is an email address, and an amendment filed as a competing version of its own proposal. The other is v0.11.0's own
+  // fixtures/lived-in.sql with the admin below added. Neither has an admin log.
+  const v011 = { small: "backup-v0.11.0.json", "lived-in": "backup-v0.11.0-lived-in.json.gz" };
+  const restored = async (name: keyof typeof v011) => {
+    const raw = readFileSync(fileURLToPath(new URL(`../../fixtures/${v011[name]}`, import.meta.url)));
+    const old = JSON.parse((raw[0] === 0x1f ? gunzipSync(raw) : raw).toString("utf8")) as Archive;
+    await t.reset();
+    await addMember(t.db, { fingerprint: await fingerprint(ROOT, KEY), name: "Ruth Root", admin: true });
+    const later = deps({ now: () => "2027-01-15T09:00:00Z" });
+    const res = await restore(old, ROOT, later);
+    expect([res.status, await res.text()]).toEqual([201, expect.any(String)]);
+    return { old, later };
+  };
+
+  it.each(["small", "lived-in"] as const)("takes a backup made by v0.11.0, every row and column as it was (%s)", async (name) => {
+    const { old, later } = await restored(name);
+    expect(Object.keys(old)).not.toContain("auditLog");
+    const now = await exported(ROOT, later); // the export holds the live tables to the same checks
+    // What the later columns hold is null: nothing is made up for them.
+    const sorted = (rows: Rows) => rows.map((r) => JSON.stringify(Object.entries(r).sort(([a], [b]) => (a < b ? -1 : 1)))).sort();
+    for (const [table, rows] of Object.entries(old).filter(([, v]) => Array.isArray(v)) as [string, Rows][])
+      expect(sorted(rowsOf(now, table)), table).toEqual(sorted(rows.map((r) => filled(r, TABLES[table]!.cols))));
+    expect(now["auditLog"]).toEqual([expect.objectContaining({ action: "restore", detail: old["exportedAt"] })]);
+  });
+
+  it("lets somebody whose name is an email address, as v0.11.0 allowed, take part after the restore", async () => {
+    const { old, later } = await restored("small");
+    expect(rowsOf(old, "members").map((m) => m["name"])).toContain("pat@example.org");
+    const said = await call("/api/comment", { set: "mini", number: 1, body: "Still here." }, PAT, later);
+    expect([said.status, await said.text()]).toEqual([201, expect.any(String)]);
+  });
+
+  // The class: a write route that holds what is already stored to a rule made since, so that nobody can save the record they have.
+  it.each(["small", "lived-in"] as const)("leaves every author able to save their open draft as it stands (%s)", async (name) => {
+    const { old, later } = await restored(name);
+    const people = new Set(
+      rowsOf(old, "memberRoles").flatMap((r) =>
+        r["role"] === "member" || r["role"] === "chair" ? [r["set_id"] + "/" + r["fingerprint"]] : [],
+      ),
+    );
+    const declared = new Set(rowsOf(old, "minorityReports").map((r) => r["set_id"] + "/" + r["proposal_id"]));
+    const drafts = rowsOf(old, "proposals").filter(
+      (p) =>
+        p["number"] !== null &&
+        p["state"] === "open" &&
+        p["lock_state"] === "draft" &&
+        p["passed_first"] === null &&
+        !declared.has(p["set_id"] + "/" + p["id"]) &&
+        people.has(p["set_id"] + "/" + p["proposer_fingerprint"]),
+    );
+    expect(drafts.length).toBeGreaterThan(0);
+    if (name === "small") expect(drafts.map((p) => p["parent_id"])).toContainEqual(expect.any(String));
+    for (const p of drafts) {
+      const r = find(old, "proposalRevisions", { set_id: p["set_id"], proposal_id: p["id"], rev: p["current_rev"] });
+      const blanks = JSON.parse(String(r["blanks_json"])) as object;
+      const res = await call(
+        `/api/proposal/${p["number"]}/edit`,
+        {
+          set: p["set_id"],
+          expectedRev: p["current_rev"],
+          title: r["title"],
+          sections: JSON.parse(String(r["sections_json"])),
+          ...(Object.keys(blanks).length > 0 && { blanks }),
+          alternatives: JSON.parse(String(r["alternatives_json"])),
+          ...(r["condition_text"] !== null && { condition: r["condition_text"] }),
+        },
+        "author@example.org",
+        { ...later, fingerprint: async () => String(p["proposer_fingerprint"]) },
+      );
+      expect([p["id"], res.status, await res.text()]).toEqual([p["id"], 201, expect.any(String)]);
+    }
+  });
+
+  it("keeps the site's own time zone when the backup names none, and takes the backup's when it does", async () => {
+    const zone = async (live: string, archived: string) => {
+      const archive = tampered(await t.fixture(builtArchive), (c) => void ((c["instanceSettings"] as Row)["organization_json"] = archived));
+      await t.db.prepare("UPDATE instance_settings SET organization_json = ? WHERE id = 1").bind(live).run();
+      expect((await restore(archive)).status).toBe(201);
+      return (await t.db.prepare("SELECT organization_json AS o FROM instance_settings").first<{ o: string }>())!.o;
+    };
+    const [la, utc] = ['"timeZone":"America/Los_Angeles"', '"timeZone":"Etc/UTC"'];
+    expect(JSON.parse(await zone(`{"name":"Live",${la}}`, '{"name":"Mini"}'))).toEqual({ name: "Mini", timeZone: "America/Los_Angeles" });
+    expect(await zone(`{${la}}`, `{"name":"Mini",${utc}}`)).toBe(`{"name":"Mini",${utc}}`);
+    expect(await zone('{"name":"Live"}', "{}")).toBe("{}");
   });
 
   it.each(["larkspur-closed-2028", "lived-in"])("round trip of a database people worked in for a year (fixtures/%s.sql)", async (name) => {

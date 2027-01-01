@@ -1,10 +1,11 @@
 <script lang="ts">
   // Backup (SPEC §7, §11): export the whole record, or restore from an archive. The archive holds every table whole, names and
-  // unpublished work included, and never an address or a key.
+  // unpublished work included, and never a key, or an address but as a name v0.11.0 took (SPEC §10).
   import { onDestroy } from "svelte";
   import type { Snippet } from "svelte";
   import { OPENING, visibilityRank } from "../../core/admin";
   import {
+    addressNamesWords,
     archiveWords,
     BackupRefused,
     downloadBackup,
@@ -56,7 +57,7 @@
     });
     return { signal: operation.signal, unsubscribe };
   }
-  // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never an address or a key.
+  // Backup (SPEC §7, §11): the archive holds every table whole, names and unpublished work included, and never a key.
   /** True once the file is handed to the browser to save. */
   const exportBackup = async (
     where = "backup",
@@ -213,6 +214,9 @@
       />
     </label>
     <p class="meta" aria-live="polite">{parsing ? "Reading the file…" : archive ? archiveWords(archive) : ""}</p>
+    <div aria-live="polite">
+      {#if archive?.addressNames}<p class="help is-state">{addressNamesWords(archive)}</p>{/if}
+    </div>
     <label class="field">
       <span>
         <input type="checkbox" checked={restoreSure} onchange={(e) => (restoreSure = e.currentTarget.checked)} /> I understand that restoring

@@ -1558,6 +1558,23 @@ describe("POST /api/proposal/<n>/alternatives", () => {
     expect((await amend(["A.a1"])).status).toBe(201);
   });
 
+  it("keeps a pair v0.11.0 stored when its author or the chair saves, and refuses to add another", async () => {
+    await seed();
+    await propose();
+    const on = async (text: string, was: string) => [await change("bylaws", text, was)];
+    const [uno, zwei] = ["Uno.", "Zwei."].map((w) => BASE.replace("One.", w)) as [string, string];
+    expect((await propose({ parent: 1, changes: await on(zwei, uno) }, LEE)).status).toBe(201);
+    expect((await propose({}, LEE)).status).toBe(201);
+    await t.db.prepare("UPDATE proposal_revisions SET alternatives_json = '[\"A\"]' WHERE proposal_id = 'A.a1'").run();
+    const edit = async (n: number, rev: number, alternatives: string[], as: string) =>
+      call(`/api/proposal/${n}/edit`, { set: "birthday-party", expectedRev: rev, title: "Renamed", sections: [], alternatives }, as);
+    expect((await edit(2, 1, ["A"], LEE)).status).toBe(201);
+    expect((await relate(2, ["A", "B"], 2)).status).toBe(201);
+    expect((await edit(2, 3, ["B"], LEE)).status).toBe(201); // taken out, it cannot come back
+    expect(await json(await edit(2, 4, ["A", "B"], LEE))).toEqual({ error: "related-alternative" });
+    expect(await json(await relate(1, ["A.a1"], 1))).toEqual({ error: "related-alternative" });
+  });
+
   it("refuses anyone but the chair, a stale revision, an unknown or self link, and a decided item", async () => {
     await seed();
     await propose();

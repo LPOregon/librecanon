@@ -6,7 +6,7 @@ import { SetupError, cf, type Cf } from "./cf";
 import { dbName, ensureDatabase, type Pkg } from "./database";
 import { deployFeed } from "./deploy";
 import { ensureAccess, type Visibility } from "./access";
-import { ensureKey } from "./members";
+import { checkRestoreKey, ensureKey } from "./members";
 import { ensureSite, ensureUpdater, firstDeploy, liveVersion, putSecret, secretNames, siteName } from "./workers";
 
 // The `librecanon` command (SPEC.md §15, "Instance setup"). Everything it needs from the outside comes in through `Io`, so the tests run it on a fake account.
@@ -111,6 +111,10 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (!releases) throw new SetupError("this package names no place to read releases from");
   if (!RELEASE_URL.test(releases)) throw new SetupError("the release address must be an https address ending in /");
   await checkSetupToken(c);
+  // Before anything is created or changed: a wrong key, address or file is only a typo while the instance is as it was.
+  const restore = v["restore-key"]
+    ? await checkRestoreKey({ adminName: v["admin-name"], email, env: io.env }, v["restore-key"])
+    : undefined;
   // A new site starts on this computer's time zone; ensureDatabase leaves an existing one as it is.
   const db = await ensureDatabase(c, org, pkg, Intl.DateTimeFormat().resolvedOptions().timeZone);
   say(`database: ${db.created ? "created" : "in place"}`);
@@ -123,7 +127,7 @@ async function run(argv: string[], io: Io): Promise<number> {
   const key = await ensureKey(c, site, db.id, {
     adminName: v["admin-name"],
     newAdmin: v["new-admin"],
-    restoreFrom: v["restore-key"],
+    restore,
     email,
     env: io.env,
     show: (k) => say(`Your FINGERPRINT_KEY (shown once; store it somewhere safe, it cannot be read back): ${k}`),

@@ -4,7 +4,7 @@ LibreCanon runs on **your own Cloudflare account**: one Worker, one D1 database 
 
 One command, `npx librecanon@<version> setup`, makes everything from your terminal. The package is the engine only (no committee data); `npx` fetches it from the npm registry, and the Worker's own code then comes from the engine's published release.
 
-**Name the version.** The command runs on your computer holding a token that can make any other token in your account, so run a version you chose: copy the package name from this page (a mistyped name fetches somebody else's package) and take the version from the engine's [releases page](https://github.com/LPOregon/librecanon/releases), without the `v` (release `v0.11.0` is `librecanon@0.11.0`). Before you run it, open that version's page on npmjs.com and look at **Provenance**: it should name the `LPOregon/librecanon` repository, `release.yml` and the same commit as the release's tag; if it is missing or names anything else, do not run it. A published version cannot be changed afterwards; without a version, `npx` runs whatever was published last.
+**Name the version.** The command runs on your computer holding a token that can make any other token in your account, so run a version you chose: copy the package name from this page (a mistyped name fetches somebody else's package) and take the version from the engine's [releases page](https://github.com/LPOregon/librecanon/releases), without the `v` (release `v0.12.0` is `librecanon@0.12.0`). Before you run it, open that version's page on npmjs.com and look at **Provenance**: it should name the `LPOregon/librecanon` repository, `release.yml` and the same commit as the release's tag; if it is missing or names anything else, do not run it. A published version cannot be changed afterwards; without a version, `npx` runs whatever was published last.
 
 ## Before you start
 
@@ -21,7 +21,7 @@ One command, `npx librecanon@<version> setup`, makes everything from your termin
 ## The steps
 
 ```sh
-npx librecanon@0.11.0 setup --org mycommittee --admin-name "Pat Admin"   # the version you chose
+npx librecanon@0.12.0 setup --org mycommittee --admin-name "Pat Admin"   # the version you chose
 ```
 
 It then asks for the first admin's email address (the input is not shown): the address is never given on the command line.
@@ -137,12 +137,42 @@ There is no update by hand: the updater is the one way code reaches the site. De
 
 Admin shows chairs and admins this notice when a release cannot be applied to the site's database by steps (or the site's database does not start from what the steps assume). Nothing has been deployed and nothing is lost. The notice stays until the site is set up again, or until that is no longer needed. The version it names is the last one that served its waiting period, so setup may install a newer one. Do this:
 
-1. Admin › Backup: download a backup, and keep it outside Cloudflare. It is your only copy once the next step is done, so make sure it is a file you can open.
-2. Delete the site's database: Cloudflare dashboard › Storage & Databases › D1 › `librecanon-<org>`. Setup reuses a database it finds, and this one still has the old layout, so without this step the same notice comes back. The site answers with an error from now until the restore in step 4.
-3. Set the site up again with the same `--org`, your stored `FINGERPRINT_KEY` and `--restore-key` (see Backups, "Restoring into a new instance"): `npx librecanon@<version> setup --org <org> --admin-name "<name>" --restore-key <backup>` with a new setup token. It makes a new, empty database, points the existing Worker and updater at it and puts the Worker back to its placeholder, so the updater deploys the latest release at its next run (within five minutes) without the usual wait; setup waits for that deploy like a first setup.
-4. Sign in and restore the backup.
+You need your stored `FINGERPRINT_KEY`, and a new setup token (see Before you start). **Deleting the database cannot be undone, and setup cannot go back to an older release**, so the backup is first restored into a second instance (steps 2 to 4). On the Workers Free plan that needs two free Cron Triggers of the account's five: an account that already holds two instances has no room for it.
 
-From the first public release, a backup made by one release restores into the next; this path relies on it.
+**If the site runs v0.11.0, check these first.** v0.11.0 accepted four things that later releases refuse in a backup:
+
+- a set whose starting status also counts as decided, recommended, or adopted, or lets amendments be folded in: import a corrected `config.yml` on v0.11.0, then make the backup;
+- a set with the id `constructor`: it has to be imported under another id, so its proposals do not come along;
+- a seed file whose reasons hold an invisible character that changes the direction of text;
+- a seed file in which one proposal names more than 20 competing versions.
+
+If either kind of seed file was ever used, or you would lose proposals with the second, [report it](https://github.com/LPOregon/librecanon/issues) before you delete anything: the site goes on running as it is. Do not attach the backup, which is private.
+
+Run setup below with the address of an admin that has no capital letter outside A to Z (such as É): v0.11.0 recorded those differently, so they match nobody in the backup. If every admin's address has one, add another admin on the v0.11.0 site before you download the backup.
+
+1. Ask everybody to stop editing. Admin › Backup: download a backup, check that the file opens, and keep it outside Cloudflare. **Anything saved on the site after this is lost.** Keep a raw copy too, for whoever may have to repair something later; it cannot be restored in Admin, and is as private as the backup, so keep it encrypted in the same way. Wrangler is Cloudflare's own command: take a version number from its [npm page](https://www.npmjs.com/package/wrangler), one whose **Provenance** names `cloudflare/workers-sdk`, and name it, because this runs with the setup token. With that token and the account ID exported:
+
+   ```sh
+   npx wrangler@<version> d1 export librecanon-<org> --remote --output=librecanon-<org>.sql
+   ```
+
+   Members' own rankings and the machine-review settings are only in the raw copy: write down the ones you want to keep.
+2. **Rehearse.** Set up a second instance under another name, for example `<org>-trial` (at most 31 characters), without `--hostname` or `--visibility`, so that it stays private. **The name must be unused:** first look in the dashboard that the account has no Worker and no D1 database called `librecanon-<org>-trial`, and choose another name if it has. Setup checks that the key and your address match an admin in the backup before it creates anything.
+
+   ```sh
+   read -rs FINGERPRINT_KEY; export FINGERPRINT_KEY
+   npx librecanon@<version> setup --org <org>-trial --admin-name "<name>" --restore-key <backup>
+   ```
+
+   The first run must print `database: created`. If it prints `database: in place`, that name belongs to another instance: stop it (Ctrl-C), restore nothing there, and do not remove it in step 4. Only when you run the same command again, to go on waiting for the first deploy, is `in place` right.
+3. Sign in at the address it prints and restore the backup there (Admin › Backup). Admin lists everyone who would become an admin or a chair, since the new database holds only you: check the list and confirm. If the record was open to readers, confirm that too; this instance's sign-in still keeps others out. Look through the proposals, decisions, and published editions. **If the restore is refused, stop here:** it changed nothing, your site still runs, and the message names the record it stopped at. [Report it](https://github.com/LPOregon/librecanon/issues), without the backup.
+4. Remove the second instance in the dashboard, each thing by its exact name: the Workers `librecanon-<org>-trial-updater` and then `librecanon-<org>-trial`; the Workers KV namespace `librecanon-<org>-trial-updater`; the D1 database `librecanon-<org>-trial`; in Zero Trust › Access, the application `librecanon-<org>-trial` and then the policy `librecanon-<org>-trial-members`; and, under Account API tokens, `librecanon-<org>-trial-worker` and `librecanon-<org>-trial-updater`. Leave One-time PIN on: your site uses it.
+5. Delete the site's own database: Cloudflare dashboard › Storage & Databases › D1 › `librecanon-<org>`. Setup reuses a database it finds, and this one still has the old layout, so without this step the same notice comes back. The site answers with an error from now until the restore in step 7.
+6. Set the site up again with the same `--org`, key, and backup, and with `--hostname <domain>` if it has its own domain: `npx librecanon@<version> setup --org <org> --admin-name "<name>" --restore-key <backup>`. It makes a new, empty database, points the existing Worker and updater at it and puts the Worker back to its placeholder, so the updater deploys the latest release at its next run (within five minutes) without the usual wait; setup waits for that deploy like a first setup.
+7. Sign in and restore the same backup, as in step 3. Delete the setup token. Once you have checked the site and made a new backup of it, delete the raw `.sql` copy; if you keep it, keep it encrypted and outside Cloudflare, like a backup.
+8. Use Admin › **Find people who cannot sign in**. Somebody whose address has a capital letter outside A to Z (such as É) is among those who cannot sign in after v0.11.0: use **Change address** beside their name and enter it again. If the restore form said that people have an email address as their name, rename them in People.
+
+A backup made by v0.11.0 or later restores into the next release, except as listed above; this path relies on it.
 
 ### Time Travel (an operator's tool)
 

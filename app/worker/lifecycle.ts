@@ -330,11 +330,12 @@ export async function relate(ctx: Ctx, [numberText]: string[]): Promise<Response
   if (row.current_rev !== expectedRev) return refuse(409, "stale-revision");
   // The same alternatives again (a resend, or Save with nothing changed) write nothing: no revision, no "Updated" mark.
   const sorted = (ids: string[]) => JSON.stringify([...ids].sort());
-  if (sorted(alternatives) === sorted(JSON.parse(row.alternatives_json) as string[])) {
+  const held = JSON.parse(row.alternatives_json) as string[];
+  if (sorted(alternatives) === sorted(held)) {
     const version = await readVersion(db).first<{ dataVersion: number }>();
     return created({ id: row.id, number: Number(numberText), revision: row.current_rev, dataVersion: version?.dataVersion });
   }
-  const refusal = await alternativesRefusal(db, set, alternatives, row.id);
+  const refusal = await alternativesRefusal(db, set, alternatives, { self: row.id, held });
   if (refusal) return refusal;
   // Nor one it goes with (SPEC §5): the chair takes it out of the group first.
   const tied = goesWithOneOf(set, row.id, alternatives);

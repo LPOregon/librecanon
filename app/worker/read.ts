@@ -8,7 +8,7 @@ import { readMeetingItem } from "./meetingNow";
 import { readRankings } from "./rankings";
 import { editionBaseShas, type ClosingItem, type EditionExtras } from "../core/edition";
 import { sha256Hex } from "../core/hash";
-import { isSafeName } from "../core/members";
+import { isStoredName } from "../core/members";
 import { ANONYMOUS, redactEdition, redactSnapshot } from "../core/redact";
 import {
   BACKUP_FORMAT_V,
@@ -718,7 +718,7 @@ async function signIn(path: string, request: Request, deps: ReadDeps): Promise<R
   // The refusal carries the caller's own key and nothing else, so their browser can show them what they had typed (SPEC §10, §20).
   if (!member) return new Response(JSON.stringify({ error: "not-on-list", activityOwner }), { status: 403, headers: PRIVATE });
   // The name goes into the page and every record, so one that could break rendering is a broken roster row, not a sign-in.
-  if (!isSafeName(member.name)) return refuse(500, "bad-member-name");
+  if (!isStoredName(member.name)) return refuse(500, "bad-member-name");
   return ok({
     name: member.name,
     admin: member.admin,

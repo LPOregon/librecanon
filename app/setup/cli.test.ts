@@ -1,4 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fingerprint } from "../core/members";
 import { main, type Io } from "./cli";
 import { fakeCloudflare } from "./fake";
 import { EMAIL, TEAM, pkg } from "./testkit";
@@ -88,6 +92,57 @@ describe("librecanon setup", () => {
     expect(t.out.join("\n")).not.toContain(secret);
     expect(t.fake.state.tokens.filter((x) => x.name.startsWith("librecanon-acme-"))).toHaveLength(2);
     expect(t.fake.script("librecanon-acme-updater")!.crons).toEqual(["14 12 * * *"]);
+  });
+
+  it("checks --restore-key before anything is created, and rehearses on a second instance without touching the first", async () => {
+    const updater = { updaterRuns: true };
+    const t = cli(updater);
+    const dir = mkdtempSync(join(tmpdir(), "librecanon-"));
+    try {
+      expect(await t.run("setup", "--org", "acme", "--admin-name", "Ada")).toBe(0);
+      const key = t.out.find((l) => l.startsWith("Your FINGERPRINT_KEY"))!.split(": ")[1]!;
+      const backup = join(dir, "backup.json");
+      writeFileSync(backup, JSON.stringify({ members: [{ fingerprint: await fingerprint(EMAIL, key), admin: 1 }] }));
+      const args = ["setup", "--org", "acme-trial", "--admin-name", "Ada", "--restore-key", backup];
+      const account = () => t.fake.state.requests.filter((r) => r.method !== "GET").length;
+      const before = account();
+      for (const [given, name, why] of [
+        [undefined, "Ada", "set FINGERPRINT_KEY"],
+        ["cd".repeat(32), "Ada", "match no admin"],
+        [key, "ada@example.org", "not an email address"],
+      ] as const) {
+        if (given) t.io.env["FINGERPRINT_KEY"] = given;
+        t.err.length = 0;
+        expect(await t.run(...args.map((a) => (a === "Ada" ? name : a)))).toBe(1);
+        expect(t.err.join()).toContain(why);
+        expect(account(), "nothing was created").toBe(before);
+      }
+      // Everything of the first instance, by name.
+      const first = () => {
+        const { dbs, kv, apps, policies, tokens } = t.fake.state;
+        const mine = <T extends { name?: string; title?: string }>(list: T[]) =>
+          list.filter((x) => /^librecanon-acme(-updater|-members|-worker)?$/.test(String(x.name ?? x.title)));
+        const parts = {
+          scripts: ["librecanon-acme", "librecanon-acme-updater"].map((n) => t.fake.script(n)),
+          dbs: mine(dbs).map((d) => d.id),
+          kv: mine(kv).map((k) => [k.id, ...k.values]),
+          apps: mine(apps),
+          policies: mine(policies),
+          tokens: mine(tokens),
+        };
+        expect(Object.values(parts).map((list) => list.length)).toEqual([2, 1, 1, 1, 1, 2]);
+        return structuredClone(parts);
+      };
+      const untouched = first();
+      t.io.env["FINGERPRINT_KEY"] = key;
+      updater.updaterRuns = false; // the fake's updater serves the first instance only: this one is left waiting for its deploy
+      expect(await t.run(...args)).toBe(1);
+      expect(t.out).toContain("the first deploy has not happened yet: run setup again (it resumes where it stopped)");
+      expect(t.fake.state.dbs.map((d) => d.name)).toEqual(["librecanon-acme", "librecanon-acme-trial"]);
+      expect(first()).toEqual(untouched);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("setup again after the database was deleted: a new database, the site back to its placeholder, and the updater deploys at once", async () => {

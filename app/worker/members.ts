@@ -11,7 +11,7 @@
 // one batch moves the tables, then the old address comes off. `reveal` returns the address on the policy that is that person's, to whoever may
 // re-address them, read from the policy for that one request and never from D1 (SPEC §10, §20).
 import { isCycleTermId } from "../core/newTerm";
-import { ROLES, foldAddress, isSafeName } from "../core/members";
+import { ROLES, foldAddress, isNewName } from "../core/members";
 import { adminGuard } from "./admin";
 import { auditRows } from "./auditLog";
 import { AccessError, type AccessClient } from "./access";
@@ -115,7 +115,7 @@ function parse(b: Record<string, unknown>): Req | undefined {
     return undefined;
   if ((b["admin"] !== undefined && typeof b["admin"] !== "boolean") || (b["confirm"] !== undefined && typeof b["confirm"] !== "boolean"))
     return undefined;
-  if ((action === "add" || action === "rename") && !isSafeName(b["name"])) return undefined;
+  if ((action === "add" || action === "rename") && !isNewName(b["name"])) return undefined;
   if (
     (action === "set-role" || (action === "add" && (set !== undefined || role !== undefined))) &&
     (set === undefined || role === undefined)

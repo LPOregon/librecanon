@@ -2,11 +2,17 @@
 // so no Svelte, no app state. The roster itself lives in D1 `members` / `member_roles`.
 
 /**
- * A display name safe to record, render and export (SPEC §10): 1 to 100 characters, no leading or trailing space, no `<` or `>`,
- * no control character (\p{C}), no line or paragraph separator (U+2028, U+2029), no line break, and not an email address.
+ * A display name safe to keep, render and export (SPEC §10): 1 to 100 characters, no leading or trailing space, no `<` or `>`,
+ * no control character (\p{C}), no line or paragraph separator (U+2028, U+2029), no line break.
  */
-export const isSafeName = (s: unknown): s is string =>
-  typeof s === "string" && s === s.trim() && /^[^\p{C}\u2028\u2029<>]{1,100}$/u.test(s) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+export const isStoredName = (s: unknown): s is string =>
+  typeof s === "string" && s === s.trim() && /^[^\p{C}\u2028\u2029<>]{1,100}$/u.test(s);
+
+/**
+ * A name somebody may be given from now on: one safe to keep, and not an email address. v0.11.0 accepted an address, so a name already on the
+ * record is held to `isStoredName` alone: a backup that holds one restores, with a warning, and the person can still sign in.
+ */
+export const isNewName = (s: unknown): s is string => isStoredName(s) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
 
 export const ROLES = ["alternate", "nonvoting", "member", "chair"] as const;
 

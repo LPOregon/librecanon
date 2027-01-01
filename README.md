@@ -31,7 +31,7 @@ This repository is the engine. The app holds no organization-specific values. `t
 
 ## Privacy and security
 
-- Raw email addresses are never stored in the database, in backups, in git or in logs. A member is recorded only as a keyed fingerprint (HMAC-SHA-256) of their address.
+- Sign-in email addresses are never stored in the database, in backups, in git or in logs (v0.11.0 let a person's name be one; such a name is kept until an admin changes it). A member is recorded only as a keyed fingerprint (HMAC-SHA-256) of their address.
 - Proposal bodies and comments are never rendered as raw HTML, and the browser may connect to its own origin only (CSP `connect-src 'self'`).
 - The full threat model and boundary invariants are in [`SPEC.md` §20](SPEC.md).
 - To report a security problem, follow [SECURITY.md](SECURITY.md): privately, not in a public issue.

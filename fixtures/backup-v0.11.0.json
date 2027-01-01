@@ -1,0 +1,58 @@
+{
+ "format": "librecanon-backup",
+ "v": 2,
+ "exportedAt": "2026-11-17T09:00:00Z",
+ "instanceSettings": {"visibility": "private", "easter_eggs": 1, "organization_json": "{}", "branding_json": "{}", "minority_report_json": "{\"allowed\":true,\"minSigners\":1}", "data_version": 7, "updated_at": "2026-11-17T09:00:00Z"},
+ "sets": [
+  {"id": "mini", "sort_order": 0, "config_json": "{\"v\":2,\"id\":\"mini\",\"name\":\"Mini Committee\",\"short\":\"MC\",\"cycle\":\"2027\",\"statuses\":[{\"id\":\"discussing\",\"label\":\"Discussing\",\"applies_to\":[\"proposal\"],\"default\":true},{\"id\":\"recommended\",\"label\":\"Recommended\",\"applies_to\":[\"proposal\"],\"decided\":true,\"in_package\":true,\"roles\":[\"chair\"]},{\"id\":\"pending\",\"label\":\"Pending\",\"applies_to\":[\"amendment\"],\"default\":true},{\"id\":\"adopted\",\"label\":\"Adopted\",\"applies_to\":[\"amendment\"],\"decided\":true,\"enables_fold\":true,\"roles\":[\"chair\"]}],\"template\":[{\"heading\":\"Justification\",\"role\":\"rationale\",\"required\":true}],\"documents\":[{\"id\":\"bylaws\",\"file\":\"bylaws.md\",\"title\":\"Mini Bylaws\"}]}", "new_term_json": null, "updated_at": "2026-11-17T09:00:00Z"}
+ ],
+ "documents": [
+  {"set_id": "mini", "id": "bylaws", "sort_order": 0, "title": "Mini Bylaws", "kind": null, "source": null, "adopted": null, "amendment_rules_json": "[]", "default_rule_json": null, "text": "# Mini Bylaws\n\nOne.\nTwo.\nDrei.\n", "sha": "71a144fcedad01ec907dbac867d584d71d3e6732e51105bc906cb8d08adf658b"}
+ ],
+ "baseTexts": [
+  {"set_id": "mini", "doc_id": "bylaws", "sha": "08fb19da1ce309ebf9a0a640772b74c41520d04cfb7aa1ef51efd247d4f1d650", "text": "# Mini Bylaws\n\nOne.\nTwo.\nThree.\n"},
+  {"set_id": "mini", "doc_id": "bylaws", "sha": "71a144fcedad01ec907dbac867d584d71d3e6732e51105bc906cb8d08adf658b", "text": "# Mini Bylaws\n\nOne.\nTwo.\nDrei.\n"}
+ ],
+ "members": [
+  {"id": 1, "fingerprint": "f1dd9bf6bf16c87acca9888d6cce1d526c9adb28767b9901bfd1ed1f3052e1c6", "name": "Ruth Root", "admin": 1, "created_at": "2026-11-16T00:00:00Z", "founding": null},
+  {"id": 2, "fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "name": "pat@example.org", "admin": 0, "created_at": "2026-11-16T00:00:00Z", "founding": null},
+  {"id": 3, "fingerprint": "2bce437f647695c8ec8b6866d94504f651bd6d686ec970c64b2e2e98e8a6e89d", "name": "Chris Chair", "admin": 0, "created_at": "2026-11-16T00:00:00Z", "founding": null}
+ ],
+ "memberRoles": [
+  {"fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "set_id": "mini", "role": "member"},
+  {"fingerprint": "2bce437f647695c8ec8b6866d94504f651bd6d686ec970c64b2e2e98e8a6e89d", "set_id": "mini", "role": "chair"}
+ ],
+ "proposals": [
+  {"set_id": "mini", "id": "A", "number": 1, "filed_rev": 1, "cycle": "2027", "parent_id": null, "proposer_fingerprint": null, "proposer_name": "Seed import", "status_id": "discussing", "state": "open", "lock_state": "considering", "current_rev": 1, "passed_first": null, "filing_key_hash": null, "filing_body_hash": null, "created_at": "2026-11-17T09:00:00Z", "updated_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "id": "A.a1", "number": 2, "filed_rev": 1, "cycle": "2027", "parent_id": "A", "proposer_fingerprint": null, "proposer_name": "Seed import", "status_id": "adopted", "state": "open", "lock_state": "decided", "current_rev": 1, "passed_first": null, "filing_key_hash": null, "filing_body_hash": null, "created_at": "2026-11-17T09:00:00Z", "updated_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "id": "D", "number": 3, "filed_rev": 1, "cycle": "2027", "parent_id": null, "proposer_fingerprint": null, "proposer_name": "Seed import", "status_id": "discussing", "state": "open", "lock_state": "draft", "current_rev": 1, "passed_first": null, "filing_key_hash": null, "filing_body_hash": null, "created_at": "2026-11-17T09:00:00Z", "updated_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "id": "E", "number": 4, "filed_rev": 1, "cycle": "2027", "parent_id": null, "proposer_fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "proposer_name": "pat@example.org", "status_id": "discussing", "state": "open", "lock_state": "draft", "current_rev": 1, "passed_first": null, "filing_key_hash": null, "filing_body_hash": null, "created_at": "2026-11-17T09:00:00Z", "updated_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "id": "E.a1", "number": 5, "filed_rev": 1, "cycle": "2027", "parent_id": "E", "proposer_fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "proposer_name": "pat@example.org", "status_id": "pending", "state": "open", "lock_state": "draft", "current_rev": 1, "passed_first": null, "filing_key_hash": null, "filing_body_hash": null, "created_at": "2026-11-17T09:00:00Z", "updated_at": "2026-11-17T09:00:00Z"}
+ ],
+ "proposalRevisions": [
+  {"set_id": "mini", "proposal_id": "A", "rev": 1, "editor_fingerprint": "f1dd9bf6bf16c87acca9888d6cce1d526c9adb28767b9901bfd1ed1f3052e1c6", "editor_name": "Ruth Root", "reason": "seed", "title": "Change one", "sections_json": "[{\"heading\":\"Justification\",\"text\":\"Because.\"}]", "blanks_json": "{}", "alternatives_json": "[]", "condition_text": null, "origin_text": null, "report_number": null, "changes_json": "[{\"docId\":\"bylaws\",\"baseSha\":\"08fb19da1ce309ebf9a0a640772b74c41520d04cfb7aa1ef51efd247d4f1d650\",\"text\":\"# Mini Bylaws\\n\\nUno.\\nTwo.\\nThree.\\n\"}]", "created_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "proposal_id": "A.a1", "rev": 1, "editor_fingerprint": "f1dd9bf6bf16c87acca9888d6cce1d526c9adb28767b9901bfd1ed1f3052e1c6", "editor_name": "Ruth Root", "reason": "seed", "title": "Change two on top of one", "sections_json": "[]", "blanks_json": "{}", "alternatives_json": "[]", "condition_text": null, "origin_text": null, "report_number": null, "changes_json": "[{\"docId\":\"bylaws\",\"baseSha\":\"7cbbce0531a7ca93e694a2bb03393ea4ee11871e2ec146e27c2bb2fc0d3857f5\",\"text\":\"# Mini Bylaws\\n\\nUno.\\nZwei.\\nThree.\\n\"}]", "created_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "proposal_id": "D", "rev": 1, "editor_fingerprint": "f1dd9bf6bf16c87acca9888d6cce1d526c9adb28767b9901bfd1ed1f3052e1c6", "editor_name": "Ruth Root", "reason": "seed", "title": "Dissent", "sections_json": "[{\"heading\":\"Justification\",\"text\":\"A different approach.\"}]", "blanks_json": "{}", "alternatives_json": "[]", "condition_text": null, "origin_text": null, "report_number": null, "changes_json": "[{\"docId\":\"bylaws\",\"baseSha\":\"08fb19da1ce309ebf9a0a640772b74c41520d04cfb7aa1ef51efd247d4f1d650\",\"text\":\"# Mini Bylaws\\n\\nFirst.\\nTwo.\\nThree.\\n\"}]", "created_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "proposal_id": "E", "rev": 1, "editor_fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "editor_name": "pat@example.org", "reason": "create", "title": "New", "sections_json": "[]", "blanks_json": "{}", "alternatives_json": "[]", "condition_text": null, "origin_text": null, "report_number": null, "changes_json": "[{\"docId\":\"bylaws\",\"baseSha\":\"71a144fcedad01ec907dbac867d584d71d3e6732e51105bc906cb8d08adf658b\",\"text\":\"# Mini Bylaws\\n\\nUno.\\nTwo.\\nDrei.\\n\"}]", "created_at": "2026-11-17T09:00:00Z"},
+  {"set_id": "mini", "proposal_id": "E.a1", "rev": 1, "editor_fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "editor_name": "pat@example.org", "reason": "create", "title": "Amend", "sections_json": "[]", "blanks_json": "{}", "alternatives_json": "[\"E\"]", "condition_text": null, "origin_text": null, "report_number": null, "changes_json": "[{\"docId\":\"bylaws\",\"baseSha\":\"d2ed9762805eed3df1e9fc3e915830ef8bf34848eef30ee676234a35fd50a883\",\"text\":\"# Mini Bylaws\\n\\nUno.\\nDos.\\nDrei.\\n\"}]", "created_at": "2026-11-17T09:00:00Z"}
+ ],
+ "passageIdeas": [],
+ "passageSuggestions": [],
+ "minorityReports": [
+  {"set_id": "mini", "proposal_id": "D", "for_id": "A", "declarer_fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "declarer_name": "Pat Member", "created_at": "2026-11-17T00:00:00Z"}
+ ],
+ "minoritySigners": [
+  {"set_id": "mini", "proposal_id": "D", "fingerprint": "c3b9c70fc0b186a8d5c3b1ee3a20bb18db16c2ae7c13f6dc927baf0e55bfe323", "name": "Pat Member", "note": "Except the proviso", "created_at": "2026-11-17T00:00:00Z"}
+ ],
+ "comments": [
+  {"id": 1, "set_id": "mini", "proposal_id": "A", "author_fingerprint": null, "author_name": "Pat Member", "quote": "One.\nTwo.", "body": "Why?\nSecond line.", "committee_only": 0, "reply_id": null, "reply_to": null, "withdrawn_at": null, "created_at": "2026-11-16T00:00:00Z"}
+ ],
+ "statusEvents": [
+  {"id": 1, "set_id": "mini", "proposal_id": "A", "status_id": "discussing", "event_kind": "consider", "bound_rev": 1, "from_rev": null, "recorder_fingerprint": null, "recorder_name": "Chris Chair", "recorded_date": "2026-11-16", "note": null, "ballot": null, "tally_json": null, "roll_json": null, "without_objection": 0, "consensus": 0, "as_amended": 0, "reconsiders_event_id": null, "target_event_id": null, "placement": null, "carried": null, "question": null, "held_to": null, "created_at": "2026-11-17T00:00:00Z"},
+  {"id": 2, "set_id": "mini", "proposal_id": "A.a1", "status_id": "adopted", "event_kind": "status", "bound_rev": 1, "from_rev": null, "recorder_fingerprint": null, "recorder_name": "Chris Chair", "recorded_date": "2026-11-17", "note": null, "ballot": null, "tally_json": "{\"yes\":3,\"no\":0,\"abstain\":1}", "roll_json": null, "without_objection": 0, "consensus": 0, "as_amended": 0, "reconsiders_event_id": null, "target_event_id": null, "placement": null, "carried": null, "question": null, "held_to": null, "created_at": "2026-11-17T00:00:00Z"}
+ ],
+ "reportRationales": [],
+ "editions": [
+  {"set_id": "mini", "slug": "draft-1", "title": "Draft 1", "designation": "draft", "published_by_name": "Chair Person", "published_at": "2026-11-15", "snapshot_json": "{\"v\":2,\"date\":\"2026-11-15\",\"organization\":\"Org\",\"committee\":\"Committee\",\"cycle\":\"2027\",\"package\":[],\"composite\":{\"included\":false,\"reason\":\"None\"},\"documents\":[],\"baseTexts\":{},\"proposals\":[]}"}
+ ]
+}

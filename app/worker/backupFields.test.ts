@@ -101,11 +101,17 @@ describe("restore holds each field to its write route", { timeout: 60_000 }, () 
 
     it.each<[string, string, string]>([
       ["itself", "A", "A"],
-      ["the proposal it amends", "A.a1", "A"],
-      ["its own amendment", "A", "A.a1"],
       ["a proposal that is not there", "A", "Z"],
     ])("refuses %s as a competing version", async (_, id, other) => {
       await refused((c) => void (revision(c, id)["alternatives_json"] = JSON.stringify(["D", other])), /names a competing version/);
+    });
+
+    // v0.11.0 stored these; the write routes refuse a new one (`alternativesRefusal`).
+    it.each<[string, string, string]>([
+      ["the proposal it amends", "A.a1", "A"],
+      ["its own amendment", "A", "A.a1"],
+    ])("takes %s as a competing version", async (_, id, other) => {
+      await taken((c) => void (revision(c, id)["alternatives_json"] = JSON.stringify(["D", other])));
     });
   });
 

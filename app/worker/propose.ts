@@ -272,8 +272,16 @@ export const parseAlternatives = (v: unknown): string[] | undefined =>
     ? [...new Set(v as string[])]
     : undefined;
 
-/** `self` is the proposal they are declared on, `parent` what a new one amends: nothing above or below it is a competing version of it (SPEC §5). */
-export async function alternativesRefusal(db: D1, set: string, ids: string[], self?: string, parent?: string): Promise<Response | null> {
+/**
+ * `self` is the proposal they are declared on, `parent` what a new one amends: nothing above or below it is a competing version of it (SPEC §5).
+ * `held` are those its current revision already names: v0.11.0 stored such pairs, and one that stays must not refuse every later save.
+ */
+export async function alternativesRefusal(
+  db: D1,
+  set: string,
+  ids: string[],
+  { self, parent, held = [] }: { self?: string; parent?: string; held?: string[] } = {},
+): Promise<Response | null> {
   if (!ids.length) return null;
   if (self !== undefined && ids.includes(self)) return refuse(400, "unknown-alternative");
   const found = (
@@ -283,13 +291,15 @@ export async function alternativesRefusal(db: D1, set: string, ids: string[], se
       .all<{ id: string }>()
   ).results;
   if (found.length !== ids.length) return refuse(400, "unknown-alternative");
+  const added = ids.filter((id) => !held.includes(id));
+  if (!added.length) return null;
   const related = await db
     .prepare(
       `WITH RECURSIVE up(id) AS (SELECT ?2 UNION SELECT p.parent_id FROM proposals p JOIN up ON p.id = up.id WHERE p.set_id = ?1 AND p.parent_id IS NOT NULL),
       down(id) AS (SELECT ?3 UNION SELECT p.id FROM proposals p JOIN down ON p.parent_id = down.id WHERE p.set_id = ?1)
       SELECT 1 AS ok FROM json_each(?4) WHERE value IN (SELECT id FROM up) OR value IN (SELECT id FROM down)`,
     )
-    .bind(set, parent ?? self ?? null, self ?? null, JSON.stringify(ids))
+    .bind(set, parent ?? self ?? null, self ?? null, JSON.stringify(added))
     .first();
   return related ? refuse(409, "related-alternative") : null;
 }
@@ -454,7 +464,7 @@ export async function propose(ctx: Ctx): Promise<Response> {
         : null) ??
       (parentRev !== undefined && bases.behind ? refuse(409, "stale-base") : null) ??
       (offer ? lengthRefusal(draft.changes, bases) : baseRefusal(draft.changes, bases)) ??
-      (await alternativesRefusal(db, set, draft.alternatives, undefined, parent?.id));
+      (await alternativesRefusal(db, set, draft.alternatives, { parent: parent?.id }));
     if (refusal) return refusal;
 
     const used = (
@@ -584,11 +594,12 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     report_number: string | null;
     changes_json: string;
     blanks_json: string;
+    alternatives_json: string;
   };
   const check = async (): Promise<Response | { row: Row; bases: Bases; rewords: boolean; keeps: boolean; next: Draft }> => {
     const row = await db
       .prepare(
-        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.origin_text, r.report_number, r.changes_json, r.blanks_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
+        "SELECT p.id, p.parent_id, p.proposer_fingerprint, p.state, p.lock_state, p.current_rev, p.passed_first, r.title, r.origin_text, r.report_number, r.changes_json, r.blanks_json, r.alternatives_json FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.number = ?",
       )
       .bind(set, Number(numberText))
       .first<Row>();
@@ -611,7 +622,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     if (rewords && (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first())) return refuse(409, "amendment-pending");
     const refusal =
       baseRefusal(changes, bases, keeps, held) ??
-      (await alternativesRefusal(db, set, draft.alternatives, row.id)) ??
+      (await alternativesRefusal(db, set, draft.alternatives, { self: row.id, held: JSON.parse(row.alternatives_json) as string[] })) ??
       // Nor one it goes with (SPEC §5): the chair or the author takes it out of the group first.
       ((await holds(db, goesWithOneOf(set, row.id, draft.alternatives))) ? refuse(409, "goes-with") : null);
     return refusal ?? { row, bases, rewords, keeps, next: { ...draft, blanks, changes: keeps ? held : changes } };

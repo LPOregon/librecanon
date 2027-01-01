@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
 import { ensureDatabase } from "./database";
-import { ensureKey, type KeyOptions } from "./members";
+import { checkRestoreKey, ensureKey, type KeyOptions } from "./members";
 import { EMAIL, pkg, refused, world, writes } from "./testkit";
 
 const SCRIPT = "librecanon-acme";
@@ -21,6 +21,9 @@ const opts = (env: NodeJS.ProcessEnv, more: Partial<KeyOptions> = {}): KeyOption
   env,
   ...more,
 });
+/** As the command runs them: the backup is checked first, and what it answered is what `ensureKey` installs. */
+const restoring = async (w: ReturnType<typeof world>, id: string, file: string, o: KeyOptions) =>
+  ensureKey(w.c, SCRIPT, id, { ...o, restore: await checkRestoreKey(o, file) });
 const roster = (w: ReturnType<typeof world>) => w.db("librecanon-acme").prepare("SELECT name, admin FROM members").all();
 const KEY = "ab".repeat(32);
 const noSecretsLeft = (w: ReturnType<typeof world>, ...values: string[]) => {
@@ -83,32 +86,29 @@ describe("ensureKey", () => {
     );
     const good = { FINGERPRINT_KEY: KEY };
     await refused(ensureKey(w.c, SCRIPT, id, opts(good)), "--restore-key");
-    await refused(ensureKey(w.c, SCRIPT, id, opts({}, { restoreFrom: backup })), "set FINGERPRINT_KEY");
-    await refused(ensureKey(w.c, SCRIPT, id, opts({ FINGERPRINT_KEY: "short" }, { restoreFrom: backup })), "16 characters");
+    await refused(restoring(w, id, backup, opts({})), "set FINGERPRINT_KEY");
+    await refused(restoring(w, id, backup, opts({ FINGERPRINT_KEY: "short" })), "16 characters");
     for (const wrong of [
-      opts({ FINGERPRINT_KEY: "cd".repeat(32) }, { restoreFrom: backup }),
-      opts(good, { restoreFrom: backup, email: () => "typo@example.org" }),
-      opts(good, { restoreFrom: backup, email: () => "bea@example.org" }),
+      opts({ FINGERPRINT_KEY: "cd".repeat(32) }),
+      opts(good, { email: () => "typo@example.org" }),
+      opts(good, { email: () => "bea@example.org" }),
     ])
-      await refused(ensureKey(w.c, SCRIPT, id, wrong), "no admin in that backup");
+      await refused(restoring(w, id, backup, wrong), "no admin in that backup");
     expect(
       writes(w).filter((r) => !r.path.endsWith("/schedules") && r.path.includes("/scripts/")),
       "a refused run installs nothing",
     ).toEqual([]);
     expect(roster(w)).toEqual([]);
     const shown: string[] = [];
-    const done = await ensureKey(w.c, SCRIPT, id, opts(good, { restoreFrom: backup, show: (k) => shown.push(k) }));
+    const done = await restoring(w, id, backup, opts(good, { show: (k) => shown.push(k) }));
     expect(done.shown, "a stored key is not shown again").toBeUndefined();
     expect(shown).toEqual([]);
     expect(w.script(SCRIPT)!.secrets.get("FINGERPRINT_KEY")).toBe(KEY);
     const order = writes(w).map((r) => (r.path.endsWith("/secrets") ? "key" : "admin"));
     expect(order.at(-1), "the key goes in last, so a failed admin insert leaves a new instance that reruns cleanly").toBe("key");
     // Now the Worker holds a key: the backup check and the roster check both still apply.
-    await refused(
-      ensureKey(w.c, SCRIPT, id, opts({ FINGERPRINT_KEY: "cd".repeat(32) }, { restoreFrom: backup })),
-      "no admin in that backup",
-    );
-    await ensureKey(w.c, SCRIPT, id, opts(good, { restoreFrom: backup }));
+    await refused(restoring(w, id, backup, opts({ FINGERPRINT_KEY: "cd".repeat(32) })), "no admin in that backup");
+    await restoring(w, id, backup, opts(good));
     noSecretsLeft(w, KEY);
   });
 
@@ -118,10 +118,10 @@ describe("ensureKey", () => {
     const file = join(dir, "backup.json.gz");
     const payload = gzipSync(JSON.stringify({ members: [{ fingerprint: await fingerprint(EMAIL, KEY), admin: 1 }] }));
     writeFileSync(file, payload.subarray(0, payload.length - 4));
-    await refused(ensureKey(w.c, SCRIPT, id, opts({ FINGERPRINT_KEY: KEY }, { restoreFrom: file })), "cannot read the backup");
+    await refused(restoring(w, id, file, opts({ FINGERPRINT_KEY: KEY })), "cannot read the backup");
     expect(w.script(SCRIPT)!.secrets.has("FINGERPRINT_KEY")).toBe(false);
     writeFileSync(file, payload);
-    expect((await ensureKey(w.c, SCRIPT, id, opts({ FINGERPRINT_KEY: KEY }, { restoreFrom: file }))).shown).toBeUndefined();
+    expect((await restoring(w, id, file, opts({ FINGERPRINT_KEY: KEY }))).shown).toBeUndefined();
     expect(w.script(SCRIPT)!.secrets.get("FINGERPRINT_KEY")).toBe(KEY);
   });
 

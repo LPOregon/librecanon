@@ -256,6 +256,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "+ (key.length + 8)": 1,
     "+ column": 1,
     "+ key": 3,
+    ORGANIZATION: 1,
     "TABLES[k]!.sql": 1,
   },
   "worker/backupKit.ts": {
@@ -315,7 +316,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     '+ table("comments")': 1,
     '+ table("passageIdeas")': 1,
     '+ table("proposalRevisions")': 1,
-    '+ table("proposals")': 9,
+    '+ table("proposals")': 8,
     '+ table("statusEvents")': 1,
     "+ table(name)": 7,
     '+ terms.join(" ")': 1,

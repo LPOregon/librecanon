@@ -16,7 +16,7 @@
     type UpdateNotice,
   } from "../../core/client";
   import { MAX_INSTRUCTIONS, REVIEW_FAILURE, type ReviewConfig } from "../../core/review";
-  import { isSafeName, ROLE_WORDS, ROLES, roleWords } from "../../core/members";
+  import { isNewName, ROLE_WORDS, ROLES, roleWords } from "../../core/members";
   import { fmtDate, fmtLocalDate } from "../../core/format";
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
@@ -373,7 +373,7 @@
     "That is not an email address the sign-in list accepts. Type it as name@example.org, with no spaces or hidden characters.";
   const addressRefused = (sentName?: string) => {
     // The Worker's same bad-request also covers an unsafe name (long, angle brackets, control characters); that one is not the address.
-    if (error === refusalText({ status: 400, error: "bad-request" }) && (sentName === undefined || isSafeName(sentName.trim())))
+    if (error === refusalText({ status: 400, error: "bad-request" }) && (sentName === undefined || isNewName(sentName.trim())))
       error = BAD_ADDRESS;
   };
   const addPerson = async () => {

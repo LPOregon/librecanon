@@ -4,7 +4,7 @@
 // landed since: a write that lost a race fails whole, then looks again and is either refused with its reason or retried.
 import { deriveState, standingDecision, type Derived, type EventKind, type StateEvent, type StatusConfig } from "../core/deriveState";
 import { recorders } from "../core/snapshot";
-import { isSafeName } from "../core/members";
+import { isStoredName } from "../core/members";
 import { isDate } from "../core/setConfig";
 import { chainBases, MAX_CHAIN, type Change } from "./propose";
 import { textAt } from "./rebase";
@@ -61,7 +61,7 @@ export const rollOf = (v: unknown): Roll | undefined => {
       !isObj(r) ||
       Object.keys(r).length !== 2 ||
       typeof r["member"] !== "string" ||
-      !isSafeName(r["member"]) ||
+      !isStoredName(r["member"]) ||
       typeof r["vote"] !== "string" ||
       !VOTES.includes(r["vote"]) ||
       roll.some((x) => x.member === r["member"])

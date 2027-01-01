@@ -4,7 +4,7 @@
 // proposal's events derive) and then replaces the instance in ONE db.batch at finish: a refused archive changes nothing, and a lost race fails whole.
 import type { StatusConfig } from "../core/deriveState";
 import { MAX_GROUP } from "../core/meeting";
-import { isSafeName } from "../core/members";
+import { isStoredName } from "../core/members";
 import { MAX_NOTE } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
 import { markDriftStatement } from "./signInState";
@@ -347,7 +347,7 @@ const parsed = (r: Row, k: string): unknown => (r[k] === null ? null : JSON.pars
 export const STATE_OF: Record<string, string> = { withdraw: "withdrawn", restore: "open", fold: "folded", "cycle-closed": "cycle-closed" };
 
 type Bad = (message: string) => void;
-const named = (where: string, value: unknown, bad: Bad) => isSafeName(value) || bad(`${where} is not a name the roster accepts`);
+const named = (where: string, value: unknown, bad: Bad) => isStoredName(value) || bad(`${where} is not a name the roster accepts`);
 
 /** What New term's origin starts with (`originText`), and the longest it writes: two cycles, a report number, an outcome and a hold's reason. */
 const CARRIED = "Carried forward from #";
@@ -602,6 +602,14 @@ export function safeChanges(r: Row): Change[] {
 
 export const visibilityRank = (visibility: unknown): number => ["private", "redacted", "public"].indexOf(String(visibility));
 
+/**
+ * The archive's organization, with the live site's time zone when the archive names none: setup gave it to the new site, and a backup from before
+ * there was one would otherwise clear it (SPEC §15). Bound twice.
+ */
+const ORGANIZATION =
+  "json_patch(CASE WHEN json_extract(organization_json, '$.timeZone') IS NULL OR json_extract(?, '$.timeZone') IS NOT NULL THEN '{}' " +
+  "ELSE json_object('timeZone', json_extract(organization_json, '$.timeZone')) END, ?)";
+
 export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisibility: unknown): D1Statement[] {
   const { db, member, now } = ctx;
   // When the Access settings are there the restore sets the sign-in marker, so it waits for any check that is running: that check read the
@@ -634,11 +642,12 @@ export function restorePreamble(ctx: Ctx, settings: Row, live: number, liveVisib
       .map((k) => db.prepare(`DELETE FROM ${TABLES[k]!.sql}`)),
     db
       .prepare(
-        "UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ?, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1",
+        `UPDATE instance_settings SET visibility = ?, easter_eggs = ?, organization_json = ${ORGANIZATION}, branding_json = ?, minority_report_json = ?, data_version = MAX(data_version, ?) + 1, updated_at = ? WHERE id = 1`,
       )
       .bind(
         settings["visibility"],
         settings["easter_eggs"],
+        settings["organization_json"],
         settings["organization_json"],
         settings["branding_json"],
         settings["minority_report_json"],

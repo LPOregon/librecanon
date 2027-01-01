@@ -31,6 +31,12 @@ export const BACKUP_TABLES = [
   "auditLog",
 ] as const;
 
+/**
+ * The tables added since v0.11.0: a backup made before one existed has no key for it, and it is read as empty (SPEC §7). Nothing says which
+ * release made a file, so a later backup that has lost its `auditLog` reads as one with an empty log too; a restore removes no log row.
+ */
+const LATER_TABLES: readonly BackupTable[] = ["auditLog"];
+
 export type BackupTable = (typeof BACKUP_TABLES)[number];
 type BackupField = (typeof BACKUP_FIELDS)[number];
 export type BackupRow = Record<string, unknown>;
@@ -168,6 +174,12 @@ export async function* readBackup(file: Blob, signal?: AbortSignal, most = MAX_B
       }
     }
     await reader.take("}");
+    for (const table of LATER_TABLES) {
+      if (seen.has(table)) continue;
+      seen.add(table);
+      yield { kind: "start", table };
+      yield { kind: "end", table };
+    }
     // Reading through EOF also verifies the gzip checksum and trailer.
     if ((await reader.peek()) !== undefined || [...BACKUP_FIELDS, ...BACKUP_TABLES].some((key) => !seen.has(key))) invalid();
   } finally {

@@ -48,6 +48,15 @@ it("reads reordered JSON, split UTF-8 and gzip identically", async () => {
   ).toEqual(archive);
 });
 
+it("reads the admin log as empty in a backup made before there was one, and no other table", async () => {
+  const without = (table: string) => new Blob([JSON.stringify(Object.fromEntries(Object.entries(archive).filter(([k]) => k !== table)))]);
+  expect((await collect(without("auditLog"))).slice(-2)).toEqual([
+    { kind: "start", table: "auditLog" },
+    { kind: "end", table: "auditLog" },
+  ]);
+  for (const table of BACKUP_TABLES.filter((name) => name !== "auditLog")) await expect(collect(without(table)), table).rejects.toThrow();
+});
+
 it("rejects a gzip with a corrupt trailer even when all JSON bytes can be read", async () => {
   const bytes = new Uint8Array(gzipSync(plain));
   bytes[bytes.length - 8] = bytes[bytes.length - 8]! ^ 1;

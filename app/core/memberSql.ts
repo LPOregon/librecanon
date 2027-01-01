@@ -1,6 +1,6 @@
 // The SQL that adds or updates one member (SPEC.md §10, Members and roles), for the first admin and for anyone added by hand
 // before the Admin screen exists. The email is turned into its fingerprint and is never part of the output or of any error message.
-import { ROLES, fingerprint, isSafeName } from "./members";
+import { ROLES, fingerprint, isNewName } from "./members";
 
 const SET_ID = /^[a-z0-9][a-z0-9-]*$/;
 const MIN_KEY = 16;
@@ -24,7 +24,7 @@ const quote = (s: string): string => `'${s.replaceAll("'", "''")}'`;
 export async function memberSql(m: NewMember): Promise<{ fingerprint: string; sql: string }> {
   if (m.key.length < MIN_KEY) throw new Error(`the fingerprint key must be at least ${MIN_KEY} characters`);
   if (!/^[^\s@]+@[^\s@]+$/.test(m.email.trim())) throw new Error("the email address is not valid");
-  if (!isSafeName(m.name))
+  if (!isNewName(m.name))
     throw new Error(
       "the name must be 1 to 100 characters with no leading or trailing space, no < or >, no control or line-break characters, and not an email address",
     );
