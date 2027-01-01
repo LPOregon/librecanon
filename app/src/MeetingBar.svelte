@@ -21,9 +21,10 @@
     type Meeting,
   } from "../core/meeting";
   import { meetingMates, sharedStanding } from "../core/passageMates";
-  import { heldOver, standingState } from "../core/proposalView";
+  import { fmtTime, today } from "../core/format";
+  import { heldOver, rewordedWhen, standingState } from "../core/proposalView";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
-  import { refreshSnapshot, snapshot, writeRecovery } from "../core/state";
+  import { day, refreshSnapshot, snapshot, writeRecovery } from "../core/state";
   import NoteChair from "./NoteChair.svelte";
   import RecoveryBar from "./RecoveryBar.svelte";
 
@@ -57,7 +58,6 @@
   /** False once another tab ended the meeting while something here was waiting. */
   const running = () => !!m && m.until === undefined;
 
-  const today = () => new Date().toLocaleDateString("en-CA");
   const recordNow = () => snapshot.get()?.sets.find((s) => s.id === set.id) ?? set;
   const item = $derived(set.proposals.find((p) => p.id === m.cur));
   const amends = $derived(item?.parentId === undefined ? "" : `, amendment to #${item.parentId}`);
@@ -78,6 +78,20 @@
     ).length,
   );
   const waiting = $derived(item ? unanswered(item.number) : 0);
+  const onDay = $derived($day);
+  const reworded = $derived(item ? rewordedWhen(item, onDay) : null);
+  const rewordedLine = $derived(reworded ? `Wording changed ${reworded}, ${fmtTime(item!.rewordedAt!)}.` : "");
+  /** Read out when the wording changes while the same item is up, not when the chair goes to another one. */
+  let announced = $state("");
+  let watched: { id: string | undefined; at: string | undefined } | undefined;
+  $effect(() => {
+    const now = { id: item?.id, at: item?.rewordedAt };
+    untrack(() => {
+      if (watched?.id !== now.id) announced = "";
+      else if (watched?.at !== now.at) announced = rewordedLine;
+      watched = now;
+    });
+  });
   const nothingLeft = $derived(`Nothing is left to decide.${heldBack ? ` ${heldBack} held over.` : ""}`);
   /** Where Next goes: named on the button, never an item already settled (SPEC §5). */
   const upcoming = $derived(nextItem(m, left));
@@ -152,7 +166,7 @@
   onMount(() => () => document.documentElement.style.removeProperty("--meeting-h"));
   // A reloaded meeting says where it is again (SPEC §5); one left open from another day does not, or reading it would announce it.
   onMount(() => {
-    if (m.cur !== null && m.day === new Date().toLocaleDateString("en-CA")) onHere(m.cur);
+    if (m.cur !== null && m.day === today()) onHere(m.cur);
   });
 
   const toHead = async () => {
@@ -385,13 +399,18 @@
         {nothingLeft}
       {/if}
     </p>
-    {#if waiting}
+    {#if rewordedLine || waiting}
       <!-- A line of its own: beside the title it cut the title to a few words. -->
       <p class="meta state">
-        {waiting}
-        {waiting === 1 ? "suggestion on this is" : "suggestions on this are"} not answered.
+        {rewordedLine}
+        {#if waiting}
+          {waiting}
+          {waiting === 1 ? "suggestion on this is" : "suggestions on this are"} not answered.
+        {/if}
       </p>
     {/if}
+    <!-- Words read out earlier go once the line says otherwise, as when the day turns. -->
+    <p class="visually-hidden" role="status">{announced === rewordedLine ? announced : ""}</p>
     {#if mates.length}
       {@const shared = sharedStanding(mates)}
       <p class="meta state">

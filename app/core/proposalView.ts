@@ -2,7 +2,7 @@
 // reopens, which amendments still await folding. Pure: the screen and its sheets call these with the same inputs.
 import { boundWording, droppedByReopening, isDecided, placedAnew, recordedBy, standingDecision } from "./decision";
 import { applyEdits, effectiveText, misfit, ownParent } from "./edit/draft";
-import { fmtDate } from "./format";
+import { addDays, dayOf, fmtDate, today } from "./format";
 import {
   articlesTouched,
   citeParts,
@@ -59,13 +59,13 @@ export function heldOver(set: SetSnapshot, p: SnapProposal): { to: string; note?
 }
 
 /** What a hold reads as: still ahead, or its day reached and the proposal back on the list (SPEC §5). */
-export const heldWords = (to: string, today = new Date().toLocaleDateString("en-CA")): string =>
-  to > today ? `Held over until ${fmtDate(to)}` : `Back on the list since ${fmtDate(to)}`;
+export const heldWords = (to: string, day = today()): string =>
+  to > day ? `Held over until ${fmtDate(to)}` : `Back on the list since ${fmtDate(to)}`;
 
 /** `heldOver` while its date is still ahead; from the day itself the proposal is back on the list (SPEC §5). */
-export function heldNow(set: SetSnapshot, p: SnapProposal, today = new Date().toLocaleDateString("en-CA")): ReturnType<typeof heldOver> {
+export function heldNow(set: SetSnapshot, p: SnapProposal, day = today()): ReturnType<typeof heldOver> {
   const held = heldOver(set, p);
-  return held && held.to > today ? held : null;
+  return held && held.to > day ? held : null;
 }
 
 /** Decisions above this amendment that reconsidering it reopens too, nearest first (SPEC §5). */
@@ -702,3 +702,11 @@ export const parentIncludes = (set: SetSnapshot, p: SnapProposal): string | unde
     ? parent.id
     : undefined;
 };
+
+/** What the row and the chair's bar say of newly changed wording (SPEC §9), on the day it changed and the one after, in the instance's zone. A day
+ *  ahead of the reader's reads as today: the record is right and their clock a little behind. */
+export function rewordedWhen(p: SnapProposal, day: string): "today" | "yesterday" | null {
+  if (!p.rewordedAt) return null;
+  const on = dayOf(p.rewordedAt);
+  return on >= day ? "today" : on === addDays(day, -1) ? "yesterday" : null;
+}

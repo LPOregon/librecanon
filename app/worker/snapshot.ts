@@ -41,6 +41,9 @@ const WORDING_FROM =
 export const REVISED_AT =
   "(SELECT MAX(r2.created_at) FROM proposal_revisions r2 WHERE r2.set_id = p.set_id AND r2.proposal_id = p.id AND r2.rev >= p.filed_rev AND r2.reason IN ('edit', 'fold', 'agree'))";
 
+/** When the wording last changed after filing: the time of `WORDING_REV`'s revision; null while that is the filed one (SPEC §7, §20). */
+const REWORDED_AT = `(SELECT r5.created_at FROM proposal_revisions r5 WHERE r5.set_id = p.set_id AND r5.proposal_id = p.id AND r5.rev > p.filed_rev AND r5.rev = ${WORDING_REV})`;
+
 /** When an Update last placed the wording on a newer text, unchanged since `WORDING_REV` (SPEC §5, §7); null when none has.
  *  `filed_rev` is implied by `WORDING_REV` today; it stays so that nothing from before filing can show if that ever changes (SPEC §20). */
 const RESTATED_AT = `(SELECT MAX(r3.created_at) FROM proposal_revisions r3 WHERE r3.set_id = p.set_id AND r3.proposal_id = p.id AND r3.rev >= p.filed_rev AND r3.reason = 'rebase' AND r3.rev > COALESCE(${WORDING_REV}, p.current_rev))`;
@@ -51,7 +54,7 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha, previous_sha FROM documents ORDER BY set_id, sort_order, id",
-  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.group_id, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${WORDING_FROM} AS wording_from, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
+  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.group_id, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${WORDING_FROM} AS wording_from, ${REVISED_AT} AS revised_at, ${REWORDED_AT} AS reworded_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
   `SELECT id, set_id, proposal_id, author_name, CASE WHEN ${SERVED} THEN quote END AS quote, CASE WHEN ${SERVED} THEN body ELSE '' END AS body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id`,
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to, group_event_id FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
@@ -375,6 +378,7 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
     ...(Number(p["wording_from"] ?? p["current_rev"]) < Number(p["current_rev"]) && { wordingFrom: Number(p["wording_from"]) }),
     wordingRevision: Number(p["wording_rev"] ?? p["current_rev"]),
     ...opt(p["revised_at"], (revisedAt) => ({ revisedAt })),
+    ...opt(p["reworded_at"], (rewordedAt) => ({ rewordedAt })),
     ...opt(p["restated_at"], (restatedAt) => ({ restatedAt })),
     ...opt(p["parent_id"], (parentId) => ({ parentId })),
     depth: parts.depth,

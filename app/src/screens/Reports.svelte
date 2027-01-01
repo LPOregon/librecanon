@@ -9,7 +9,7 @@
   import { editionDesignation, editionPlacementText, NOTHING_REPLACED } from "../../core/editionOutput";
   import UpdateAll from "./UpdateAll.svelte";
   import { combineSet, statusChipOf } from "../../core/compute";
-  import { DOT, fmtDate, recordHeader, unbroken } from "../../core/format";
+  import { DOT, fmtDate, recordHeader, unbroken, dayOf } from "../../core/format";
   import { installPageRules } from "../print";
   import { buildInterimRecord, buildInterimReport, recordToDownload } from "../../core/interim";
   import { watchPassage } from "../../core/passageUpdates";
@@ -256,8 +256,7 @@
       try {
         const link = document.createElement("a");
         link.href = url;
-        const pad = (n: number) => String(n).padStart(2, "0");
-        const date = `${generatedAt.getFullYear()}-${pad(generatedAt.getMonth() + 1)}-${pad(generatedAt.getDate())}`;
+        const date = dayOf(generatedAt);
         link.download = kind === "zip" ? `${setId}-interim-record-${date}.zip` : `${setId}-interim-report-${date}.docx`;
         link.click();
       } finally {

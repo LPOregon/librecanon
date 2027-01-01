@@ -6,6 +6,7 @@
 // The set's cycle, convention and committee rules change through the shared validator; the report order and the set's machine reviews go.
 import { deriveState, type StatusConfig } from "../core/deriveState";
 import { cycleSlug } from "../core/admin";
+import { setZone } from "../core/format";
 import { MAX_DETAIL, listed } from "../core/auditLog";
 import { nextLetter } from "../core/ids";
 import { renumbered } from "../core/dependsOn";
@@ -84,7 +85,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     !rows
   )
     return bad();
-  // The admin's own calendar day dates everything the close records: the Worker's day or one either side, never a back-dated close.
+  // The instance's day, as the admin's browser sends it, dates everything the close records: the Worker's day or one either side, never a back-dated close.
   const date = callerDay(body["date"], now);
   if (date === undefined) return badDate();
 
@@ -268,7 +269,13 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   });
   const frozen = (comments: boolean) => {
     const options = { comments, closing: true, today: date, decided };
-    return reportMarkdown(snapshot, decidedSet(closing), new Date(now), options);
+    // Its bare dates are the instance's days (SPEC §5, Dates). Nothing is awaited in between, so no other request sees the zone.
+    setZone(snapshot.organization?.timeZone);
+    try {
+      return reportMarkdown(snapshot, decidedSet(closing), new Date(now), options);
+    } finally {
+      setZone();
+    }
   };
   const archive: CycleArchive = {
     ...receipt,

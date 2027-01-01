@@ -71,7 +71,7 @@ export type PublishEditionInput = {
   slug: string;
   title: string;
   date: string;
-  /** The publisher's own calendar day, for what is still held over or ahead; this machine's when absent. */
+  /** The instance's day, for what is still held over or ahead; worked out here when absent. */
   today?: string;
   designation: EditionDoc["designation"];
   notes?: string;

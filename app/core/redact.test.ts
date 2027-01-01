@@ -191,11 +191,13 @@ describe("redactSnapshot", () => {
     p.statusHistory[0]!.id = "7";
     p.revisedAt = "2026-11-01T00:00:00Z";
     p.restatedAt = "2026-11-02T00:00:00Z";
+    p.rewordedAt = "2026-11-01T00:00:00Z";
     p.wordingFrom = 1;
     const [out] = redactSnapshot(base).sets[0]!.proposals;
     expect(out?.statusHistory[0]?.id).toBe("7");
     expect(out?.revisedAt).toBe("2026-11-01T00:00:00Z");
     expect(out?.restatedAt).toBe("2026-11-02T00:00:00Z");
+    expect(out?.rewordedAt).toBe("2026-11-01T00:00:00Z");
     expect(out?.wordingFrom).toBe(1);
   });
 

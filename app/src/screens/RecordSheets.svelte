@@ -7,6 +7,7 @@
   import { isDecided } from "../../core/decision";
   import { PROPOSAL_LIMITS } from "../../core/edit/draft";
   import { dropFormWords, formWords, keepFormWords, type FormKey } from "../../core/formDraft";
+  import { today } from "../../core/format";
   import { markOwnActivity } from "../../core/proposalActivity";
   import type { Offered } from "../../core/proposalActions";
   import { formBarred } from "../../core/proposalPage";
@@ -128,7 +129,7 @@
             number,
             event: target!.event,
             note: text,
-            date: new Date().toLocaleDateString("en-CA"),
+            date: today(),
           }),
       confirmed,
     );

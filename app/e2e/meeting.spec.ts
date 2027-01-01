@@ -322,7 +322,7 @@ for (const [name, viewport] of [
       "#5 Not recommended, by consensus",
     ]);
 
-    // Every write carries the chair's own day: without one the Worker takes the UTC day.
+    // Every write carries the day (here the browser's: no time zone is set): without one the Worker takes the UTC day.
     const day = await page.evaluate(() => new Date().toLocaleDateString("en-CA"));
     expect(world.sent.filter((s) => s.path.endsWith("/agree")).map((s) => s.body["date"])).toEqual([day, day]);
 
@@ -441,7 +441,7 @@ test("several ticked in the list are recorded as one result, and one Undo takes 
   await expect(ofSeveral(page)).toHaveCount(0);
   await tick(page, "3", "6");
   await expect(ofSeveral(page)).toContainText("Record for 3 items:");
-  await expect(bar(page).getByRole("status")).toHaveText("3 items ticked. Their results are under the list.");
+  await expect(bar(page).getByRole("status").filter({ hasText: "ticked" })).toHaveText("3 items ticked. Their results are under the list.");
   await ofSeveral(page).getByRole("button", { name: "Recommended", exact: true }).click();
   await expect(bar(page).getByRole("listitem")).toHaveCount(0);
   await expect(ofSeveral(page)).toContainText("#2, #3, #6: Recommended. How did the committee decide?");
@@ -1517,4 +1517,58 @@ test("adopted already, one that no longer fits is reopened from the proposal's s
   await next(page);
   await expect(what(page)).not.toContainText("amendment");
   expect(world.paths()).toEqual([]);
+});
+
+test.describe("newly changed wording, in the bar", () => {
+  test.use({ timezoneId: "Europe/London" });
+
+  test("the chair reads when the item's wording changed, and hears a change while it is up", async ({ page }) => {
+    // 9 December in Los Angeles, the instance's zone; the 10th on the chair's own clock.
+    await page.clock.setFixedTime(new Date("2026-12-10T03:40:00Z"));
+    const world = await record(page, ["1", "2"], (json) => {
+      json.organization = { ...json.organization, timeZone: "America/Los_Angeles" };
+      proposal(json, "2").rewordedAt = "2026-12-09T20:00:00Z";
+    });
+    await world.live();
+    await signIn(page, CHAIR);
+    await page.route("**/api/passage-ideas/activity?*", (route) =>
+      route.fulfill({ json: { items: [{ number: 1, suggestionId: "s1", open: true }], ownComments: [] } }),
+    );
+    // The Text reads the record again once this read of the comments says it has moved.
+    await page.route(
+      (url) => url.pathname === "/api/passage-ideas" && url.searchParams.has("doc"),
+      (route) => route.fulfill({ json: { dataVersion: 100, ideas: [] } }),
+    );
+    await toText(page);
+    await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+    await next(page);
+    const line = bar(page).locator(".state", { hasText: "not answered" });
+    const heard = bar(page).locator("p.visually-hidden[role=status]");
+    await expect(line).toHaveText("1 suggestion on this is not answered.");
+    await expect(heard).toHaveText("");
+    // Saved elsewhere while the item is up: this page has it with the next read of the record.
+    let revision = 0;
+    const arrive = async (change: (json: any) => void) => {
+      const added = ++revision;
+      world.also((json) => {
+        json.revision += added;
+        change(json);
+      });
+      await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    };
+    await arrive((json) => (proposal(json, "1").rewordedAt = "2026-12-09T19:42:00Z"));
+    await expect(line).toHaveText("Wording changed today, 19:42. 1 suggestion on this is not answered.");
+    await expect(heard).toHaveText("Wording changed today, 19:42.");
+    // Going to another item is no change of wording: its line is there, and nothing is read out.
+    await next(page);
+    await expect(bar(page).locator(".state", { hasText: "Wording changed" })).toHaveText("Wording changed today, 20:00.");
+    await expect(heard).toHaveText("");
+    await arrive((json) => (proposal(json, "2").rewordedAt = "2026-12-09T21:15:00Z"));
+    await expect(heard).toHaveText("Wording changed today, 21:15.");
+    // The day after, the line says so, and the words read out before are not left behind.
+    await page.clock.setFixedTime(new Date("2026-12-10T20:00:00Z"));
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await expect(bar(page).locator(".state", { hasText: "Wording changed" })).toHaveText("Wording changed yesterday, 21:15.");
+    await expect(heard).toHaveText("");
+  });
 });

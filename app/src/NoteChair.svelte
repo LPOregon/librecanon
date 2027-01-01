@@ -21,7 +21,7 @@
   import { waitingForSigners } from "../core/minority";
   import { misfit, ownParent, wordedAt } from "../core/edit/draft";
   import { listed } from "../core/edit/inline";
-  import { fmtDate } from "../core/format";
+  import { fmtDate, addDays, today } from "../core/format";
   import { IN_ERROR, standingGroup } from "../core/meeting";
   import { deriveState } from "../core/deriveState";
   import { ballotLabel, dropsOf, heldOver, newestOn, reopensAbove, type First } from "../core/proposalView";
@@ -78,13 +78,8 @@
   } = $props();
 
   const uid = $props.id();
-  // The person's own day, never the Worker's UTC day: that reads as tomorrow in the evening.
-  const today = () => new Date().toLocaleDateString("en-CA");
-  const tomorrow = () => {
-    const d = new Date();
-    d.setDate(d.getDate() + 1);
-    return d.toLocaleDateString("en-CA");
-  };
+  // The instance's day, never the Worker's UTC day: that reads as tomorrow in the evening.
+  const tomorrow = () => addDays(today(), 1);
 
   /** A decision already made is being recorded: the results stand open with no vote opened here, as the meeting's bar has them. */
   let already = $state(false);

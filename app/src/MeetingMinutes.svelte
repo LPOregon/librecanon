@@ -14,6 +14,7 @@
   import { hashFor } from "../core/route";
   import { session } from "../core/session";
   import type { SetSnapshot } from "../core/snapshot";
+  import { day as dayNow } from "../core/state";
   import { copyLink } from "./copyLink";
   import { keepPresent, keptMeetings, MAX_PRESENT, meetingKey, presentIn, withPresent } from "./meeting";
   import { visible } from "./stripHidden";
@@ -42,7 +43,7 @@
   // Kept with the meeting, so it goes when the list does.
   const key = $derived($session?.activityOwner ? meetingKey($session.activityOwner, set.id) : null);
   const present = $derived(key === null ? "" : presentIn($keptMeetings[key]));
-  const day = $derived(m.day === new Date().toLocaleDateString("en-CA") ? "today" : `on ${fmtDate(m.day ?? "")}`);
+  const day = $derived(m.day === $dayNow ? "today" : `on ${fmtDate(m.day ?? "")}`);
   let failed = $state(false);
   /** Dismiss was pressed on a list not copied in this visit: it asks first. */
   let asked = $state(false);

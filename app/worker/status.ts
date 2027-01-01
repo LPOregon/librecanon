@@ -102,7 +102,7 @@ export function decisionDate(value: unknown, now: string): string | undefined {
   return isDate(value) && value <= tomorrow && value >= EARLIEST ? value : undefined;
 }
 
-/** The caller's own calendar day: the Worker's, the day before or the day after; the Worker's when absent. */
+/** The instance's day as the caller's browser sends it: the Worker's, the day before or the day after; the Worker's when absent. */
 export function callerDay(value: unknown, now: string): string | undefined {
   const day = decisionDate(value, now);
   return day !== undefined && day >= new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10) ? day : undefined;

@@ -19,6 +19,7 @@ import {
   RESTATED,
   type Seen,
   type SetMarks,
+  updatedSince,
 } from "./proposalActivity";
 import { inParent } from "./proposalView";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
@@ -42,6 +43,13 @@ const TAKEN = "taken";
 export function markSeen(owner: string | undefined, set: SetSnapshot, p: SnapProposal) {
   markVisit(owner, set.id, p);
   if (inParent(set, p)) markActivity(owner, set.id, p.number, "gone", [TAKEN]);
+}
+
+/** "Mark all as seen" on the Proposals list, for rows drawn as updated: how many of them are marked seen now, 0 where this browser keeps
+ *  nothing. One that another tab marked first counts: what was asked for is so. */
+export function markListed(owner: string | undefined, set: SetSnapshot, list: readonly SnapProposal[]): number {
+  for (const p of list) markSeen(owner, set, p);
+  return list.filter((p) => !updatedSince(readActivity(owner, set.id, p.number), p)).length;
 }
 
 /**

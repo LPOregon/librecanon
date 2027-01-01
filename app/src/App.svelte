@@ -15,6 +15,8 @@
   import {
     accessRefused,
     arrived,
+    checkDay,
+    day,
     hasUnsentComment,
     lastDoc,
     openListAtTop,
@@ -83,8 +85,12 @@
   const snap = $derived($snapshot);
   const r = $derived($route);
 
+  // What a screen works out from a set may hang on what day it is (a hold, the meeting ahead), so once the day turns under a page left open,
+  // its sets are handed over anew, as a record read again hands them.
+  const drawnOn = $derived((void snap, untrack(() => day.get())));
+  const sets = $derived($day === drawnOn ? (snap?.sets ?? []) : (snap?.sets ?? []).map((s) => ({ ...s })));
   // The set for set-scoped routes; null on the picker and unknown routes.
-  const set = $derived(snap && "set" in r ? (snap.sets.find((s) => s.id === r.set) ?? null) : null);
+  const set = $derived("set" in r ? (sets.find((s) => s.id === r.set) ?? null) : null);
   // Which nav tab the current route belongs to.
   const tab = $derived(
     r.kind === "combine"
@@ -224,6 +230,15 @@
     if (!known || barred) return;
     const timer = setInterval(() => inView() && void checkOpenPage(), 60_000);
     return () => clearInterval(timer);
+  });
+  // A page left open past midnight turns its "today" over by itself.
+  $effect(() => {
+    const timer = setInterval(checkDay, 60_000);
+    document.addEventListener("visibilitychange", checkDay);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", checkDay);
+    };
   });
   // A screen that broke is drawn afresh when the reader goes elsewhere.
   let redraw: (() => void) | undefined;

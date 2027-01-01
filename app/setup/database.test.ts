@@ -32,6 +32,31 @@ describe("ensureDatabase", () => {
     expect(writes(w).filter((r) => w.state.requests.indexOf(r) >= n)).toEqual([]); // creates and applies nothing
   });
 
+  const organization = (w: ReturnType<typeof world>) =>
+    w.db("librecanon-acme").prepare("SELECT organization_json AS json FROM instance_settings").get()!["json"];
+
+  it("a new database holds the zone it was given; an existing one keeps its own", async () => {
+    const w = world();
+    const first = await ensureDatabase(w.c, "acme", pkg(), "America/Los_Angeles");
+    expect(first).toEqual({ id: first.id, created: true, timeZone: "America/Los_Angeles" });
+    expect(organization(w)).toBe('{"timeZone":"America/Los_Angeles"}');
+    const n = w.state.requests.length;
+    expect(await ensureDatabase(w.c, "acme", pkg(), "Europe/London")).toEqual({ id: first.id, created: false });
+    expect(writes(w).filter((r) => w.state.requests.indexOf(r) >= n)).toEqual([]);
+    expect(organization(w)).toBe('{"timeZone":"America/Los_Angeles"}');
+  });
+
+  it.each(["Europe/London'); DROP TABLE instance_settings; --", "Mars/Base", "+05:00", "", undefined])(
+    "a zone that is not a named one is not written: %s",
+    async (zone) => {
+      const w = world();
+      const made = await ensureDatabase(w.c, "acme", pkg(), zone);
+      expect(made).toEqual({ id: made.id, created: true });
+      expect(organization(w)).toBe("{}");
+      expect(queries(w).filter((r) => String((r.body as { sql: string }).sql).includes("organization_json = "))).toEqual([]);
+    },
+  );
+
   it("applies the schema in a single request", async () => {
     const w = world();
     await ensureDatabase(w.c, "acme", pkg());

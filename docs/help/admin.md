@@ -61,6 +61,11 @@ Deleting a set keeps its entries.
 Restoring a backup removes no entry: it adds the ones the backup holds that the site lacks, then the restore itself.
 It helps settle an honest dispute. Whoever runs the site's Cloudflare account can still change it.
 
+## Time zone
+**Time zone**, under **Instance settings**, decides which day is today, for everyone, and which day a decision is dated.
+Times of day stay on each reader's own clock, and dates already recorded stay as they are.
+With **Each reader's own**, two people in different places can see different days.
+
 ## Who can read what
 
 **Private** lets only people on the committee's list read the record.

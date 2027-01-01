@@ -9,6 +9,7 @@
   import { loadPrivateActivity } from "../../core/passageClient";
   import { reportTextWaiting } from "../../core/waiting";
   import { freezeEdition, nextEditionSlug, recordChanges, yearEditions, type PublishEditionInput } from "../../core/edition";
+  import { today as currentDay } from "../../core/format";
   import { hashFor } from "../../core/route";
   import { restrictTo, selectionForMerge, type Selection } from "../../core/select";
   import type { EditionDoc, SetSnapshot, Snapshot } from "../../core/snapshot";
@@ -125,7 +126,6 @@
     if (changes) latched = true;
   });
   const blocked = $derived(latched || changes !== null);
-  const localDay = () => new Date().toLocaleDateString("en-CA");
   /** A typed cover note stays: it is in view, and clearing it would lose work. */
   function fitDesignation() {
     designation = fitted(designation, year);
@@ -144,7 +144,7 @@
     fitDesignation();
     reviewed = designation;
     // A dialog can stay open for days; the Worker takes only a day next to its own.
-    today = localDay();
+    today = currentDay();
     reviewRevision = snapshot.revision;
     seen = snapshot;
     seenDay = today;
@@ -175,11 +175,11 @@
     // An open tab does not re-read by itself: without this the first Confirm can be refused for a change made before it opened.
     await refreshSnapshot().catch(() => {});
     opening = false;
-    today = localDay();
+    today = currentDay();
     designation = "draft";
     fitDesignation();
     reviewed = designation;
-    if (!date) date = new Date().toLocaleDateString("sv-SE");
+    if (!date) date = currentDay();
     message = "";
     diagnostics = [];
     reviewRevision = snapshot.revision;
@@ -221,7 +221,7 @@
           diagnostics = result.refusal.problems ?? [];
           // Only these say the record moved on; another 409 (signed in as someone else) has its own words.
           if (result.refusal.error === "stale-preview" || result.refusal.error === "edition-sequence") {
-            today = localDay();
+            today = currentDay();
             let unread = false;
             await refreshSnapshot().catch(() => (unread = true));
             fitDesignation();
@@ -245,8 +245,8 @@
             message = unread ? "Couldn’t refresh the recommended proposals. Reload Reports before confirming." : UNCHANGED;
           } else {
             // A dialog open past midnight, not a wrong clock: the renewed day is what the next Confirm sends.
-            const newDay = result.refusal.error === "bad-date" && today !== localDay();
-            if (newDay) today = localDay();
+            const newDay = result.refusal.error === "bad-date" && today !== currentDay();
+            if (newDay) today = currentDay();
             message = newDay
               ? NEW_DAY
               : result.refusal.error === "edition-too-large"

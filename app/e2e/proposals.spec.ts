@@ -1188,3 +1188,155 @@ test("a heading says a shared passage once, and a narrowed list brings the numbe
   await expect(rowOf(page, "4.0")).toContainText("Also on this passage");
   await expect(page.getByText("All change the same article.")).toHaveCount(0);
 });
+
+/** The static record with the instance in Los Angeles, and these proposals' wording changed once `moved()` says so. */
+async function reworded(page: Page, ids: string[], moved: () => boolean, also: (json: any) => void = () => {}) {
+  await patch(page, (json) => {
+    json.organization = { ...json.organization, timeZone: "America/Los_Angeles" };
+    if (!moved()) return;
+    for (const id of ids) Object.assign(proposal(json, id), { revision: 2, wordingRevision: 2, rewordedAt: "2026-12-09T20:00:00Z" });
+    also(json);
+  });
+}
+/** The first visit to the list records where the reader starts from. */
+async function firstVisit(page: Page) {
+  await page.goto("/#/birthday-party");
+  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).some((k) => /^librecanon:activity:.+:newest$/.test(k)))).toBe(true);
+}
+const MEMBER = { roles: { "birthday-party": "member" } };
+
+test("newly changed wording reads the same to readers in different zones, and turns over at the instance's midnight", async ({
+  browser,
+  baseURL,
+}) => {
+  const reader = async (timezoneId: string, opens: boolean) => {
+    const page = await browser.newPage({ baseURL: baseURL!, timezoneId });
+    // 23:50 on 9 December in Los Angeles, and already the 10th where both readers are.
+    await page.clock.install({ time: new Date("2026-12-10T07:50:00Z") });
+    await signIn(page, MEMBER);
+    let moved = false;
+    await reworded(
+      page,
+      ["6"],
+      () => moved,
+      (json) =>
+        proposal(json, "5").stateHistory.push({ id: "901", event: "held-over", by: "E2E Chair", date: "2026-12-08", to: "2026-12-10" }),
+    );
+    await firstVisit(page);
+    if (opens) {
+      await page.goto("/#/birthday-party/p/6");
+      await expect(page.getByRole("heading", { name: "Nominees must attend their nominating convention" })).toBeVisible();
+      await page.goto("/#/birthday-party");
+    }
+    moved = true;
+    await page.reload();
+    await expect(rowOf(page, "6")).toContainText("Wording changed today");
+    return page;
+  };
+  const london = await reader("Europe/London", true);
+  const tokyo = await reader("Asia/Tokyo", false);
+  const link = (page: Page) => rowOf(page, "6").getByRole("link", { name: /^Wording changed/ });
+
+  await expect(link(london)).toHaveText("Wording changed today");
+  await expect(link(london)).toHaveAttribute("href", "#/birthday-party/p/6?activity=wording");
+  await expect(link(london)).toHaveAttribute("title", "New since you last saw it in this browser");
+  // Nothing unread for one who never opened it: plain words, with the time on their own clock.
+  await expect(link(tokyo)).toHaveCount(0);
+  await expect(rowOf(tokyo, "6").getByTitle("Changed 10 Dec 2026, 05:00")).toHaveText("Wording changed today");
+  const chip = (page: Page) => rowOf(page, "6").locator(".chip", { hasText: "Updated" });
+  for (const page of [london, tokyo]) {
+    await expect(chip(page)).toHaveText("Updated");
+    expect((await rowOf(page, "6").innerText()).match(/wording changed/gi)).toHaveLength(1);
+    await expect(rowOf(page, "5")).toContainText("Held over until 10 Dec 2026");
+    await page.clock.fastForward("15:00");
+    await expect(rowOf(page, "6")).toContainText("Wording changed yesterday");
+    // So does all else that hangs on the day.
+    await expect(rowOf(page, "5")).toContainText("Back on the list since 10 Dec 2026");
+    await page.clock.fastForward("24:00:00");
+    await expect(rowOf(page, "6")).not.toContainText(/Wording changed (today|yesterday)/);
+  }
+  // The day after, what is unread keeps its link; the other reader's chip says it again.
+  await expect(link(london)).toHaveText("Wording changed");
+  await expect(chip(tokyo)).toHaveText("Updated: wording changed");
+  await london.close();
+  await tokyo.close();
+});
+
+test("Mark all as seen marks the rows found and no others, and leaves what is unread", async ({ page }) => {
+  await signIn(page, MEMBER);
+  let moved = false;
+  await reworded(
+    page,
+    ["5", "6", "7"],
+    () => moved,
+    (json) => (proposal(json, "7").comments = [901, 902].map((id) => ({ id, by: "Wren Ashby", body: "Hm." }))),
+  );
+  await firstVisit(page);
+  // Read once with no comments, so that the two that come are new.
+  await page.goto("/#/birthday-party/p/7");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Send meeting notices");
+  await page.goto("/#/birthday-party");
+  moved = true;
+  await page.reload();
+  const updated = (id: string) => rowOf(page, id).locator(".chip", { hasText: "Updated" });
+  const all = page.getByRole("button", { name: /^All \d+$/ });
+  const button = page.getByRole("button", { name: "Mark all as seen", exact: true });
+  const search = page.getByRole("searchbox", { name: "Find a proposal" });
+  await expect(updated("7")).toBeVisible();
+  await search.fill("#7");
+  await expect(button).toHaveCount(0); // only under "Updated"
+  await page.getByRole("button", { name: "Updated 3", exact: true }).click();
+  await expect(page.locator("a.title")).toHaveCount(1);
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".toast")).toHaveText("1 marked as seen.");
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("#7");
+  await expect(all).toHaveAttribute("aria-pressed", "true");
+  await expect(rowOf(page, "7")).toBeVisible();
+  await expect(updated("7")).toHaveCount(0);
+  await expect(rowOf(page, "7").getByRole("link", { name: "2 new comments" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Updated 2", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(updated("5")).toBeVisible();
+  await expect(updated("6")).toBeVisible();
+  await expect(updated("7")).toHaveCount(0);
+});
+
+test("Mark all as seen in one tab clears the list another tab has open", async ({ page, context }) => {
+  const other = await context.newPage();
+  let moved = false;
+  for (const tab of [page, other]) {
+    await signIn(tab, MEMBER);
+    await reworded(tab, ["6", "7"], () => moved);
+  }
+  await firstVisit(page);
+  moved = true;
+  await page.reload();
+  await other.goto("/#/birthday-party");
+  for (const tab of [page, other]) await tab.getByRole("button", { name: "Updated 2", exact: true }).click();
+  await page.getByRole("button", { name: "Mark all as seen", exact: true }).click();
+  await expect(page.locator(".toast")).toHaveText("2 marked as seen.");
+  await expect(other.locator("a.title")).toHaveCount(0);
+  await expect(other.getByRole("button", { name: "Mark all as seen", exact: true })).toHaveCount(0);
+});
+
+test("Mark all as seen claims nothing where the browser cannot keep it", async ({ page }) => {
+  await signIn(page, MEMBER);
+  let moved = false;
+  await reworded(page, ["6", "7"], () => moved);
+  await firstVisit(page);
+  moved = true;
+  await page.reload();
+  const chip = page.getByRole("button", { name: "Updated 2", exact: true });
+  await chip.click();
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException("full", "QuotaExceededError");
+    };
+  });
+  await page.getByRole("button", { name: "Mark all as seen", exact: true }).click();
+  await expect(page.locator(".toast")).toHaveText("Could not save that in this browser.");
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("a.title")).toHaveCount(2);
+});

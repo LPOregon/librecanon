@@ -355,6 +355,7 @@ it("draws a blank in a quoted passage by its label, and tags a comment older tha
       revision: 2,
       wordingRevision: 2,
       revisedAt: "2026-12-12T10:00:00Z",
+      rewordedAt: "2026-12-12T10:00:00Z",
       blanks: { nights: { label: "Nights a guest may stay", candidates: ["30"] } },
     });
     p.comments = [

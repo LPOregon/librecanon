@@ -163,7 +163,7 @@ const propose = async (edits: Edits, parent?: number, over: Record<string, unkno
     PAT,
   );
 /** An edit of #n written on the current base: `edits` apply to its own wording where it has one. */
-const edit = async (number: number, edits: Edits, over: Record<string, unknown> = {}) => {
+const edit = async (number: number, edits: Edits, over: Record<string, unknown> = {}, d?: WriteDeps) => {
   const p = await proposal(number);
   const bases = await textsFor(p.parent_id);
   const mine = await own(p.id);
@@ -173,7 +173,7 @@ const edit = async (number: number, edits: Edits, over: Record<string, unknown> 
     const text = (edits[doc as "bylaws" | "rules"] ?? ((s: string) => s))(was?.text ?? bases.text.get(doc)!);
     return { doc, baseSha: was?.baseSha ?? bases.expected.get(doc)!, text };
   });
-  return call(`/api/proposal/${number}/edit`, { ...draftBody("Move it"), expectedRev: p.current_rev, changes: next, ...over }, PAT);
+  return call(`/api/proposal/${number}/edit`, { ...draftBody("Move it"), expectedRev: p.current_rev, changes: next, ...over }, PAT, d);
 };
 const status = (number: number, over: Record<string, unknown>, as = CHAIR, d?: WriteDeps) =>
   call("/api/status", { set: SET, number, ...over }, as, d);
@@ -189,7 +189,7 @@ const standing = async (number: number) =>
     .first<{ id: number }>())!.id;
 const comment = (number: number, over: Record<string, unknown> = {}, d?: WriteDeps) =>
   call("/api/comment", { set: SET, number, body: "Said so.", ...over }, LEE, d);
-const agree = async (n: number, edits: Edits, over: Record<string, unknown> = {}) => {
+const agree = async (n: number, edits: Edits, over: Record<string, unknown> = {}, d?: WriteDeps) => {
   const p = await proposal(n);
   const bases = await textsFor(p.parent_id);
   const mine = await own(p.id);
@@ -198,7 +198,7 @@ const agree = async (n: number, edits: Edits, over: Record<string, unknown> = {}
     baseSha: bases.expected.get(c.docId)!,
     text: (edits[c.docId as "bylaws" | "rules"] ?? ((s: string) => s))(c.text),
   }));
-  return call(`/api/proposal/${n}/agree`, { set: SET, expectedRev: p.current_rev, changes: next, ...over }, CHAIR);
+  return call(`/api/proposal/${n}/agree`, { set: SET, expectedRev: p.current_rev, changes: next, ...over }, CHAIR, d);
 };
 const IDEA = "0f0b6b1e-3b7a-4f43-9d0c-1a2b3c4d5e6f";
 const uuid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -225,8 +225,8 @@ const suggest = async (number: number, suggestionId: string, replacement: string
     LEE,
   );
 };
-const review = async (number: number, suggestionId: string, action: "accept" | "dismiss") =>
-  call(`/api/wording-suggestions/${suggestionId}/review`, { set: SET, expectedRev: (await proposal(number)).current_rev, action }, PAT);
+const review = async (number: number, suggestionId: string, action: "accept" | "dismiss", d?: WriteDeps) =>
+  call(`/api/wording-suggestions/${suggestionId}/review`, { set: SET, expectedRev: (await proposal(number)).current_rev, action }, PAT, d);
 /** A write no patch covers, done as the bulk writers do: the data and the version move, the body does not. */
 const adopt = async (text: string, doc = "bylaws") => {
   await setDocument(t.db, SET, doc, text);
@@ -373,6 +373,70 @@ describe("each patched write leaves the stored body equal to a fresh assembly", 
     await patched(() => review(1, uuid(3), "dismiss"));
     await patched(() => call(`/api/passage-ideas/${IDEA}/file`, { set: SET, expectedRev: 2, expectedVisibility: "private" }, PAT));
     expect((await expectCurrent()).sets[1]!.proposals.map((p) => p.number)).toEqual([1, 2]);
+  });
+
+  it("rewordedAt is the time of the revision that changed the wording: an edit, an accepted suggestion, agreed wording, a fold", async () => {
+    // Each write has its own time, so that one carried over from another would show.
+    const time = (n: number) => `2026-12-0${n}T12:00:00Z`;
+    const at = (n: number) => deps({ now: () => time(n) });
+    const a = async () => (await expectCurrent()).sets[1]!.proposals.find((p) => p.id === "A")!;
+    /** For the writes no patch covers: the next read assembles, and the mark reads as before. */
+    const unmoved = async (write: () => Promise<Response>, mark: string) => {
+      await ok(await write());
+      await rebuild();
+      expect((await a()).rewordedAt).toBe(mark);
+    };
+    const reasons = { sections: [{ heading: "Justification", text: "Other reasons." }] };
+    expect(await a()).not.toHaveProperty("rewordedAt");
+    await patched(() => edit(1, {}, reasons, at(1)));
+    expect(await a()).not.toHaveProperty("rewordedAt");
+    await patched(() => edit(1, { bylaws: say("Uno.", "Eins.") }, {}, at(2)));
+    expect((await a()).rewordedAt).toBe(time(2));
+    await patched(() => edit(1, {}, { sections: [{ heading: "Justification", text: "Third reasons." }] }, at(3)));
+    expect((await a()).rewordedAt).toBe(time(2));
+    await patched(() => edit(1, { bylaws: say("Eins.", "Uno.") }, {}, at(4))); // back to what was filed
+    expect((await a()).rewordedAt).toBe(time(4));
+    await patched(() => suggest(1, uuid(5), "Un."));
+    await patched(() => review(1, uuid(5), "accept", at(5)));
+    expect((await a()).rewordedAt).toBe(time(5));
+    await patched(() => agree(1, { bylaws: say("Un.", "Ein.") }, {}, at(6)));
+    expect((await a()).rewordedAt).toBe(time(6));
+
+    const rev = async () => (await proposal(1)).current_rev;
+    await unmoved(
+      async () => call("/api/proposal/1/title", { set: SET, expectedRev: await rev(), title: "Put right" }, CHAIR, at(7)),
+      time(6),
+    );
+    await ok(await propose({ rules: say("Beta.", "Bravo.") })); // #2 B
+    await unmoved(() => call("/api/proposal/1/goes-with", { set: SET, add: "B", seen: 0 }, CHAIR, at(7)), time(6));
+    await ok(await propose({ rules: say("Gamma.", "Gam.") })); // #3 C
+    await unmoved(
+      async () => call("/api/proposal/1/alternatives", { set: SET, expectedRev: await rev(), alternatives: ["C"] }, CHAIR, at(7)),
+      time(6),
+    );
+    await adopt(BASE.replace("Eight.", "Ocho."));
+    await rebuild();
+    await unmoved(async () => call("/api/proposal/1/rebase", { set: SET, expectedRev: await rev() }, CHAIR, at(7)), time(6));
+    await patched(() => decide(1, "recommended"));
+    await unmoved(
+      async () => call("/api/proposal/1/condition", { set: SET, expectedRev: await rev(), condition: "If #B." }, CHAIR, at(7)),
+      time(6),
+    );
+  });
+
+  it("rewordedAt follows a blank's choices and a folded amendment", async () => {
+    const time = (n: number) => `2026-12-0${n}T12:00:00Z`;
+    const at = (n: number) => deps({ now: () => time(n) });
+    const a = async () => (await expectCurrent()).sets[1]!.proposals[0]!;
+    const blank = (candidate: string) => ({ blanks: { n: { label: "Number", candidates: [candidate] } } });
+    await patched(() => edit(1, { bylaws: say("Uno.", "[[n]] times.") }, blank("1"), at(1)));
+    await patched(() => edit(1, {}, blank("2"), at(2)));
+    expect((await a()).rewordedAt).toBe(time(2));
+    await ok(await propose({ bylaws: say("Two.", "Dos.") }, 1)); // #2 amends A
+    await patched(() => decide(2, "adopted"));
+    await ok(await call("/api/proposal/2/fold", { set: SET, expectedRev: 1 }, CHAIR, at(3)));
+    await rebuild();
+    expect((await a()).rewordedAt).toBe(time(3));
   });
 
   it("accepting a suggestion is a wording write: the proposal and what amends it", async () => {

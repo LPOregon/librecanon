@@ -1,3 +1,4 @@
+import { timeZone } from "../core/instanceSettings";
 import { additive } from "../updater/policy";
 import { CfError, SetupError, type Cf } from "./cf";
 
@@ -30,8 +31,14 @@ export async function query(c: Cf, dbId: string, sql: string): Promise<any[]> {
   return answer?.[0]?.results ?? [];
 }
 
-/** The database's id; created when absent. A new one gets schema.sql in ONE call that also marks the release's base and steps as applied. */
-export async function ensureDatabase(c: Cf, org: string, pkg: Pkg): Promise<{ id: string; created: boolean }> {
+/** The database's id; created when absent. A new one gets schema.sql in ONE call that also marks the release's base and steps as applied, and
+ * sets `zone` as the instance's time zone if `timeZone` accepts it (`timeZone` in the answer). An existing database is never touched. */
+export async function ensureDatabase(
+  c: Cf,
+  org: string,
+  pkg: Pkg,
+  zone?: string,
+): Promise<{ id: string; created: boolean; timeZone?: string }> {
   const name = dbName(org);
   let db = (await c.list("/d1/database")).find((d) => d.name === name);
   if (!db) db = await c("POST", "/d1/database", { name });
@@ -49,8 +56,15 @@ export async function ensureDatabase(c: Cf, org: string, pkg: Pkg): Promise<{ id
   if (!BASE_ID.test(String(pkg.engine.base)) || !ids.every((i) => typeof i === "string" && SCHEMA_ID.test(i)))
     throw new SetupError(`the package names no database base: ${REINSTALL}`);
   const marks = ids.map((i) => `('${i}', '${nowIso()}')`).join(", ");
-  await query(c, id, `${pkg.schema.trimEnd().replace(/;?$/, ";")}\nINSERT OR IGNORE INTO schema_steps (id, applied_at) VALUES ${marks};`);
-  return { id, created: true };
+  const set = timeZone(zone);
+  // `timeZone` lets no quote through, so the JSON stands in the SQL as it is, like the checked ids above.
+  const zoned = set ? `\nUPDATE instance_settings SET organization_json = '${JSON.stringify({ timeZone: set })}' WHERE id = 1;` : "";
+  await query(
+    c,
+    id,
+    `${pkg.schema.trimEnd().replace(/;?$/, ";")}\nINSERT OR IGNORE INTO schema_steps (id, applied_at) VALUES ${marks};${zoned}`,
+  );
+  return { id, created: true, ...(set && { timeZone: set }) };
 }
 
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/; // a table or column name that is written into SQL

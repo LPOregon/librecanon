@@ -264,6 +264,8 @@ export type SnapProposal = {
   /** When the wording last changed by an edit or a fold (not a rebase); absent if never revised. */
   revisedAt?: string;
   wordingRevision?: number;
+  /** When the wording last changed after filing, by new wording, a fold or an agreed suggestion (SPEC §9); absent when it never has. */
+  rewordedAt?: string;
   /** When an Update last placed this same wording on a newer text (SPEC §5); absent when none has since the wording last changed. */
   restatedAt?: string;
   parentId?: string;
@@ -405,7 +407,7 @@ export type Snapshot = {
   minorityReport: { allowed: boolean; minSigners: number; basis?: string };
   easterEggs: boolean;
   /** `instance_settings.organization_json`: only what the admin set, only the known fields (SPEC §7, §15). */
-  organization?: { name?: string; short?: string; url?: string };
+  organization?: { name?: string; short?: string; url?: string; timeZone?: string };
   /** `instance_settings.branding_json`: title, accent colour (`#rrggbb`), logo (a path on this origin). */
   branding?: { title?: string; accent?: string; logo?: string };
   sets: SetSnapshot[];

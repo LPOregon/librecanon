@@ -17,21 +17,9 @@ export function standingChip(set: SetSnapshot, p: SnapProposal): { chip: string 
   return parent ? { chip: inParentChip(parent), decision: null } : closedChip(set, p);
 }
 
-const REWORDS = ["edit", "fold", "agree"];
-
-/**
- * When the wording last changed, as a time. `revisedAt` also moves when only the reasons were written again, so it is used only where the
- * newest revision is the one that changed the wording; `list`, once read, settles the rest. "unknown": only the list can tell.
- */
-export function rewordedAt(p: SnapProposal, list?: readonly Revision[]): string | undefined | "unknown" {
-  if (p.revisedAt === undefined) return undefined;
-  if (list) return list.findLast((r, i) => i > 0 && !r.same && REWORDS.includes(r.reason))?.date;
-  return p.wordingRevision === (p.wordingFrom ?? p.revision) ? p.revisedAt : "unknown";
-}
-
 /** The tag of a comment written on wording that has changed since (SPEC §9); "" for a later one. */
 export const beforeRewording = (createdAt: string, reworded: string | undefined): string =>
-  reworded && reworded !== "unknown" && createdAt < reworded ? `before the wording changed on ${fmtDate(reworded)}` : "";
+  reworded && createdAt < reworded ? `before the wording changed on ${fmtDate(reworded)}` : "";
 
 /** Whether it has a revision after the one it was filed in: one that is still the filing was neither revised nor followed by another. */
 export const revisedSinceFiling = (p: SnapProposal): boolean =>

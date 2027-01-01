@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { markAllNews, markNews, markRole, markSeen, newsFor, recordStart, roleNotice, updatedWords } from "./news";
+import { markAllNews, markListed, markNews, markRole, markSeen, newsFor, recordStart, roleNotice, updatedWords } from "./news";
 import type { IdeaSummary } from "./passageIdeas";
 import { markIdeaMention, markIdeasRead, readActivity, readIdeaMentions, readSetMarks, updatedSince } from "./proposalActivity";
 import { session } from "./session";
@@ -246,5 +246,49 @@ describe("a comment the chair was waiting for", () => {
     markIdeaMention("me", "s", "one", "2026-12-30T10:00:00Z");
     markIdeasRead("me", "s", "d", "2026-12-30T11:00:00Z", "two");
     expect(all([one, two])).toEqual([]);
+  });
+});
+
+describe("Mark all as seen on the Proposals list", () => {
+  const before = setOf([make("K", 1), make("M", 2), make("R", 3)]);
+  const after = setOf([
+    make("K", 1, { revision: 2, wordingRevision: 2 }),
+    make("M", 2, { comments: [comment(1)] }),
+    make("R", 3, { status: "rec" }),
+  ]);
+  const updated = () => after.proposals.filter((p) => updatedSince(readActivity("me", "s", p.number), p)).map((p) => p.id);
+
+  it("counts the rows that lost their mark, and empties Since your last visit of them", () => {
+    recordStart("me", before, lena);
+    expect(updated()).toEqual(["K", "M", "R"]);
+    expect(markListed("me", after, after.proposals)).toBe(3);
+    expect(updated()).toEqual([]);
+    expect(said(after)).toEqual([]);
+    expect(markListed("me", after, after.proposals)).toBe(3); // another tab had marked them: no failure to report
+  });
+
+  it("marks only the rows given", () => {
+    recordStart("me", before, lena);
+    expect(markListed("me", after, [after.proposals[1]!])).toBe(1);
+    expect(updated()).toEqual(["K", "R"]);
+  });
+
+  it("marks what was seen, so a later change still counts", () => {
+    recordStart("me", before, lena);
+    markListed("me", after, after.proposals);
+    const later = setOf([make("K", 1, { revision: 3, wordingRevision: 3 }), after.proposals[1]!, after.proposals[2]!]);
+    expect(updatedSince(readActivity("me", "s", 1), later.proposals[0]!)).toBe(true);
+  });
+
+  it("claims nothing where the browser cannot keep it", () => {
+    recordStart("me", before, lena);
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: () => {
+        throw new Error("QuotaExceededError");
+      },
+    });
+    expect(markListed("me", after, after.proposals)).toBe(0);
+    expect(updated()).toEqual(["K", "M", "R"]);
   });
 });

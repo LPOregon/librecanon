@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { main, type Io } from "./cli";
 import { fakeCloudflare } from "./fake";
 import { EMAIL, TEAM, pkg } from "./testkit";
@@ -46,13 +46,19 @@ function cli(opts: { outcome?: "deployed" | "rolled back"; updaterRuns?: boolean
 }
 
 describe("librecanon setup", () => {
+  // The computer's zone is what a new site starts on.
+  beforeEach(() => void vi.stubEnv("TZ", "America/Los_Angeles"));
+  afterEach(() => void vi.unstubAllEnvs());
+
   it("runs the parts in order, prints the key exactly once, and a second run says everything is in place", async () => {
     const t = cli();
     expect(await t.run("setup", "--org", "acme", "--admin-name", "Ada")).toBe(0);
     expect(t.err).toEqual([]);
     const parts = t.out.map((l) => l.split(":")[0]);
-    expect(parts.slice(0, 7)).toEqual([
+    expect(t.out[1]).toBe("time zone: America/Los_Angeles (change it in Admin)");
+    expect(parts.slice(0, 8)).toEqual([
       "database",
+      "time zone",
       "access",
       "site",
       expect.stringContaining("Your FINGERPRINT_KEY"),
@@ -94,6 +100,7 @@ describe("librecanon setup", () => {
     expect(await t.run("setup", "--org", "acme", "--admin-name", "Ada")).toBe(0);
     expect(t.err).toEqual([]);
     expect(t.out).toContain("database: created");
+    expect(t.out).toContain("time zone: America/Los_Angeles (change it in Admin)");
     expect(t.out).toContain("waiting for the updater's first run (every five minutes, up to 25 minutes)");
     const live = (name: string) => {
       const s = t.fake.script(name)!;

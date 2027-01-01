@@ -10,8 +10,9 @@
     unseenItems,
     unseenComments,
     updatedSince,
+    REWORDED,
   } from "../../core/proposalActivity";
-  import { recordStart } from "../../core/news";
+  import { markListed, recordStart } from "../../core/news";
   import { minuteDays, minutesDayText } from "../../core/meeting";
   import { itemStands } from "../../core/meetingLine";
   import { mayComment, mayPropose, session } from "../../core/session";
@@ -60,6 +61,7 @@
     UPDATED,
     lastDoc,
     textRoute,
+    day,
   } from "../../core/state";
   import { blankWords } from "../../core/redline";
   import {
@@ -75,6 +77,7 @@
     inParentChip,
     latestRecorded,
     reportItems,
+    rewordedWhen,
     statusCount,
   } from "../../core/proposalView";
   import { isNoChange, NO_CHANGE_ASK, ruleFor } from "../../core/minority";
@@ -237,13 +240,20 @@
     handed = true;
   };
   const clearFilters = () => showAndSearch({ filter: "all", query: "", section: "" });
+  /** The rows as drawn under "Updated"; the search and the article stay. */
+  function markAllSeen() {
+    const n = markListed(owner, set, shown);
+    if (!n) return toaster?.show("Could not save that in this browser.");
+    showAndSearch({ filter: "all" });
+    toaster?.show(`${n} marked as seen.`);
+  }
   // The place Reports prints as "Report item N", said on a row the saved order names.
   const itemNumbers = $derived(reportItems(set));
   const byId = $derived(new Map(set.proposals.map((p) => [p.id, p])));
-  // The reader's own day, as the date fields read it.
-  const today = () => new Date().toLocaleDateString("en-CA");
+  // The instance's day, turned over by itself on a page left open.
+  const onDay = $derived($day);
   // "Next meeting": the agenda a meeting started now would have, and what is held over past it.
-  const meeting = $derived(nextMeeting(set, today(), $snapshot ?? undefined));
+  const meeting = $derived(nextMeeting(set, onDay, $snapshot ?? undefined));
   const laterOf = (from: SnapProposal[]) => meeting.later.filter((x) => from.includes(x.p));
   const toggleFilter = (id: string) => show({ filter: filter === id ? "all" : id });
 
@@ -354,7 +364,7 @@
   // signers, and the meeting's item while its row says so ("Before the committee now", "Just decided"), so a result makes none vanish.
   const aside = $derived(leftOutOfAll(set, (p) => minorityAllowed && asksAdoption(p)));
   const marked = $derived(
-    set.proposals.find((p) => $itemNow?.set === set.id && $itemNow.item === p.id && itemStands(set, p, today()).mark)?.id,
+    set.proposals.find((p) => $itemNow?.set === set.id && $itemNow.item === p.id && itemStands(set, p, onDay).mark)?.id,
   );
   const inAll = (p: SnapProposal): boolean => !aside.has(p.id) || p.id === marked;
   const filtered = (f: string, from = scoped): SnapProposal[] =>
@@ -760,12 +770,13 @@
   {@const withdrawn = isWithdrawn(p)}
   {@const touchedText = placesLine(set.config.documents, docs)}
   {@const mark = behindMark(set, p)}
+  {@const reworded = rewordedWhen(p, onDay)}
   <!-- Its words are in its parent: the chip says so, and nothing else about where it stands (SPEC §5). -->
   {@const takenBy = inParent(set, p)}
   {@const behind = takenBy ? undefined : mark}
   {@const done = closedChip(set, p)}
   {@const held = heldOver(set, p)}
-  {@const holding = heldNow(set, p, today())}
+  {@const holding = heldNow(set, p, onDay)}
   {@const from = carriedFrom(set, p)}
   {@const competing = competingIds(set.proposals, p)}
   <!-- Under its group's own heading, with every one it goes with in a row beside it, the line would only say the heading again. -->
@@ -807,12 +818,20 @@
     <div class="proposal-row-content">
       <a class="title" id={`proposal-row-${p.id}`} href={`#/${set.id}/p/${p.id}`} title={p.title}>{p.title}</a>
       {#if isUpdated(p)}
-        {@const changed = changesSince(set, readActivity(owner, set.id, p.number), p, activityFor(p))}
+        <!-- While the row's mark says the wording changed, the chip does not say it again. -->
+        {@const changed = changesSince(set, readActivity(owner, set.id, p.number), p, activityFor(p)).filter(
+          (w) => !reworded || w !== REWORDED,
+        )}
         <span class="chip" title="Changed since you last saw it in this browser">
           Updated{changed.length ? `: ${changed.join(", ")}` : ""}
         </span>
       {/if}
-      <ProposalActivity set={set.id} id={p.id} {...activityFor(p)} />
+      <ProposalActivity
+        set={set.id}
+        id={p.id}
+        {...activityFor(p)}
+        reworded={reworded ? { when: reworded, at: p.rewordedAt! } : undefined}
+      />
     </div>
     <!-- The status everything starts in says nothing in a list, so it draws no chip. A closed one's chip is its outcome, never gold. -->
     {#if done}
@@ -842,9 +861,7 @@
       {:else if p.minorityReport && minorityAllowed}<span class="item">
           Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a>
         </span>{/if}
-      {#if $itemNow?.set === set.id && $itemNow.item === p.id}{@const mark = itemStands(set, p, today()).mark}{#if mark}<strong
-            class="item"
-          >
+      {#if $itemNow?.set === set.id && $itemNow.item === p.id}{@const mark = itemStands(set, p, onDay).mark}{#if mark}<strong class="item">
             {mark}
           </strong>{/if}{/if}
       {#if itemNumbers.has(p.id)}<span class="item">Report item {itemNumbers.get(p.id)}</span>{/if}
@@ -1066,6 +1083,7 @@
           .join(", ")}.
       </span>
       <button type="button" class="btn is-plain" onclick={clearFilters}>Clear filters</button>
+      {#if filter === UPDATED}<button type="button" class="btn is-plain" onclick={markAllSeen}>Mark all as seen</button>{/if}
     </p>
   {/if}
 

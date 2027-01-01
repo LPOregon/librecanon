@@ -100,7 +100,7 @@ test("an author's save names the revision its competing versions are of, while t
   expect(await save(related)).toMatchObject({ expectedRev: 3 });
 });
 
-test("agreed wording is dated on the chair's own day, never left to the Worker's UTC one", async () => {
+test("agreed wording is dated on the instance's day, never left to the Worker's UTC one", async () => {
   const [path, body] = await sent(draft({ mode: "agree" }), "agree", parent);
   expect(path).toBe("/api/proposal/7/agree");
   expect(body["date"]).toBe(new Date().toLocaleDateString("en-CA"));

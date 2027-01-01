@@ -210,8 +210,10 @@ test("nothing is spliced into SQL beyond the reviewed list", () => {
 // All are module constants, fragments written in the file, names from `TABLES` or schema.sql, numbers, or lists of `?` placeholders
 // (`exec(url.pathname)` is a regular expression's `exec`, and `testdb.ts`, `testkit.ts` and `setup/fake.ts` serve tests; `sample.gen.ts` runs
 // the lines of fixtures/lived-in.sql when the hosted sample is built).
+// `setup/database.ts` also splices the installer's time zone into a new database: `timeZone()` lets through only letters, digits and _ + - /.
 const REVIEWED: Record<string, Record<string, number>> = {
   "setup/database.ts": {
+    "JSON.stringify({ timeZone: set })": 1,
     base: 2,
     "exec(schema)": 1,
     id: 1,
@@ -222,6 +224,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     'pkg.schema.trimEnd().replace(/;?$/, ";")': 1,
     t: 10,
     "tables.map((t) => `'${t}'`).join(\", \")": 1,
+    zoned: 1,
   },
   "setup/fake.ts": {
     "exec(sql)": 1,
@@ -418,9 +421,10 @@ const REVIEWED: Record<string, Record<string, number>> = {
   "worker/snapshot.ts": {
     RESTATED_AT: 1,
     REVISED_AT: 1,
+    REWORDED_AT: 1,
     SERVED: 2,
     WORDING_FROM: 1,
-    WORDING_REV: 2,
+    WORDING_REV: 3,
     "prepare(q)": 1,
   },
   "worker/status.ts": {

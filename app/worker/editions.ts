@@ -102,7 +102,7 @@ export async function publishEdition({ db, member, body, now }: Ctx): Promise<Re
   if (!request) return refuse(400, "bad-request");
   const { set, expectedRevision, slug, title, designation } = request;
   if (member.roles[set] !== "chair") return refuse(403, "forbidden");
-  // The chair's own day, as in the year's close: it settles what is still held over and whether the meeting is ahead.
+  // The instance's day as the chair's browser sends it, as in the year's close: it settles what is still held over and whether the meeting is ahead.
   const today = callerDay(body["today"], now);
   if (today === undefined) return badDate();
 

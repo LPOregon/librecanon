@@ -1,6 +1,7 @@
 // Framework-neutral app state: nanostores atoms, read through `$atom` in Svelte. This module never imports Svelte.
 // The snapshot is the Worker's `GET /api/snapshot`; a write is followed by `refreshSnapshot()`, never by patching it by hand.
 import { atom } from "nanostores";
+import { setZone, today } from "./format";
 import { noteVersion } from "./passageUpdates";
 import { hashFor, parseHash, screenOf, type Route } from "./route";
 import type { Selection } from "./select";
@@ -9,6 +10,14 @@ import { SnapshotRefused } from "./snapshotRefused";
 
 export const route = atom<Route>({ kind: "picker" });
 export const snapshot = atom<Snapshot | null>(null);
+/** Today's date in the instance's zone, for what a page left open must change by itself at midnight. */
+export const day = atom(today());
+export const checkDay = (): void => day.set(today());
+// The first to hear of a new record, so the zone is set before any screen draws from it.
+snapshot.subscribe((held) => {
+  setZone(held?.organization?.timeZone);
+  checkDay();
+});
 /** Each ruleset's last accepted Proposals/Combined selection, so other screens (Text, Proposal) can carry it; the route owns the live value (SPEC §8). */
 export const remembered = atom<Record<string, Selection>>({});
 

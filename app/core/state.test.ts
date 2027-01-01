@@ -733,3 +733,24 @@ it("names the document last read in a link to Text, and none when it is the firs
   expect(textRoute("s", { s: "b" })).toEqual({ kind: "text", set: "s", doc: "b" });
   expect(textRoute("s", { s: undefined, other: "b" })).toEqual({ kind: "text", set: "s" });
 });
+
+describe("the day", () => {
+  afterEach(() => vi.useRealTimers());
+
+  it("follows the record's zone before any screen hears of the record, and turns over when asked", async () => {
+    vi.useFakeTimers({ now: new Date("2026-12-10T03:40:00Z") });
+    vi.resetModules();
+    const state = await import("./state");
+    const { fmtDate } = await import("./format");
+    const drawn: string[] = [];
+    state.snapshot.listen(() => void drawn.push(fmtDate("2026-12-10T03:40:00Z")));
+    state.snapshot.set({ ...fixture(1), organization: { timeZone: "America/Los_Angeles" } });
+    expect([drawn, state.day.get()]).toEqual([["9 Dec 2026"], "2026-12-09"]);
+    vi.setSystemTime(new Date("2026-12-10T08:00:00Z"));
+    state.checkDay();
+    expect(state.day.get()).toBe("2026-12-10");
+    state.snapshot.set({ ...fixture(2), organization: { timeZone: "Pacific/Kiritimati" } });
+    expect(state.day.get()).toBe("2026-12-10");
+    expect(drawn[1]).toBe("10 Dec 2026");
+  });
+});

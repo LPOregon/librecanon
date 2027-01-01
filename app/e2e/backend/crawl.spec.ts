@@ -1598,6 +1598,60 @@ livedIn("11 · a new proposal's default title says the action and the section", 
   );
 });
 
+/** A date followed by a time of day: on the reader's own clock, so the only thing two zones may say differently. */
+const TIMED = /\b\d{1,2}\s[A-Z][a-z]{2,3}\s\d{4}(?:,|\sat)\s\d{1,2}:\d{2}\b/g;
+
+// Only Larkspur has a time zone. Its #AD was reworded on 28 December; at the crawl's pinned moment that is today in Los Angeles, and would be
+// yesterday on London's own calendar (SPEC §5 Dates).
+const larkspur: typeof rule = (title, defect, body) =>
+  STATE === STATES["larkspur-closed-2028"] ? rule(title, defect, body) : test.skip(title, () => {});
+larkspur(
+  "29 · with the instance's time zone set, a page reads the same from Los Angeles and from London, but for times of day",
+  undefined,
+  async ({ browser, request }) => {
+    test.setTimeout(600_000);
+    const read = (timezoneId: string) =>
+      as(
+        browser,
+        request,
+        "chair",
+        async (page) => {
+          const screens: Record<string, string> = {};
+          const keep = async (screen: string) => {
+            await unfold(page);
+            screens[screen] = await page.locator("body").innerText();
+          };
+          await keep("Proposals, All");
+          // The closed year's list is where its decisions are read: 2028 has nothing decided and still open, so no "Decided" list.
+          const cycle = page.getByRole("combobox", { name: "Cycle" });
+          await cycle.selectOption({ label: "2027" });
+          await settle(page);
+          await keep("Proposals, 2027");
+          await cycle.selectOption({ label: "2028 (current)" });
+          for (const [screen, hash] of [
+            ["Proposal #AC", `${SET}/p/AC`],
+            ["Proposal #AD", `${SET}/p/AD`],
+            ["Text", `${SET}/text`],
+          ] as const) {
+            await go(page, hash);
+            await keep(screen);
+          }
+          return screens;
+        },
+        { timezoneId },
+      );
+    const west = await read("America/Los_Angeles");
+    const east = await read("Europe/London");
+    const differ = Object.keys(west).flatMap((screen) => {
+      const [a, b] = [west, east].map((screens) => screens[screen]!.replace(TIMED, "").split("\n"));
+      const at = Array.from({ length: Math.max(a!.length, b!.length) }).findIndex((_, i) => a![i] !== b![i]);
+      return at < 0 ? [] : [`${screen}: Los Angeles reads “${a![at] ?? ""}”, London “${b![at] ?? ""}”`];
+    });
+    const marks = west["Proposals, All"]!.match(/Wording changed today/g)?.length ?? 0;
+    none([...differ, ...(marks === 1 ? [] : [`Proposals, All says “Wording changed today” ${marks} times, not once`])]);
+  },
+);
+
 // Last of the rules: it writes, and each run starts from a fresh database (retries are off in the config for this reason).
 livedIn(
   "2b · a decision and its reconsideration, recorded where the local day differs from the UTC day, carry the same local day",

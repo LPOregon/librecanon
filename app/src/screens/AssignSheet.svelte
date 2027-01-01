@@ -1,6 +1,7 @@
 <script lang="ts">
   // The chair gives an open proposal that no one on the committee is the author of to a member (SPEC §5).
   import { loadRoster, refusalText, type Person, type WriteRequest } from "../../core/client";
+  import { today } from "../../core/format";
   import type { SetSnapshot, SnapProposal } from "../../core/snapshot";
   import ChoicePicker from "../ChoicePicker.svelte";
   import Sheet from "../Sheet.svelte";
@@ -51,7 +52,7 @@
     if (!person || number !== proposal.number) return;
     shown = false;
     void act(`Assigned to ${person.name}.`, (post) =>
-      post(`/api/proposal/${number}/assign`, { set: set.id, to: person.id, date: new Date().toLocaleDateString("en-CA") }),
+      post(`/api/proposal/${number}/assign`, { set: set.id, to: person.id, date: today() }),
     );
   };
 </script>

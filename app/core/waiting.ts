@@ -222,7 +222,7 @@ export function waitingRows(
     /** The open document's adopted-text comments, placed on today's text where they can be. */
     ideas: readonly IdeaSummary[];
     seen: Parameters<typeof waitingFor>[4];
-    /** The reader's own day, YYYY-MM-DD. */
+    /** The instance's day, YYYY-MM-DD. */
     today: string;
     suggestions?: readonly SuggestionRow[];
     left?: (number: number) => readonly (string | number)[] | undefined;

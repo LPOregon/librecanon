@@ -200,6 +200,7 @@ function proposal(p: SnapProposal): SnapProposal {
     ...(p.wordingFrom !== undefined && { wordingFrom: p.wordingFrom }),
     ...(p.wordingRevision !== undefined && { wordingRevision: p.wordingRevision }),
     ...(p.revisedAt !== undefined && { revisedAt: p.revisedAt }),
+    ...(p.rewordedAt !== undefined && { rewordedAt: p.rewordedAt }),
     ...(p.restatedAt !== undefined && { restatedAt: p.restatedAt }),
     ...(p.parentId !== undefined && { parentId: p.parentId }),
     depth: p.depth,
@@ -304,6 +305,7 @@ export function redactSnapshot(s: Snapshot): Snapshot {
         ...(s.organization.name !== undefined && { name: s.organization.name }),
         ...(s.organization.short !== undefined && { short: s.organization.short }),
         ...(s.organization.url !== undefined && { url: s.organization.url }),
+        ...(s.organization.timeZone !== undefined && { timeZone: s.organization.timeZone }),
       },
     }),
     ...(s.branding !== undefined && {

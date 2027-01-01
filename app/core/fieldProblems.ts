@@ -12,6 +12,7 @@ const SETTINGS: Record<string, [id: string, reason: string]> = {
   "organization.name": ["org-name", ONE_LINE(100)],
   "organization.short": ["org-short", ONE_LINE(20)],
   "organization.url": ["org-url", "Use a full web address starting with https:// (or http://), with no username or password."],
+  "organization.timeZone": ["org-zone", "Choose a time zone from the list."],
   "branding.title": ["brand-title", ONE_LINE(100)],
   "branding.accent": ["brand-accent", "Use a colour written as # and six digits, such as #fed000."],
   "branding.logo": ["brand-logo", "Use a path on this site, such as /logo.svg (not under /api/)."],

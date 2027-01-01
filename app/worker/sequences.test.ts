@@ -1373,6 +1373,7 @@ const settings = (pick: number) =>
       visibility: ["private", "redacted", "public"][pick % 3],
       confirmOpen: true,
       minorityReport: { allowed: (pick >> 4) % 3 > 0, minSigners: 1 },
+      organization: { name: "Mini Party", ...(pick % 2 && { timeZone: "America/Los_Angeles" }) },
     };
     await send(m, "settings", [{ as: chairEmail, label: "change the settings", path: "/api/admin/settings", body }], 0);
   });

@@ -111,8 +111,10 @@ async function run(argv: string[], io: Io): Promise<number> {
   if (!releases) throw new SetupError("this package names no place to read releases from");
   if (!RELEASE_URL.test(releases)) throw new SetupError("the release address must be an https address ending in /");
   await checkSetupToken(c);
-  const db = await ensureDatabase(c, org, pkg);
+  // A new site starts on this computer's time zone; ensureDatabase leaves an existing one as it is.
+  const db = await ensureDatabase(c, org, pkg, Intl.DateTimeFormat().resolvedOptions().timeZone);
   say(`database: ${db.created ? "created" : "in place"}`);
+  if (db.timeZone) say(`time zone: ${db.timeZone} (change it in Admin)`);
   const access = await ensureAccess(c, org, { email, visibility, hostname: v.hostname });
   say(`access: https://${access.host}`);
   const site = siteName(org);

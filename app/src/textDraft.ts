@@ -1,4 +1,5 @@
 // The change typed on the Text screen: its copy in this browser, and the write that files it (SPEC §9, §20).
+import { today } from "../core/format";
 import { draftKey, editChanges, newChanges, stillWorded } from "../core/edit/draft";
 import { autoTitle } from "../core/autoTitle";
 import { reasonHeading, reasonInto, titled, typedText, typedTitle } from "../core/edit/inline";
@@ -190,7 +191,7 @@ export function filing(set: SetSnapshot, d: TextDraft, how: How, p?: SnapProposa
     const baseSha = await sha256Hex(d.adopted);
     const changes = (await editChanges(set, p, edited)).map((c) => (c.doc === d.doc ? { ...c, baseSha } : c));
     const head = { set: set.id, expectedVisibility: seen, expectedRev: d.target.revision };
-    if (how === "agree") return post(`/api/proposal/${p.number}/agree`, { ...head, changes, date: new Date().toLocaleDateString("en-CA") });
+    if (how === "agree") return post(`/api/proposal/${p.number}/agree`, { ...head, changes, date: today() });
     // The save writes back the competing versions this browser holds, so it names the revision they are of, while that reads the same.
     return post(`/api/proposal/${p.number}/edit`, {
       ...head,

@@ -1,14 +1,5 @@
 import { expect, it } from "vitest";
-import {
-  beforeRewording,
-  formBarred,
-  meetable,
-  reasonsBy,
-  revisedSinceFiling,
-  rewordedAt,
-  standingChip,
-  wasAssigned,
-} from "./proposalPage";
+import { beforeRewording, formBarred, meetable, reasonsBy, revisedSinceFiling, standingChip, wasAssigned } from "./proposalPage";
 import { ANONYMOUS } from "./redact";
 import type { Revision } from "./revisions";
 import type { SetSnapshot, SnapProposal } from "./snapshot";
@@ -62,18 +53,11 @@ it("gives an amendment whose words are in its parent, and a closed proposal, a c
   expect(standingChip(setOf(closed), closed)).toEqual({ chip: "Failed", decision: null });
 });
 
-it("tags a comment written before the wording last changed, and not for new reasons alone", () => {
-  const revisedAt = "2026-12-12T10:00:00Z";
-  expect(rewordedAt(p())).toBeUndefined();
-  expect(rewordedAt(p({ revision: 2, wordingRevision: 2, revisedAt }))).toBe(revisedAt);
-  expect(rewordedAt(p({ revision: 3, wordingFrom: 2, wordingRevision: 2, revisedAt }))).toBe(revisedAt); // only related since
-  expect(rewordedAt(p({ revision: 3, wordingRevision: 2, revisedAt }))).toBe("unknown");
-  const list = [row(1, "propose"), row(2, "agree"), row(3, "edit", { same: true }), row(4, "rebase")];
-  expect(rewordedAt(p({ revision: 4, wordingRevision: 2, revisedAt }), list)).toBe(list[1]!.date);
-  expect(rewordedAt(p({ revision: 3, revisedAt }), [row(1, "propose"), row(3, "edit", { same: true })])).toBeUndefined();
-  expect(beforeRewording("2026-12-11T10:00:00Z", revisedAt)).toBe("before the wording changed on 12 Dec 2026");
-  expect(beforeRewording("2026-12-13T10:00:00Z", revisedAt)).toBe("");
-  expect(beforeRewording("2026-12-11T10:00:00Z", "unknown")).toBe("");
+it("tags a comment written before the wording last changed", () => {
+  const reworded = "2026-12-12T10:00:00Z";
+  expect(beforeRewording("2026-12-11T10:00:00Z", reworded)).toBe("before the wording changed on 12 Dec 2026");
+  expect(beforeRewording("2026-12-13T10:00:00Z", reworded)).toBe("");
+  expect(beforeRewording("2026-12-11T10:00:00Z", undefined)).toBe("");
 });
 
 it("says whose reasons they are after an assignment, until the new author edits, and names nobody where names are hidden", () => {

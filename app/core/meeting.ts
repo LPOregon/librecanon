@@ -1,7 +1,7 @@
 // The meeting (SPEC §5): its agenda and its minutes, read from the record. The browser keeps only where the chair is. Pure.
 import { boundWording, isDecided, mannerText, placedInPackage, standingDecision, tallyWords } from "./decision";
 import { applyEdits, ownParent } from "./edit/draft";
-import { fmtDate } from "./format";
+import { dayOf, fmtDate } from "./format";
 import { ruleFor, waitingForSigners } from "./minority";
 import { plainLine } from "./outline";
 import { wentWith } from "./proposalActivity";
@@ -316,7 +316,7 @@ type Span = {
 export const minutesOf = (set: SetSnapshot, m: Meeting): string[] =>
   linesOf(set, { has: (e) => inMeeting(m, e.id), sees: (e) => Number(e.id) <= (m.until ?? Infinity), day: false }).map((x) => x.text);
 
-const onDay = (day: string) => (e: Stamp) => e.date?.slice(0, 10) === day;
+const onDay = (day: string) => (e: Stamp) => e.date !== undefined && dayOf(e.date) === day;
 
 /** One day's list, made from the record for whoever keeps it: no meeting need have been started. */
 export const minutesOn = (set: SetSnapshot, day: string): string[] => dayLines(set, day).map((x) => x.text);
@@ -338,7 +338,7 @@ export function minuteDays(set: SetSnapshot, proposals: readonly SnapProposal[])
     ];
     for (const e of events) {
       if (!e.date) continue;
-      const day = e.date.slice(0, 10);
+      const day = dayOf(e.date);
       days.set(day, (days.get(day) ?? new Set()).add(p));
     }
   }
@@ -391,7 +391,7 @@ function linesOf(set: SetSnapshot, { has, sees, day }: Span, among: readonly Sna
     for (const e of decisions) {
       // Reopened on another day: a day's list must not pass it off as what stands.
       const later = day ? p.statusHistory.find((x) => x.reconsiders === e.id) : undefined;
-      const tail = later?.date ? `; reopened ${fmtDate(later.date.slice(0, 10))}` : "";
+      const tail = later?.date ? `; reopened ${fmtDate(later.date)}` : "";
       add(e.id, `${result(e)}${fold && e === decisions.at(-1) ? `; folded into #${p.parentId}` : ""}${tail}`);
     }
     // Adopted before the meeting and folded in it.
@@ -407,7 +407,7 @@ function linesOf(set: SetSnapshot, { has, sees, day }: Span, among: readonly Sna
       // the date, and a misclick put right on a later day says so: whoever copied that day has a result that no longer exists.
       let before = was ? `was ${result(was)}, ` : "";
       if (was && !here) {
-        const on = day && was.date ? ` on ${fmtDate(was.date.slice(0, 10))}` : "";
+        const on = day && was.date ? ` on ${fmtDate(was.date)}` : "";
         before = day ? `was ${result(was)}${on && result(was).includes(",") ? "," : ""}${on}, ` : `${before}at an earlier meeting, `;
       }
       const slip = e.note === IN_ERROR;

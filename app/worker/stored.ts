@@ -668,8 +668,12 @@ export const wordingPatch =
     }))
       own.set(`${path}.${key}`, value);
     own.set(`${path}.wordingFrom`, undefined); // this revision is the first that reads as it does
-    // New wording ends "restated" (`RESTATED_AT`), by the test WORDING_REV makes.
-    if (moved || JSON.stringify(draft.blanks) !== String(self["blanks_json"])) own.set(`${path}.restatedAt`, undefined);
+    // New wording ends "restated" (`RESTATED_AT`) and dates the rewording (`REWORDED_AT`), by the test WORDING_REV makes. `now` is the
+    // revision's `created_at`.
+    if (moved || JSON.stringify(draft.blanks) !== String(self["blanks_json"])) {
+      own.set(`${path}.restatedAt`, undefined);
+      own.set(`${path}.rewordedAt`, now);
+    }
     const out = [
       // The assembler's own subqueries, asked again now that the revision is in.
       change(

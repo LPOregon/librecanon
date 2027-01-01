@@ -1326,3 +1326,30 @@ test("adopted already, one that no longer fits has no Fold in and the proposal s
   await expect(step(page, "2")).toContainText("#1 is adopted but no longer fits #2 as #2 now reads. Reopen it first.");
   await expect(step(page, "2").getByRole("button")).toHaveCount(0);
 });
+
+// #219: the day a chair records is the instance's, whatever the chair's own zone (SPEC §5 Dates).
+test("two chairs in different zones record the instance's day for the same moment", async ({ browser }) => {
+  for (const timezoneId of ["Europe/London", "America/Los_Angeles"]) {
+    const context = await browser.newContext({ timezoneId });
+    const page = await context.newPage();
+    await page.clock.setFixedTime(new Date("2026-12-10T03:40:00Z")); // 03:40 on 10 Dec in London, 19:40 on 9 Dec in Los Angeles
+    await patch(page, (json) => {
+      json.organization = { ...json.organization, timeZone: "America/Los_Angeles" };
+      voteOpen(json, "2");
+    });
+    const sent = await mockWrites(page);
+    await openNote(page, "1");
+    await button(page, "1", "Open the vote").click();
+    await expect(page.getByText("The vote on #1 is open. Its wording is frozen until you record the result.")).toBeVisible();
+    expect(statuses(sent)).toEqual([
+      { set: "birthday-party", number: 1, event: "consider", expectedRev: 1, date: "2026-12-09", reopens: [] },
+    ]);
+    await note(page, "2").locator(".note-head").click();
+    await button(page, "2", "Recommended").click();
+    await expect(step(page, "2").getByLabel("Decided on")).toHaveValue("2026-12-09");
+    await button(page, "2", "By consensus").click();
+    await expect.poll(() => statuses(sent).length).toBe(2);
+    expect(statuses(sent)[1]).toMatchObject({ status: "recommended", date: "2026-12-09" });
+    await context.close();
+  }
+});

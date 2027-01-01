@@ -2,6 +2,7 @@
      this browser runs none. It keeps what Text's own button keeps: a change not sent, and a list for the minutes not copied. -->
 <script lang="ts">
   import { tick } from "svelte";
+  import { today } from "../core/format";
   import { minutesOf, minutesText, readMeeting } from "../core/meeting";
   import { hashFor, type Route } from "../core/route";
   import { session } from "../core/session";
@@ -43,7 +44,7 @@
       if (uncopied && !cleared) return stop("list");
       textDraft.set(null);
       hiddenChanges.set({ ...hiddenChanges.get(), [set.id]: [] });
-      keepMeeting(key, newMeeting(set, new Date().toLocaleDateString("en-CA"), item));
+      keepMeeting(key, newMeeting(set, today(), item));
     }
     stopped = null;
     navigate(text);

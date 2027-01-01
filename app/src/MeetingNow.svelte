@@ -4,6 +4,7 @@
   import { loadMeetingItem } from "../core/client";
   import { isDecided } from "../core/decision";
   import { changesIn, otherDocument } from "../core/docLabel";
+  import { today } from "../core/format";
   import { readMeeting } from "../core/meeting";
   import { decidedOn, itemRoute, itemStands } from "../core/meetingLine";
   import { meetingOn } from "../core/passageUpdates";
@@ -72,8 +73,8 @@
   const p = $derived(set.proposals.find((x) => x.id === item));
   const href = $derived(p ? hashFor(itemRoute(set, p.id)) : "");
   const shown = $derived(asks && !!p);
-  const stands = $derived(p ? itemStands(set, p, new Date().toLocaleDateString("en-CA")) : null);
-  const decided = $derived(shown ? decidedOn(set, new Date().toLocaleDateString("en-CA")) : 0);
+  const stands = $derived(p ? itemStands(set, p, today()) : null);
+  const decided = $derived(shown ? decidedOn(set, today()) : 0);
   // The link opens the Decided filter, which lists every day's.
   const allDecided = $derived(decided ? set.proposals.filter((x) => x.state === "open" && isDecided(set, x)).length : 0);
   // Which document it is in, in a set with more than one: a title alone often does not say.

@@ -5,7 +5,7 @@ import type { SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
 
 export type NextMeeting = { items: SnapProposal[]; later: Array<{ p: SnapProposal; to: string; note?: string | undefined }> };
 
-/** `items`: the bar's agenda in its order. `later`: held over to a later day and not on it, the soonest first. `today`: the reader's day. */
+/** `items`: the bar's agenda in its order. `later`: held over to a later day and not on it, the soonest first. `today`: the instance's day. */
 export function nextMeeting(set: SetSnapshot, today: string, snap?: Snapshot): NextMeeting {
   const byId = new Map(set.proposals.map((p) => [p.id, p]));
   const items = agendaOf(set, today, snap).map((id) => byId.get(id)!);

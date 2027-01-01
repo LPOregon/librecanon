@@ -42,7 +42,7 @@
   import { behindMark } from "../../core/select";
   import { behindCount } from "../../core/updateAll";
   import { sha256Hex } from "../../core/hash";
-  import { DOT, fmtDate } from "../../core/format";
+  import { DOT, fmtDate, today } from "../../core/format";
   import ImportResult from "../ImportResult.svelte";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
@@ -88,7 +88,6 @@
 
   // Admin mounts this twice (textOnly and the whole term): each says its own results and has its own ids.
   const AREA = untrack(() => (textOnly ? "adopted-text" : "new-term"));
-  const today = () => new Date().toLocaleDateString("en-CA"); // the admin's calendar day, never the Worker's UTC one
   const MAX_ADOPTED = 500; // the Worker refuses a longer front-matter value
   // Before the cycle closes, a reload starts again from the restore-point backup.
   let ownBackup = $state(false);

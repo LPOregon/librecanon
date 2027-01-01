@@ -117,6 +117,16 @@ describe("what it changes", () => {
     expect((await row())!["organization_json"]).toBe('{"url":"http://mini.example.org/"}');
   });
 
+  it("keeps the instance's time zone, last of the organization's fields", async () => {
+    await settings({ organization: { timeZone: "America/Los_Angeles", name: "Mini Party" } });
+    expect((await row())!["organization_json"]).toBe('{"name":"Mini Party","timeZone":"America/Los_Angeles"}');
+    for (const timeZone of ["+05:00", "", "Mars/Base", "America/Los Angeles", "UTC'", `America/${"a".repeat(64)}`, 5])
+      expect([timeZone, await json(await settings({ organization: { timeZone } }))]).toEqual([
+        timeZone,
+        { error: "invalid-settings", problems: ["organization.timeZone is not valid"] },
+      ]);
+  });
+
   it("names the field that is wrong, so a refused save says why", async () => {
     const res = await settings({ organization: { name: "Mini", url: "javascript:alert(1)" } });
     expect([res.status, await json(res)]).toEqual([400, { error: "invalid-settings", problems: ["organization.url is not valid"] }]);
@@ -178,11 +188,16 @@ describe("what it changes", () => {
   });
 
   it("is served by GET /api/snapshot, redacted instances included, which keeps them (they name an organization, not a person)", async () => {
-    await settings({ visibility: "redacted", confirmOpen: true, organization: { name: "Mini Party" }, branding: { accent: "#1a2b3c" } });
+    await settings({
+      visibility: "redacted",
+      confirmOpen: true,
+      organization: { name: "Mini Party", timeZone: "UTC" },
+      branding: { accent: "#1a2b3c" },
+    });
     const res = await handleRead(new Request("https://example.org/api/snapshot"), deps());
     expect(await json(res!)).toMatchObject({
       visibility: "redacted",
-      organization: { name: "Mini Party" },
+      organization: { name: "Mini Party", timeZone: "UTC" },
       branding: { accent: "#1a2b3c" },
     });
   });

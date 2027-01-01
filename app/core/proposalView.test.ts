@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import {
   amendmentsLine,
   clashTail,
@@ -8,6 +8,7 @@ import {
   decidedTitle,
   eligibleStatuses,
   heldOver,
+  rewordedWhen,
   ballotLabel,
   histMeta,
   heldFrom,
@@ -34,6 +35,7 @@ import {
   shownCarried,
 } from "./proposalView";
 import { ANONYMOUS } from "./redact";
+import { setZone } from "./format";
 import { editsOf } from "./merge/difflib";
 import { splitlines } from "./merge/merge";
 import type { SnapProposal } from "./snapshot";
@@ -613,4 +615,29 @@ test("a carried proposal's origin gives the reason of the hold that stood, as a 
   expect(heldFrom("Carried forward from #21 (S), 2027: Not reached")).toBe("");
   expect(heldFrom("Carried forward from #21 (S), 2027: Held over with the reason “Counsel”")).toBe("Held over with the reason “Counsel”.");
   expect(heldFrom(undefined)).toBe("");
+});
+
+describe("rewordedWhen", () => {
+  const at = (rewordedAt?: string) => ({ rewordedAt }) as unknown as SnapProposal;
+  afterEach(() => setZone());
+
+  test("today, yesterday, then nothing; and nothing for wording never changed", () => {
+    setZone("UTC");
+    expect(rewordedWhen(at("2026-12-09T19:42:00Z"), "2026-12-09")).toBe("today");
+    expect(rewordedWhen(at("2026-12-09T19:42:00Z"), "2026-12-10")).toBe("yesterday");
+    expect(rewordedWhen(at("2026-12-09T19:42:00Z"), "2026-12-11")).toBeNull();
+    expect(rewordedWhen(at(), "2026-12-09")).toBeNull();
+  });
+
+  test("a change dated ahead of the reader's own day reads as today", () => {
+    setZone("UTC");
+    expect(rewordedWhen(at("2026-12-10T00:01:00Z"), "2026-12-09")).toBe("today");
+  });
+
+  test("midnight is the instance's, not UTC's", () => {
+    setZone("America/Los_Angeles");
+    expect(rewordedWhen(at("2026-12-10T03:40:00Z"), "2026-12-09")).toBe("today");
+    expect(rewordedWhen(at("2026-12-10T07:59:00Z"), "2026-12-10")).toBe("yesterday");
+    expect(rewordedWhen(at("2026-12-10T08:01:00Z"), "2026-12-10")).toBe("today");
+  });
 });

@@ -15,6 +15,7 @@
     type ArchiveSummary,
     type BackupDownload,
   } from "../../core/backupTransfer";
+  import { today } from "../../core/format";
   import { session } from "../../core/session";
   import { snapshot } from "../../core/state";
   import Sheet from "../Sheet.svelte";
@@ -75,7 +76,7 @@
       const attempt = async () =>
         packageBackup
           ? await packageBackup(await openBackupDownload(signal), signal)
-          : { blob: await downloadBackup(signal), filename: "librecanon-backup-" + new Date().toLocaleDateString("en-CA") + ".json.gz" };
+          : { blob: await downloadBackup(signal), filename: "librecanon-backup-" + today() + ".json.gz" };
       // Someone else's write cancels an export: on a busy evening one more run by itself usually gets through (SPEC §7).
       const archive = await attempt().catch((e: unknown) => {
         if (current() && e instanceof BackupRefused && e.refusal.error === "backup-version-changed") return attempt();

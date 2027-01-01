@@ -386,6 +386,64 @@ describe("a proposal", () => {
     expect(await restated()).toBeUndefined();
   });
 
+  describe("rewordedAt", () => {
+    const TWO = BASE.replace("one year", "two years");
+    const at = (rev: number) => `2026-11-16T00:00:${String(rev).padStart(2, "0")}Z`;
+    type Over = { sections?: Array<{ heading: string; text: string }>; title?: string; condition?: string; alternatives?: string[] };
+    const add = async (
+      rev: number,
+      text: string,
+      reason = "edit",
+      over: Over = {},
+      blanks?: Parameters<typeof addProposal>[1]["blanks"],
+    ) => {
+      const baseShas = reason === "rebase" ? { bylaws: "a-newer-text" } : undefined;
+      await addProposal(t.db, { id: "A", number: 1, rev, changes: { bylaws: text }, baseShas, blanks, ...over });
+      await t.db.prepare("UPDATE proposal_revisions SET reason = ? WHERE proposal_id = 'A' AND rev = ?").bind(reason, rev).run();
+    };
+    const proposal = async () => (await snap()).sets[0]!.proposals[0]!;
+
+    it("is absent after filing, and set by an edit, a fold and agreed wording, changed back included", async () => {
+      await withSet();
+      await add(1, edited, "create");
+      expect(await proposal()).not.toHaveProperty("rewordedAt");
+      await add(2, TWO);
+      expect((await proposal()).rewordedAt).toBe(at(2));
+      await add(3, edited); // back to the words it was filed with
+      expect((await proposal()).rewordedAt).toBe(at(3));
+      await add(4, TWO, "fold");
+      expect((await proposal()).rewordedAt).toBe(at(4));
+      await add(5, edited, "agree");
+      expect((await proposal()).rewordedAt).toBe(at(5));
+      await add(6, edited, "edit", {}, { n: { label: "Number", candidates: ["1"] } }); // a blank's choices are wording
+      expect((await proposal()).rewordedAt).toBe(at(6));
+    });
+
+    it("is not moved by new reasons, a new title, a new Depends on line, competing versions or an Update", async () => {
+      await withSet();
+      await add(1, edited, "create");
+      await add(2, TWO);
+      await add(3, TWO, "edit", { sections: [{ heading: "Justification", text: "Other reasons." }] });
+      await add(4, TWO, "title", { title: "Another title" });
+      await add(5, TWO, "condition", { condition: "Only if #B is adopted." });
+      await add(6, TWO, "relate", { alternatives: ["B"] });
+      await add(7, TWO, "rebase");
+      const p = await proposal();
+      expect(p.rewordedAt).toBe(at(2));
+      expect(p.restatedAt).toBe(at(7));
+    });
+
+    it("says nothing of wording changed before filing (SPEC §20)", async () => {
+      await withSet();
+      await add(1, edited, "create");
+      await add(2, TWO);
+      await t.db.prepare("UPDATE proposals SET filed_rev = 2 WHERE id = 'A'").run();
+      expect(await proposal()).not.toHaveProperty("rewordedAt");
+      await add(3, edited);
+      expect((await proposal()).rewordedAt).toBe(at(3));
+    });
+  });
+
   describe("bound wording", () => {
     const TWO = BASE.replace("one year", "two years");
     const decide = (proposal: string, boundRev: number | null, kind = "status") =>

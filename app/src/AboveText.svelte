@@ -8,7 +8,7 @@
   import type { IdeaSummary } from "../core/passageIdeas";
   import { changesIn, otherDocument } from "../core/docLabel";
   import { activityChanged, markActivity, markIdeaMention, readActivity, readIdeaMentions, readSetMarks } from "../core/proposalActivity";
-  import { DOT } from "../core/format";
+  import { DOT, today } from "../core/format";
   import { hashFor } from "../core/route";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import { LIST_VIEW, NEXT_CALL, patchListView } from "../core/state";
@@ -84,7 +84,7 @@
       people: people ?? [],
       ideas,
       seen: { mentions: (number) => readActivity(owner, set.id, number).mentions, ideas: readIdeaMentions(owner, set.id) },
-      today: new Date().toLocaleDateString("en-CA"),
+      today: today(),
       suggestions: [...(suggestions ?? [])].flatMap(([number, list]) =>
         list.map(({ id, ...row }) => ({ ...row, number, suggestionId: id })),
       ),

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { fingerprint } from "../core/members";
+import { dayOf } from "../core/format";
 import { sha256Hex as sha } from "../core/hash";
 import { openBackupDownload, restoreBackup } from "../core/backupTransfer";
 import { packageCycleArchive, type CycleArchive } from "../core/newTerm";
@@ -465,6 +466,19 @@ describe("new-term: what a close records", () => {
     expect((await close(await body({ date: yesterday }))).status).toBe(201);
     const receipt = (await one<{ receipt: string }>("SELECT new_term_json AS receipt FROM sets WHERE id = 'mini'")).receipt;
     expect(JSON.parse(receipt).report).toContain("## Held over");
+  });
+
+  it("dates what the closing report says of a comment by the instance's day, and leaves no zone behind", async () => {
+    await t.db.prepare("UPDATE instance_settings SET organization_json = ?").bind('{"timeZone":"Pacific/Kiritimati"}').run();
+    await t.db
+      .prepare(
+        "INSERT INTO comments (set_id, proposal_id, author_name, body, created_at) VALUES ('mini', 'B', 'Ann', 'Late.', '2026-12-09T20:00:00Z')",
+      )
+      .run();
+    expect((await close(await body())).status).toBe(201);
+    const receipt = (await one<{ receipt: string }>("SELECT new_term_json AS receipt FROM sets WHERE id = 'mini'")).receipt;
+    expect(JSON.parse(receipt).report).toContain("Comment by Ann — 10 Dec 2026");
+    expect(dayOf("2026-12-09T12:00:00Z")).toBe("2026-12-09");
   });
 
   it("records a close with no open proposals and keeps its withdrawn rows out of the next archive", async () => {

@@ -11,6 +11,9 @@ describe("settingsFieldErrors", () => {
     ).toEqual(["brand-accent", "min-signers", "org-url"]);
     expect(settingsFieldErrors(["branding.accent is not valid"])["brand-accent"]).toMatch(/#fed000/);
   });
+  it("places a refused time zone on its picker", () => {
+    expect(settingsFieldErrors(["organization.timeZone is not valid"])).toEqual({ "org-zone": "Choose a time zone from the list." });
+  });
   it("leaves out a problem that names no field of the form", () => {
     expect(settingsFieldErrors(["visibility is not valid", "organization is not valid", "body is not valid"])).toEqual({});
   });

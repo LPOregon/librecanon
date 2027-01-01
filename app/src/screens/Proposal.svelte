@@ -87,7 +87,7 @@
   import EditPopover from "./EditPopover.svelte";
   import Chooser from "./Chooser.svelte";
   import { ensureWorkerSession, mayComment, mayPropose, notOnList, session } from "../../core/session";
-  import { DOT, fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, nextStepLine, unbroken } from "../../core/format";
+  import { DOT, fmtDate, fmtDateTime, fmtLocalDate, fmtRelative, nextStepLine, today as todaysDate, unbroken } from "../../core/format";
   import { mergeEdits, splitlines, type Edit } from "../../core/merge/merge";
   import { editsOf } from "../../core/merge/difflib";
   import Redline from "../Redline.svelte";
@@ -131,7 +131,7 @@
   import { heldText, loadFiled, loadRevisions } from "../../core/filedWording";
   import { markSeen } from "../../core/news";
   import { passageMates, sharedStanding } from "../../core/passageMates";
-  import { beforeRewording, meetable, reasonsBy, revisedSinceFiling, rewordedAt, standingChip, wasAssigned } from "../../core/proposalPage";
+  import { beforeRewording, meetable, reasonsBy, revisedSinceFiling, standingChip, wasAssigned } from "../../core/proposalPage";
   import { draftsLine, revisionRows, type Revision } from "../../core/revisions";
   import { sameWords } from "../../core/sameWords";
   import { titleWarning } from "../../core/titleWarning";
@@ -445,9 +445,7 @@
   const waits = $derived(p ? waitsFor(set, p, { name: $session?.name, mayPropose: proposing, redacted }) : "");
   const statusDef = (sid: string) => set.config.statuses.find((x) => x.id === sid);
   /** What the chair's bar being on it makes of it, in the members' line's own words. */
-  const meetingMark = $derived(
-    p && $itemNow?.set === set.id && $itemNow.item === p.id ? itemStands(set, p, new Date().toLocaleDateString("en-CA")).mark : null,
-  );
+  const meetingMark = $derived(p && $itemNow?.set === set.id && $itemNow.item === p.id ? itemStands(set, p, todaysDate()).mark : null);
   /** Location line: same expressions as the Proposals row, for this one proposal. */
   const today = $derived(p ? passagesToday(set, p) : []);
   const touchedText = $derived(
@@ -1092,7 +1090,7 @@
     revisionsFailed = false;
     sinceTitle = [];
   });
-  const reworded = $derived(p && rewordedAt(p, known));
+  const reworded = $derived(p?.rewordedAt);
   // New wording can arrive while the page is being read: say so then. One's own save is marked read as it is made, so it says nothing.
   let opened = $state.raw<{ page: string; rev: number }>();
   const changedHere = $derived(!!p && opened?.page === pageOf && wordingRev > opened.rev && (!owner || wordingNew));
@@ -1106,12 +1104,7 @@
   const checksTitle = $derived(
     p?.state === "open" && !p.minorityReport && (offers.has("title") || isChair || (isAuthor && !redacted) || ownDraft),
   );
-  const needsRevisions = $derived(
-    !!p &&
-      liveRecord &&
-      revisedSinceFiling(p) &&
-      (checksTitle || (wasAssigned(p) && !redacted) || (reworded === "unknown" && p.comments.length > 0)),
-  );
+  const needsRevisions = $derived(!!p && liveRecord && revisedSinceFiling(p) && (checksTitle || (wasAssigned(p) && !redacted)));
   // A new revision while the page is open makes a loaded list stale: read again where it is used, else dropped.
   $effect(() => {
     const at = pageAt;

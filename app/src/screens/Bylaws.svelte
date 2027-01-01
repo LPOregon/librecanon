@@ -18,7 +18,7 @@
     type Standing,
   } from "../../core/edit/inline";
   import { isDecided } from "../../core/decision";
-  import { cutText, DOT, fmtLocalDate, unbroken } from "../../core/format";
+  import { cutText, DOT, fmtLocalDate, unbroken, today } from "../../core/format";
   import { addedAt, cardPlace, HEADING, shownUnits, textBlocks, tocOf } from "../../core/outline";
   import { groupHunks } from "../../core/redline";
   import { hashFor } from "../../core/route";
@@ -61,6 +61,7 @@
     refreshSnapshot,
     lastDoc,
     route,
+    day,
   } from "../../core/state";
   import { adoptedNote } from "../../core/documentChanges";
   import { adoptedDocx } from "../../core/adoptedDocx";
@@ -850,7 +851,7 @@
         set: set.id,
         action,
         expectedRev: p.revision,
-        date: new Date().toLocaleDateString("en-CA"),
+        date: today(),
       }),
     );
     const done = action === "withdraw" ? `#${p.id} withdrawn. You can restore it from “Yours” in this cycle.` : `#${p.id} restored.`;
@@ -1016,7 +1017,7 @@
   };
   // A meeting ended today says so again when its list comes up or goes, in case End's own send was lost (SPEC §5).
   // An older list says nothing: the set's one line may by now be another chair's.
-  const endedToday = $derived(kept?.until !== undefined && kept.day === new Date().toLocaleDateString("en-CA"));
+  const endedToday = $derived(kept?.until !== undefined && kept.day === $day);
   // Whether it came up ended, not ended here: End sends for itself.
   const cameUpEnded = $derived(endedToday && kept !== null && endedHere !== ends(kept));
   $effect(() => {
@@ -1084,7 +1085,7 @@
       askStart = null;
       textDraft.set(null);
       unhide([...storedHidden()]);
-      keep(newMeeting(set, new Date().toLocaleDateString("en-CA")));
+      keep(newMeeting(set, today()));
     }
     await toBar();
   }

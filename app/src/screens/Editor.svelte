@@ -1,5 +1,5 @@
 <script module lang="ts">
-  import { DOT, cutText } from "../../core/format";
+  import { DOT, cutText, today } from "../../core/format";
   import { atom } from "nanostores";
   import type { Seed } from "../../core/edit/selection";
   import { savedAsSent, type PassageRecord } from "../../core/passageIdeas";
@@ -1386,7 +1386,7 @@
   let agreeNote = $state("");
   /** In the preview: the chair's, and one typed before recording had to wait stays in view. */
   const titleShown = $derived(canRecord || (isChair && titleTyped));
-  let agreeDate = $state(new Date().toLocaleDateString("en-CA"));
+  let agreeDate = $state(today());
   let sheetOpen = $state(true);
   let confirmDiscard = $state(false);
   // Drafts are deleted only on a decision to discard (or when there is nothing typed): a close that was not asked about keeps them.
@@ -2706,7 +2706,7 @@
             title: title.trim(),
             ...(Object.keys(metaBlanks).length > 0 && { blanks: metaBlanks }),
             ...(agreeNote.trim() && { note: agreeNote.trim() }),
-            date: agreeDate.trim() || new Date().toLocaleDateString("en-CA"), // never the Worker's UTC day
+            date: agreeDate.trim() || today(), // never the Worker's UTC day
             ...(open.agree?.suggestion &&
               passages.some((p) => p.kind === "wording" && p.text !== null && p.text !== p.initial) && {
                 suggestionId: open.agree.suggestion.suggestionId,
@@ -4014,7 +4014,7 @@
       <label class="field">
         Date agreed<input
           type="date"
-          max={new Date().toLocaleDateString("en-CA")}
+          max={today()}
           value={agreeDate}
           readonly={busy || !canRecord}
           oninput={(e) => (agreeDate = e.currentTarget.value)}

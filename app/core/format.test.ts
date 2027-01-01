@@ -1,5 +1,59 @@
-import { describe, expect, it } from "vitest";
-import { DOT, fmtDate, fmtDateTime, fmtRelative, recordHeader, unbroken, upcomingConvention, goToLine, nextStepLine } from "./format";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+  addDays,
+  dayOf,
+  DOT,
+  fmtDate,
+  fmtDateTime,
+  fmtLocalDate,
+  fmtRelative,
+  fmtTime,
+  recordHeader,
+  setZone,
+  today,
+  unbroken,
+  upcomingConvention,
+  goToLine,
+  nextStepLine,
+} from "./format";
+
+afterEach(() => setZone());
+
+describe("the instance's zone", () => {
+  const evening = "2026-12-10T03:40:00Z"; // 9 Dec, 19:40 in Los Angeles
+  it("decides which day a moment falls on, everywhere a bare date is made from a time", () => {
+    setZone("America/Los_Angeles");
+    expect(dayOf(evening)).toBe("2026-12-09");
+    expect(dayOf(new Date(evening))).toBe("2026-12-09");
+    expect([fmtDate(evening), fmtLocalDate(evening)]).toEqual(["9 Dec 2026", "9 Dec 2026"]);
+    setZone("Pacific/Kiritimati");
+    expect(dayOf(evening)).toBe("2026-12-10");
+    setZone("Etc/GMT+12");
+    expect(dayOf(evening)).toBe("2026-12-09");
+  });
+  it("leaves a time of day on the reader's clock, and a calendar date as it is", () => {
+    const own = [fmtLocalDate(evening, true), fmtTime(evening)];
+    setZone("Pacific/Kiritimati");
+    expect([fmtLocalDate(evening, true), fmtTime(evening)]).toEqual(own);
+    expect(own[1]).toMatch(/^\d\d:\d\d$/);
+    setZone("America/Los_Angeles");
+    expect([dayOf("2026-11-08"), fmtDate("2026-11-08"), fmtLocalDate("2026-11-08")]).toEqual(["2026-11-08", "8 Nov 2026", "2026-11-08"]);
+  });
+  it("is the reader's own where none is set, or where this browser does not know it", () => {
+    const own = dayOf(evening);
+    const d = new Date(evening);
+    expect(own).toBe(`2026-12-${String(d.getDate()).padStart(2, "0")}`);
+    setZone("America/Los_Angeles");
+    expect(() => setZone("Mars/Base")).not.toThrow();
+    expect(dayOf(evening)).toBe(own);
+    expect(today()).toMatch(/^\d{4}-\d\d-\d\d$/);
+  });
+  it("counts days across a clock change and a year's end", () => {
+    setZone("America/Los_Angeles");
+    expect(addDays("2026-03-08", 1)).toBe("2026-03-09");
+    expect(addDays("2027-01-01", -1)).toBe("2026-12-31");
+  });
+});
 
 describe("fmtDate", () => {
   it("prints a date-time as day, short month, year", () => {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { refusalText, saveWrite } from "../../core/client";
+  import { today } from "../../core/format";
   import { orderedTops, orderToKeep, textOrder } from "../../core/meeting";
   import { session } from "../../core/session";
   import type { SetSnapshot } from "../../core/snapshot";
@@ -11,7 +12,6 @@
   // The chair of the set or an admin orders what is still to decide (SPEC §5, Agenda); the Worker refuses anyone else.
   let { set }: { set: SetSnapshot } = $props();
   const may = $derived($session?.admin === true || $session?.roles[set.id] === "chair");
-  const today = () => new Date().toLocaleDateString("en-CA");
   const current = $derived(orderedTops(set, today(), $snapshot ?? undefined));
   const titles = $derived(new Map(set.proposals.map((p) => [p.id, p.title])));
   const amending = $derived(new Map(current.map(({ id, before }) => [id, before])));

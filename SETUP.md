@@ -28,7 +28,7 @@ It then asks for the first admin's email address (the input is not shown): the a
 
 It is safe to repeat: every part checks what is already there and changes nothing that is in place. It prints one line per part, in this order:
 
-1. **database**: creates the D1 database `librecanon-mycommittee` and applies the schema.
+1. **database**: creates the D1 database `librecanon-mycommittee` and applies the schema. A new site takes this computer's time zone, printed as `time zone: America/Los_Angeles (change it in Admin)`.
 2. **access**: creates the Cloudflare Access application with emailed one-time codes (turning One-time PIN on for the account if needed) and one sign-in policy for this instance only, and prints the instance's address.
 3. **site**: creates the Worker `librecanon-mycommittee` with its bindings and variables, holding a placeholder until the first release is installed.
 4. **key**: sets `FINGERPRINT_KEY` and adds the first admin (the email address is turned into a fingerprint and is never stored there). The key is shown **once**, on a line starting `Your FINGERPRINT_KEY`:

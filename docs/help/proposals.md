@@ -53,6 +53,7 @@ A number in "Also on this passage" with nothing after it is still to be decided.
 **Decided** lists what the committee has decided in the cycle shown, each proposal and amendment under the date of its own decision, newest first.
 For whoever keeps the minutes, anyone on the committee has **Copy for the minutes** under each date: what was decided that day and how, wording agreed, and what was held over and why, whether or not a meeting was started. Once something is decided, a day with nothing decided but something held over has its date too. Others, and a list narrowed by a search or an article, have **Copy short list** instead.
 **Updated** lists the proposals that changed since you last saw them in this browser; opening one takes it off this list.
+**Mark all as seen**, beside **Clear filters**, takes every row listed there off at once; new comments and wording stay marked until you read them.
 Press **/** to go to the search box.
 
 ## Selecting and printing
@@ -81,5 +82,8 @@ Passage comments, suggested wording not yet filed, earlier drafts, and committee
 Everything else follows the site's setting: **Private** (only people on the committee's list), **Public** (anyone, names included), or **Redacted** (anyone; the names of authors, commenters, voters, signers, and recorders are hidden from signed-in members too, except on passage comments and suggested wording).
 
 ## Marks and selection
-On a row, the **Updated** mark goes when you open the proposal; new comments and wording stay marked until you read them.
+On a row, the **Updated** mark is yours alone: the proposal changed since you last saw it in this browser.
+It goes when you open the proposal or choose **Mark all as seen**; new comments and wording stay marked until you read them.
+**Wording changed today** and **Wording changed yesterday** are the same for everybody, whether or not you have seen the change, and go by themselves after the second day.
+Where you had read the wording before it changed, the words are a link to the change.
 The chair's **Select recommended** ticks the open proposals the committee has recommended. It is off while there are none to select.

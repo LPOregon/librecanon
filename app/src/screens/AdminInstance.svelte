@@ -3,7 +3,9 @@
   import { untrack, type Snippet } from "svelte";
   import { OPENING, VISIBILITY, visibilityRank } from "../../core/admin";
   import { settingsFieldErrors } from "../../core/fieldProblems";
+  import { knownZone } from "../../core/format";
   import { snapshot } from "../../core/state";
+  import ChoicePicker from "../ChoicePicker.svelte";
   import type { AdminContext } from "./adminContext";
 
   let {
@@ -24,6 +26,10 @@
     },
     public: { label: "Public", says: "Anyone can read everything, names included." },
   } as const;
+  // Names some browsers take but list only under the city's older one.
+  const RENAMED = ["America/Nuuk", "Asia/Ho_Chi_Minh", "Asia/Kathmandu", "Asia/Kolkata", "Asia/Yangon", "Europe/Kyiv"].filter(knownZone);
+  // An older browser has no list: the form still opens, with these.
+  const ZONES = ["UTC", ...new Set([...(Intl.supportedValuesOf?.("timeZone") ?? []), ...RENAMED].sort())];
 
   // Instance settings (SPEC §15). Opening the visibility needs the admin's explicit word: it cannot be taken back.
   let visibility = $state<string>("private");
@@ -32,6 +38,7 @@
   let orgName = $state("");
   let orgShort = $state("");
   let orgUrl = $state("");
+  let orgZone = $state("");
   let brandTitle = $state("");
   let brandAccent = $state("");
   let brandLogo = $state("");
@@ -48,6 +55,7 @@
       orgName,
       orgShort,
       orgUrl,
+      orgZone,
       brandTitle,
       brandAccent,
       brandLogo,
@@ -72,6 +80,7 @@
     orgName = now.organization?.name ?? "";
     orgShort = now.organization?.short ?? "";
     orgUrl = now.organization?.url ?? "";
+    orgZone = now.organization?.timeZone ?? "";
     brandTitle = now.branding?.title ?? "";
     brandAccent = now.branding?.accent ?? "";
     brandLogo = now.branding?.logo ?? "";
@@ -87,6 +96,15 @@
       if (typed() === filled) fillSettings();
     });
   });
+  // The stored zone is offered even if this browser's list lacks it, so a save cannot drop it.
+  const zones = $derived(
+    [...new Set([...ZONES, $snapshot?.organization?.timeZone ?? "", orgZone])].filter(Boolean).map((z) => ({ value: z, label: z })),
+  );
+  /** A picker fires no `change` of its own: this one takes a refusal's mark off, as typing in the other fields does. */
+  function chooseZone(value: string) {
+    orgZone = value;
+    document.getElementById("org-zone")?.dispatchEvent(new Event("change", { bubbles: true }));
+  }
   const opening = $derived(!!$snapshot && visibilityRank(visibility) > visibilityRank($snapshot.visibility));
   const clean = <T extends Record<string, string>>(o: T) =>
     Object.fromEntries(
@@ -104,7 +122,7 @@
           visibility,
           ...(opening && { confirmOpen }),
           easterEggs,
-          organization: clean({ name: orgName, short: orgShort, url: orgUrl }),
+          organization: clean({ name: orgName, short: orgShort, url: orgUrl, timeZone: orgZone }),
           branding: clean({ title: brandTitle, accent: brandAccent, logo: brandLogo }),
           minorityReport: { allowed: minAllowed, minSigners: Number(minSigners) || 1, ...(minBasis.trim() && { basis: minBasis.trim() }) },
         }),
@@ -176,6 +194,16 @@
         placeholder="https://"
       />{@render why("org-url")}
     </label>
+    <ChoicePicker
+      label="Time zone"
+      searchLabel="Find a time zone"
+      attrs={ctx.fa("org-zone")}
+      value={orgZone}
+      options={[{ value: "", label: "Each reader's own", pinned: true }, ...zones]}
+      onChoose={chooseZone}
+    >
+      {@render why("org-zone")}
+    </ChoicePicker>
     <label class="field">
       Site title <input
         class="input"

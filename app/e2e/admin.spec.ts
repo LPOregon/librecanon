@@ -658,6 +658,79 @@ test("the settings form shows what the record says after a save, so an old value
   await expect(page.getByLabel("Organization name")).toHaveValue("");
 });
 
+test("the instance's time zone is chosen, saved, kept over a reload and cleared", async ({ page }) => {
+  await signIn(page, admin);
+  // The record keeps what was last sent, as the Worker would: the whole organization object.
+  let organization: { timeZone?: string } | undefined;
+  await patch(page, (snapshot) => {
+    if (organization) snapshot.organization = organization;
+  });
+  const sent: Array<{ organization: { timeZone?: string }; shown: { organization: { timeZone?: string } } }> = [];
+  await page.route("**/api/admin/settings", async (route) => {
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    organization = body.organization;
+    await route.fulfill({ status: 201, json: { ok: true, dataVersion: 2 } });
+  });
+  await page.goto("/#/admin");
+  const picker = page.getByRole("button", { name: /^Time zone/ });
+  const dialog = page.getByRole("dialog", { name: "Time zone" });
+  const save = page.getByRole("button", { name: "Save settings" });
+  await expect(picker).toHaveAccessibleName("Time zone Each reader's own");
+
+  await picker.click();
+  await dialog.getByLabel("Find a time zone").fill("los angeles");
+  await dialog.getByRole("button", { name: "America/Los_Angeles", exact: true }).click();
+  await expect(picker).toHaveAccessibleName("Time zone America/Los_Angeles");
+  await save.click();
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+  expect(sent[0]!.organization.timeZone).toBe("America/Los_Angeles");
+
+  await page.reload();
+  await expect(picker).toHaveAccessibleName("Time zone America/Los_Angeles");
+  await save.click();
+  await expect.poll(() => sent.length).toBe(2);
+  // A save that never touched the zone keeps it, and says it was filled from it.
+  expect(sent[1]!.organization.timeZone).toBe("America/Los_Angeles");
+  expect(sent[1]!.shown.organization.timeZone).toBe("America/Los_Angeles");
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+
+  await picker.click();
+  await dialog.getByRole("button", { name: "Each reader's own" }).click();
+  await expect(picker).toHaveAccessibleName("Time zone Each reader's own");
+  await save.click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(sent[2]!.organization).not.toHaveProperty("timeZone");
+  expect(sent[2]!.shown.organization.timeZone).toBe("America/Los_Angeles");
+  await expect(page.getByRole("status")).toContainText("Settings saved.");
+  await page.reload();
+  await expect(picker).toHaveAccessibleName("Time zone Each reader's own");
+});
+
+test("Admin opens in a browser that has no list of time zones", async ({ page }) => {
+  await page.addInitScript(() => delete (Intl as any).supportedValuesOf);
+  await signIn(page, admin);
+  await page.goto("/#/admin");
+  await page.getByRole("button", { name: /^Time zone/ }).click();
+  await expect(page.getByRole("dialog", { name: "Time zone" }).getByRole("button", { name: "UTC", exact: true })).toBeVisible();
+});
+
+test("a refused time zone marks the picker, says why, takes focus, and clears when another is chosen", async ({ page }) => {
+  await signIn(page, admin);
+  await mockWrites(page, [
+    { path: "/api/admin/settings", status: 400, json: { error: "invalid-settings", problems: ["organization.timeZone is not valid"] } },
+  ]);
+  await page.goto("/#/admin");
+  const picker = page.getByRole("button", { name: /^Time zone/ });
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(picker).toHaveAttribute("aria-invalid", "true");
+  await expect(picker).toBeFocused();
+  await expect(picker).toHaveAccessibleDescription("Choose a time zone from the list.");
+  await picker.click();
+  await page.getByRole("dialog", { name: "Time zone" }).getByRole("button", { name: "UTC", exact: true }).click();
+  await expect(picker).not.toHaveAttribute("aria-invalid", "true");
+});
+
 test("a backup file cannot confirm opening the instance on the admin's behalf", async ({ page }) => {
   await signIn(page, admin);
   const sent = await mockRestore(page);

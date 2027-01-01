@@ -301,7 +301,7 @@ describe("restore", { timeout: 60_000 }, () => {
     await build();
     await t.db
       .prepare(
-        'UPDATE instance_settings SET visibility = \'redacted\', easter_eggs = 0, organization_json = \'{"name":"Mini"}\', branding_json = \'{"title":"T"}\', minority_report_json = \'{"allowed":false,"minSigners":3}\'',
+        'UPDATE instance_settings SET visibility = \'redacted\', easter_eggs = 0, organization_json = \'{"name":"Mini","timeZone":"America/Los_Angeles"}\', branding_json = \'{"title":"T"}\', minority_report_json = \'{"allowed":false,"minSigners":3}\'',
       )
       .run();
     const archive = await exported();
@@ -315,7 +315,7 @@ describe("restore", { timeout: 60_000 }, () => {
     expect(row).toEqual({
       visibility: "redacted",
       easter_eggs: 0,
-      organization_json: '{"name":"Mini"}',
+      organization_json: '{"name":"Mini","timeZone":"America/Los_Angeles"}',
       branding_json: '{"title":"T"}',
       minority_report_json: '{"allowed":false,"minSigners":3}',
     });

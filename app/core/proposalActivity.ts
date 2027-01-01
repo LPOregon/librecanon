@@ -187,12 +187,14 @@ export function updatedSince(seen: Seen, p: Pick<SnapProposal, "revision" | "sta
   return seen.visit !== undefined && JSON.stringify(seen.visit) !== JSON.stringify(visitByOthers(seen, p));
 }
 export const RESTATED = "restated on the new text";
+/** Left out of a row's "Updated" chip while the row says so itself (SPEC §9). */
+export const REWORDED = "wording changed";
 /**
  * What a newer revision did, in the reader's words (SPEC §5): only one that changed the wording says so. An Update restates the same change
  * on a newer text; another writes the reasons again; what is left is a title or the competing versions, which copy the rest.
  */
 function revisionWords(p: SnapProposal, seen: number): string {
-  if ((p.wordingRevision ?? p.revision) > seen) return "wording changed";
+  if ((p.wordingRevision ?? p.revision) > seen) return REWORDED;
   if ((p.wordingFrom ?? p.revision) <= seen) return "title, Depends on line or competing versions changed";
   return p.restatedAt !== undefined && p.restatedAt > (p.revisedAt ?? "") ? RESTATED : "reasons changed";
 }

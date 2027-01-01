@@ -7,6 +7,7 @@
   import { loadRoster, refusalText, type Person, type WriteRequest } from "../../core/client";
   import { countOf, otherSide, rollTally, standingDecision, tallyWords } from "../../core/decision";
   import { listed } from "../../core/edit/inline";
+  import { today } from "../../core/format";
   import { goesWithLine, lastTie, tiedTogether } from "../../core/goesWith";
   import { loadSuggestionActivity } from "../../core/passageClient";
   import { conditionWords } from "../../core/passageMates";
@@ -54,8 +55,6 @@
   let stAbs = $state("");
   // The count's fields say what is wrong once the person has begun on them (not on a sheet that has just opened).
   let countTouched = $state(false);
-  /** Today's date as the person's own calendar has it (the Worker accepts a day ahead of UTC for this). */
-  const today = () => new Date().toLocaleDateString("en-CA");
   // What the Worker accepts too, so a date it would refuse is never sent: it names the field here instead of closing the sheet on a bare refusal.
   const dateError = $derived(stDate === "" ? null : dateProblem(stDate, today()));
   const dateInvalid = $derived(dateError !== null);

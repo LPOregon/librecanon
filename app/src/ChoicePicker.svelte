@@ -6,6 +6,8 @@
 </script>
 
 <script lang="ts" generics="T extends string | number">
+  import type { Snippet } from "svelte";
+  import type { HTMLButtonAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
   import Sheet from "./Sheet.svelte";
 
@@ -19,6 +21,8 @@
     onChoose,
     nativeForShortList = false,
     compact = false,
+    attrs,
+    children,
   }: {
     label: string;
     searchLabel: string;
@@ -29,6 +33,10 @@
     onChoose: (value: T) => void;
     nativeForShortList?: boolean;
     compact?: boolean;
+    /** For the button that opens the list (an id, a refusal's mark); not for a native list. */
+    attrs?: HTMLButtonAttributes;
+    /** Stands under that button, inside the field (a refusal's reason); not for a native list. */
+    children?: Snippet;
   } = $props();
 
   let open = $state(false);
@@ -144,6 +152,7 @@
   <div class:field={!compact} class:compact class="picker">
     {#if !compact}<span>{label}</span>{/if}
     <button
+      {...attrs}
       class="btn trigger"
       type="button"
       aria-label={`${label} ${current}`}
@@ -157,6 +166,7 @@
     >
       <span>{current}</span><Icon name="down" />
     </button>
+    {@render children?.()}
   </div>
   <Sheet bind:open title={label}>
     <label class="field">
