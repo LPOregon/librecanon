@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { citedElsewhere, citingWords, ownEdits, refsIn, unitsTouched } from "./citations";
+import { citedElsewhere, citesOf, citingWords, ownEdits, refsIn, unitsTouched } from "./citations";
 import { articlesTouched, articleToken, placeOf } from "./compute";
 import { splitlines, type Edit } from "./merge/merge";
 import type { SetSnapshot, Snapshot } from "./snapshot";
@@ -214,5 +214,17 @@ describe("citingWords", () => {
     const began = performance.now();
     words(`Article I ${"[".repeat(20000)}${"_".repeat(20000)}${"*".repeat(20000)}`);
     expect(performance.now() - began).toBeLessThan(1000);
+  });
+});
+
+describe("citesOf", () => {
+  const at = (target: string) => (citesOf(SET).get(target) ?? []).map((r) => `${r.doc}:${r.line}`);
+  it("counts what names the heading itself, from every document: a section is not its article, nor the other way round", () => {
+    expect(at("Bylaws:6")).toEqual(["Bylaws:14", "Bylaws:20", "Rules:1"]);
+    expect(at("Bylaws:2")).toEqual(["Bylaws:16", "Bylaws:18"]);
+  });
+  it("leaves out a line inside the heading's own unit", () => {
+    const set = setOf({ A: ["## Article I", "Article I applies.", "### Section 1.", "Section 1 and Article I apply."] });
+    expect(citesOf(set).size).toBe(0);
   });
 });

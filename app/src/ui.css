@@ -2854,6 +2854,15 @@ dialog.sheet > .body:has(.editor-context) {
 #proposal-wording > .cited {
   margin-bottom: var(--s-6);
 }
+/* Under a heading on Text: the software's words among the rules', set apart from them. */
+.doc .sec-head > .cited {
+  margin-block: var(--s-3) var(--s-5);
+  border-block: 1px solid var(--line);
+  padding-block: var(--s-2);
+  font-family: var(--sans);
+  font-size: var(--t-small);
+  line-height: normal;
+}
 .cited > summary {
   cursor: pointer;
   padding-block: var(--s-2);

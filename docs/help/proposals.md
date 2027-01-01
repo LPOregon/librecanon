@@ -47,6 +47,7 @@ The chips above the list narrow it. A chip appears once it has something in it, 
 **Mine** lists the proposals and amendments you are the author of, leaving out withdrawn ones.
 **Next meeting** lists what a meeting started now would take up, in that order, and below it what is held over to a later day. **Copy list** copies it.
 **Decided** lists what the committee has decided in the cycle shown, each proposal and amendment under the date of its own decision, newest first.
+For whoever keeps the minutes, anyone on the committee has **Copy for the minutes** under each date: what was decided that day and how, wording agreed, and what was held over and why, whether or not a meeting was started. Once something is decided, a day with nothing decided but something held over has its date too. Others, and a list narrowed by a search or an article, have **Copy short list** instead.
 **Updated** lists the proposals that changed since you last saw them in this browser; opening one takes it off this list.
 Press **/** to go to the search box.
 

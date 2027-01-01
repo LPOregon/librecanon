@@ -2,6 +2,7 @@
   // One proposal's note beside the words it changes: a line when folded, what the committee needs when open.
   import { tick } from "svelte";
   import { changesSeveral } from "../core/alsoHere";
+  import { citedByProposal } from "../core/citations";
   import { recordLines } from "../core/chairStep";
   import { articlesTouched, subUnitOf } from "../core/compute";
   import { isDecided, placementOf } from "../core/decision";
@@ -9,6 +10,7 @@
   import { baseTextFor, effectiveText } from "../core/edit/draft";
   import { placesLine } from "../core/docLabel";
   import { DOT, fmtDate, unbroken } from "../core/format";
+  import { isWithdrawn } from "../core/select";
   import { passageMates, sharedStanding } from "../core/passageMates";
   import {
     amendmentsLine,
@@ -31,6 +33,7 @@
   import { mayComment, session } from "../core/session";
   import type { SetSnapshot, SnapProposal } from "../core/snapshot";
   import DependsLine from "./DependsLine.svelte";
+  import CitedElsewhere from "./screens/CitedElsewhere.svelte";
   import Icon from "./Icon.svelte";
   import Markdown from "./Markdown.svelte";
   import NoteChair from "./NoteChair.svelte";
@@ -156,6 +159,10 @@
   /** With an action to lead the row, the rest sit behind "…"; a reader with none has them in the row. */
   const menued = $derived(mayWrite || !!onChange);
   const reason = $derived(p.body.find((s) => s.heading === reasonHeading(set))?.text.trim());
+  // As on the proposal's page (SPEC §8), worked out only for a note that is open.
+  const cited = $derived(
+    open && p.state !== "closed" && !p.folded && !isWithdrawn(p) && !p.behind?.written ? citedByProposal(set, p) : null,
+  );
   const agreed = $derived(p.considerationHistory.findLast((e) => e.action === "agree" && e.boundRev === p.revision));
   const record = $derived(recordLines(set, p, p.id === inBar));
   const amendments = $derived(openAmendments(set, p));
@@ -350,6 +357,14 @@
           </button>
         </div>
       {/if}
+    {/if}
+    {#if cited}
+      <CitedElsewhere
+        {set}
+        rows={cited.rows}
+        docs={cited.docs}
+        href={({ doc, line }) => hashFor({ kind: "text", set: set.id, doc, line })}
+      />
     {/if}
     {#if competes.length && changesSeveral(set, p)}
       <!-- Changing several places, "the same place" would not say which. -->

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { birthdayParty, mockWrites, patch, signIn } from "./helpers";
+import { birthdayParty, mockWrites, patch, signIn, signInUnlisted } from "./helpers";
 
 /** Rewrite the birthday-party set of the snapshot before the app reads it. */
 async function patchBirthdayParty(page: Page, change: (set: { proposals: Record<string, any>[] }) => void) {
@@ -313,11 +313,21 @@ test("the reader's views: Mine, Next meeting, Decided by date and Updated, each 
   await chip("Decided 4").click();
   await expect(heads).toHaveCount(2);
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+  // A person with a role copies the day for the minutes, with what was held over that day; no short list beside it.
+  await expect(page.getByRole("button", { name: "Copy short list" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Copy for the minutes" }).first().click();
+  await expect(page.locator(".toast")).toHaveText("Copied for the minutes, 3 Dec 2026.");
+  const minutes = await page.evaluate(() => navigator.clipboard.readText());
+  expect(minutes.split("\n")[0]).toBe("For the minutes, 3 Dec 2026");
+  expect(minutes).toMatch(/^#3 .+: Recommended$/m);
+  expect(minutes).toMatch(/^#7 .+: Recommended$/m);
+  expect(minutes).toMatch(/^#5 .+: held over until 14 Jan 2099 \(Numbers to come\)$/m);
+  // A narrowed list copies its rows only, so that no part of a day passes for the whole of it.
+  await search.fill("#3");
+  await expect(page.getByRole("button", { name: "Copy for the minutes" })).toHaveCount(0);
   await page.getByRole("button", { name: "Copy short list" }).first().click();
-  const copied = await page.evaluate(() => navigator.clipboard.readText());
-  expect(copied.split("\n")).toHaveLength(3);
-  expect(copied).toContain("#3 ");
-  expect(copied).toContain("#7 ");
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain("#3 ");
+  await search.clear();
   await expect(heads.nth(0)).toContainText(/Decided .*3\s+Dec.*\s+2026.*2$/s);
   await expect(heads.nth(1)).toContainText(/Decided .*19\s+Nov.*\s+2026.*2$/s);
   await expect(page.locator(".head > h1 + .meta")).toContainText("Decided only");
@@ -1013,4 +1023,44 @@ test("where names are hidden the search box does not offer to find a person", as
   await patch(page, (json) => (json.visibility = "redacted"));
   await page.reload();
   await expect(box).toHaveAttribute("placeholder", "Title, number or wording");
+});
+
+test("a day with only a hold-over has its heading and minutes; a reader with no role gets the short list", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await patchBirthdayParty(page, (set) => {
+    const p = (id: string) => set.proposals.find((x) => x.id === id)!;
+    p("5").stateHistory.push({
+      id: "90",
+      event: "held-over",
+      by: "E2E Chair",
+      date: "2026-12-05",
+      to: "2099-01-14",
+      note: "Numbers to come",
+    });
+    Object.assign(p("7"), {
+      locked: true,
+      status: "recommended",
+      statusHistory: [{ id: "91", status: "recommended", date: "2026-12-03" }],
+    });
+  });
+  await signIn(page, { name: "Imogen Vale", roles: { "birthday-party": "member" } });
+  await page.goto("/#/birthday-party/proposals");
+  await page.getByRole("button", { name: /^Decided \d+$/ }).click();
+  const day = page.locator("main section").filter({ has: page.getByRole("heading", { name: /^Decided 5\s+Dec/ }) });
+  await expect(day.getByRole("listitem")).toHaveCount(0);
+  await day.getByRole("button", { name: "Copy for the minutes" }).click();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/^For the minutes, 5 Dec 2026\n#5 .+: held over until/);
+
+  // An instance admin with no role in the committee keeps records too.
+  await signIn(page, { name: "Ada Admin", admin: true, roles: {} });
+  await page.reload();
+  await page.getByRole("button", { name: /^Decided \d+$/ }).click();
+  await expect(day.getByRole("button", { name: "Copy for the minutes" })).toBeVisible();
+
+  await signInUnlisted(page);
+  await page.reload();
+  await page.getByRole("button", { name: /^Decided \d+$/ }).click();
+  await expect(page.getByRole("button", { name: "Copy short list" })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Copy for the minutes" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: /^Decided 5\s+Dec/ })).toHaveCount(0);
 });

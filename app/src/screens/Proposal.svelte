@@ -28,7 +28,7 @@
   import RecordSheets from "./RecordSheets.svelte";
   import DrawnText from "../DrawnText.svelte";
   import CitedElsewhere from "./CitedElsewhere.svelte";
-  import { citedElsewhere, ownEdits, type CitedAt } from "../../core/citations";
+  import { citedByProposal, type CitedAt } from "../../core/citations";
   import StartMeeting from "../StartMeeting.svelte";
   import { loadPassages, loadPrivateActivity } from "../../core/passageClient";
   import { readPassageComments, type PassageCommentLine } from "../../core/proposalPassageComments";
@@ -324,14 +324,7 @@
   /** The provisions elsewhere that cite what it changes; an amendment's own changes only (SPEC §8). */
   const citedHere = $derived.by((): { rows: CitedAt[]; docs: string[] } => {
     if (!p || p.state === "closed" || p.folded || isWithdrawn(p) || onEarlierText) return { rows: [], docs: [] };
-    const parent = ownParent(set, p);
-    const edited = Object.entries(p.edits).map(([doc, edits]) => ({ doc, edits: edits as unknown as Edit[] }));
-    const own = ({ doc, edits }: (typeof edited)[number]) => {
-      const base = splitlines(set.documents.find((d) => d.id === doc)?.base.text ?? "");
-      return { doc, edits: ownEdits(base, edits, parent?.edits[doc] as unknown as Edit[] | undefined) };
-    };
-    const changes = edited.map(own).filter((c) => c.edits.length > 0);
-    return { rows: citedElsewhere(set, changes, edited), docs: changes.map((c) => c.doc) };
+    return citedByProposal(set, p, ownParent(set, p));
   });
   /** Withdrawn ones last: the heading counts the others. */
   const children = $derived(

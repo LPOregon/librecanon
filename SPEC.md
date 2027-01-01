@@ -1000,6 +1000,17 @@ links back to the text, where the bar is.
     - Under the list, one line counts results dated that day and recorded outside the meeting.
     - **Copy for the minutes** copies the lines under a heading with the meeting's date: the day it was
       started, kept with the meeting.
+    - **A day's minutes** (#218). Anyone with a role in the committee, and an admin, has **Copy for the minutes**
+      on each date heading of the proposals list's **Decided** (§8), so that whoever keeps the record need not be
+      the chair. It makes the same lines from every event dated that day, recorded in a meeting or not, under
+      “For the minutes, <date>”, with no “Present” line. A result reopened on a later day ends “; reopened
+      <date>”, and the later day's list reads “was … on <date>, reopened (reason)”. A result taken back as
+      “Recorded in error”, on any day, has no line on its own day; a later day's list says it was recorded in
+      error and taken back. A day has a heading only for something the committee did: a withdrawal or a
+      correction of a misclick is listed where the day has a heading for another reason, and is otherwise only in
+      the proposal's history. A hold-over of the day is lifted only by a decision or an opened vote of the same
+      day. The list goes by the events' dates, not by the rows under the heading, so it can name an amendment or
+      a held item that is shown elsewhere.
     - The list stays across reloads until the chair dismisses it or starts another meeting. Until then
       **Resume meeting** takes the meeting up again where it stopped, and its minutes go on as one list.
       Starting a meeting over a list that has lines and has not been copied asks first ("The list for the
@@ -2417,7 +2428,11 @@ one not on the list), forgets that selection and the Proposals list's search and
      bar's **Print N selected** puts the ticked ones, headed “N of M proposals, selected”: each with its number,
      title, author, status, reasons and redline (changes only), and nothing of the page chrome. Under **Decided**, the
      listed packet follows the same dates. Each date's group there also has
-     **Copy short list** (one line per item: number, title, result); Print stays the full reading packet.
+     **Copy for the minutes** (§5) for anyone with a role in the committee and for an admin, and **Copy short
+     list** (one line per item: number, title, result) for everyone else, and for all while a search or an
+     article narrows the list, so that part of a day never passes for the whole. For those with the minutes
+     button, while anything stands decided, a day the committee acted on with no standing result has its
+     heading too, at 0. Print stays the full reading packet.
    - **For the chair of the set or an admin:** **Select recommended** (effective placement, §5; disabled with an
      explanation when none apply) and **Set report order** (drag a row by its handle, or move up/down, over the
      recommended top-level proposals; §5 Report order).
@@ -2552,6 +2567,14 @@ one not on the list), forgets that selection and the Proposals list's search and
    sees it, on an open one, vote open and decided included. A closed, withdrawn or folded proposal, one drawn on an
    earlier text, and one nothing cites show no line. It never prints, and nothing of it is in Combined, the
    Report, the Notice or a packet.
+
+   On **Text** (#221) the open note of a proposal drawn there carries the same folded line, above what it
+   conflicts with and under the same conditions; an amendment's row does not. A heading's “…” menu holds
+   **Cited in N other places** when an adopted provision names that heading, for everyone who reads the text. It
+   opens the list under the heading, one heading at a time, kept while its links are followed, with **Close**. It
+   answers what points here, so it counts citations of that heading only: a section does not count its article's,
+   nor an article its sections', and a line inside the heading's own section or article is left out. The number can
+   therefore differ from the one a proposal changing that section shows (§9).
 
    **Machine review** (#70, §9, §20): on an open proposal, when review is on, a section above Discussion shows its
    latest review to anyone with a role in the set or an admin, labelled "Machine-generated suggestions from <model>,
@@ -3361,6 +3384,7 @@ revision). Show the third-degree warning (§5) when it applies.
 
 **On a whole section,** the “…” at the end of each heading holds **Copy link** and **Comment on this section**
 (with the document's own word for that heading level), with the heading actions of **Start a proposal**.
+Where an adopted provision cites the heading, the menu also holds **Cited in N other places** (§8).
 
 **Two actions first** (#119). The popover, and the action list on a Proposal page, lead with two actions and
 put the rest under **More**:

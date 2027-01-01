@@ -653,3 +653,47 @@ test("Back after a change of document shows the first again, and the nav's link 
   await nav.getByRole("link").first().click();
   await expect(second).toHaveAttribute("aria-pressed", "true");
 });
+
+test("a heading's menu opens what cites it under the heading, and the note on a change carries the same line", async ({ page }) => {
+  await patch(page, (json) => {
+    const lines = birthdayParty(json).documents[0].base.text.split("\n");
+    const at = lines.findIndex((l: string) => l.startsWith("The charge shall be stated in writing"));
+    proposal(json, "2").edits = { bylaws: [[at, at + 1, ["The charge shall be stated in writing."]]] };
+  });
+  await signIn(page);
+  await page.goto("/#/birthday-party/text");
+  const more = page.getByRole("button", { name: "More about Sec. 7. Termination of Membership", exact: true });
+  await more.click();
+  await page.getByRole("button", { name: "Cited in 1 other place", exact: true }).click();
+  const list = page.locator(".doc details.cited");
+  await expect(list.locator("summary")).toBeFocused();
+  await expect(list.getByRole("listitem")).toContainText("Every disciplinary case under Article IV, Section 7;");
+  // Following a place keeps the list; asking again goes back to it, and Close hands the keyboard to the "…".
+  await list.getByRole("link", { name: "Art. IX §4" }).click();
+  await expect(page).toHaveURL(/[?&]line=\d+/);
+  await expect(page.locator(".doc .line", { hasText: "Every disciplinary case under Article IV, Section 7;" })).toBeInViewport();
+  await expect(list.getByRole("listitem")).toBeVisible();
+  await more.click();
+  await page.getByRole("button", { name: "Cited in 1 other place", exact: true }).click();
+  await expect(list.locator("summary")).toBeFocused();
+  // One list at a time.
+  await page.getByRole("button", { name: "More about Article II – Purposes", exact: true }).click();
+  await page.getByRole("button", { name: "Cited in 1 other place", exact: true }).click();
+  await expect(list).toHaveCount(1);
+  await more.click();
+  await page.getByRole("button", { name: "Cited in 1 other place", exact: true }).click();
+  await expect(list).toHaveCount(1);
+  await list.getByRole("button", { name: "Close" }).click();
+  await expect(list).toHaveCount(0);
+  await expect(more).toBeFocused();
+  // Nothing cites it: no item.
+  await page.getByRole("button", { name: "More about Sec. 5. Term of Membership and Dues", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^Cited in/ })).toHaveCount(0);
+  await page.keyboard.press("Escape");
+
+  const note = page.locator(".notes .margin-card", { has: page.locator(".note-head .id", { hasText: "#2" }) }).first();
+  await expect(note.locator("details.cited")).toHaveCount(0);
+  await note.locator(".note-head").click();
+  await note.getByText("Cited in 1 other place", { exact: true }).click();
+  await expect(note.locator("details.cited").getByRole("link", { name: "Art. IX §4" })).toBeVisible();
+});

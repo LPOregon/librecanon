@@ -14,6 +14,8 @@
     onAdd,
     opens = () => true,
     disabled = false,
+    id,
+    onClose,
   }: {
     set: SetSnapshot;
     rows: CitedAt[];
@@ -26,6 +28,9 @@
     /** Whether `onAdd` has a passage to open for this row. */
     opens?: (row: CitedAt) => boolean;
     disabled?: boolean;
+    id?: string;
+    /** Given where the list was asked for by name (a heading's menu on Text): it opens open and can be put away. */
+    onClose?: () => void;
   } = $props();
 
   const FIRST = 20;
@@ -50,7 +55,7 @@
 </script>
 
 {#if rows.length}
-  <details class="cited no-print">
+  <details {id} class="cited no-print" open={!!onClose}>
     <summary>{of ? `${of}: c` : "C"}{count}</summary>
     <ul bind:this={list}>
       {#each all ? rows : rows.slice(0, FIRST) as row (`${row.doc}:${row.line}`)}
@@ -77,5 +82,6 @@
     {#if rows.length > FIRST && !all}
       <button type="button" class="btn is-plain" onclick={showAll}>Show all {rows.length}</button>
     {/if}
+    {#if onClose}<button type="button" class="btn is-plain" onclick={onClose}>Close</button>{/if}
   </details>
 {/if}

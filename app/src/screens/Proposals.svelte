@@ -12,6 +12,7 @@
     updatedSince,
   } from "../../core/proposalActivity";
   import { recordStart } from "../../core/news";
+  import { minuteDays, minutesDayText } from "../../core/meeting";
   import { mayComment, mayPropose, session } from "../../core/session";
   import { watchPassage } from "../../core/passageUpdates";
   import { unsentList } from "../../core/unsentList";
@@ -353,6 +354,10 @@
   // Chips keep their counts while a search narrows the list; the chosen article still applies.
   const counted = $derived(underSection(inView));
   const countOf = (f: string): number => filtered(f, counted).length;
+  // The record-keeper's copy (SPEC §5): for anyone with a role, or an admin, and only of a whole day, so no part of one passes for it.
+  const keeps = $derived($session?.admin === true || mayComment($session, set.id));
+  // Days the committee acted on, also where no result stands on them: a meeting may have held things over. Read only by the list below.
+  const minuted = $derived(minuteDays(set, inView));
   const CHIPS = [
     [AWAITING_DECISION, "Awaiting decision"],
     [AWAITING_PICKUP, "Not yet taken up"],
@@ -453,6 +458,8 @@
     const lines = rows.map(({ p }) => `#${p.id} ${p.title} — ${statusChipOf(set, p).def?.label ?? p.status}`);
     return copy([sectionLabel(key), ...lines].join("\n"), `Copied ${sectionLabel(key)}.`);
   };
+  const wholeDays = $derived(keeps && filter === DECIDED && section === "" && needle === "");
+  const copyMinutes = (day: string) => copy(minutesDayText(set, day), `Copied for the minutes, ${fmtDate(day)}.`);
 
   // Group top-level rows by the chosen article, else the first one touched, in document order; under Decided, by decision date.
   const groups = $derived.by((): Array<{ key: string; rows: RowItem[] }> => {
@@ -479,6 +486,14 @@
         order.push(key);
       }
       walk(p, false, members.get(key)!);
+    }
+    // Only beside a decided day: a day with none does not make a "Decided" list of its own.
+    if (wholeDays && members.size > 0) {
+      for (const key of minuted.map((day) => `@${day}`)) {
+        if (members.has(key)) continue;
+        members.set(key, []);
+        order.push(key);
+      }
     }
     const at = (key: string) => sections.indexOf(key);
     return order.sort((a, b) => (filter === DECIDED ? b.localeCompare(a) : at(a) - at(b))).map((key) => ({ key, rows: members.get(key)! }));
@@ -628,7 +643,8 @@
     window.print();
   }
   const packet = $derived.by(() => {
-    if (!picked) return groups.map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
+    // A day with nothing decided has a button on screen and nothing to print.
+    if (!picked) return groups.filter((g) => g.rows.length > 0).map((g) => ({ key: g.key, items: g.rows.map((r) => r.p) }));
     const byKey = new Map<string, SnapProposal[]>();
     for (const p of set.proposals) if (checked.has(p.id)) byKey.set(keysOf(p)[0]!, [...(byKey.get(keysOf(p)[0]!) ?? []), p]);
     return [...byKey].sort(([a], [b]) => sections.indexOf(a) - sections.indexOf(b)).map(([key, items]) => ({ key, items }));
@@ -1007,7 +1023,9 @@
   {#each groups as g (g.key)}
     <section class="no-print">
       <h2 class="group-head"><span class="label">{unbroken(sectionLabel(g.key))}</span><span class="label">{g.rows.length}</span></h2>
-      {#if filter === DECIDED}<button type="button" class="btn is-plain" onclick={() => copyDecisions(g.key, g.rows)}>
+      {#if wholeDays && g.key.length > 1}<button type="button" class="btn is-plain" onclick={() => copyMinutes(g.key.slice(1))}>
+          Copy for the minutes
+        </button>{:else if filter === DECIDED}<button type="button" class="btn is-plain" onclick={() => copyDecisions(g.key, g.rows)}>
           Copy short list
         </button>{/if}
       {#if g.key === "@next"}<button

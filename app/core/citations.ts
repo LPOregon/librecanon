@@ -5,7 +5,7 @@ import { hitContext } from "./edit/split";
 import { bodyStart, plainBlanks } from "./redline";
 import { splitlines, type Edit } from "./merge/merge";
 import { adoptedHeadings, labelNumber, type AdoptedHeading } from "./structuralNumbering";
-import type { SetSnapshot } from "./snapshot";
+import type { SetSnapshot, SnapProposal } from "./snapshot";
 
 export type Ref = {
   text: string;
@@ -188,7 +188,7 @@ export function unitsTouched(lines: readonly string[], edits: readonly Edit[]): 
 }
 
 /** `targets`: each heading the line cites, as "doc:line", with the citation as `refsIn` words it. */
-type Citing = { doc: string; line: number; unit: number; targets: Map<string, string> };
+type Citing = { doc: string; line: number; article: number; unit: number; targets: Map<string, string> };
 const indexes = new WeakMap<SetSnapshot["documents"], Citing[]>();
 
 /** Every line of the adopted texts that cites a heading of the set, once per snapshot: nothing in it depends on a proposal. */
@@ -231,7 +231,7 @@ function citingLines(set: SetSnapshot): Citing[] {
         if (depth === "###" && crossesArticle(target.lines, from, last)) continue;
         for (const h of target.headings) if (h.line > from && h.line < last && depthAt(target.lines, h.line) === depth) cite(h.line);
       }
-      if (targets.size) out.push({ doc, line, unit, targets });
+      if (targets.size) out.push({ doc, line, article, unit, targets });
     }
   }
   indexes.set(set.documents, out);
@@ -265,6 +265,36 @@ export const citedBy = (set: SetSnapshot, { units, edited }: CitationQuery): Cit
  */
 export const citedElsewhere = (set: SetSnapshot, changes: readonly DocEdits[], edited: readonly DocEdits[]): CitedAt[] =>
   citedBy(set, citationQuery(set, changes, edited));
+
+/**
+ * The adopted lines that cite each heading itself, by "doc:line" of the heading (SPEC §8 Text): citing a section is not citing its article,
+ * nor the other way round, and a line inside the heading's own unit is not counted.
+ */
+export function citesOf(set: SetSnapshot): Map<string, CitedAt[]> {
+  const out = new Map<string, CitedAt[]>();
+  for (const { doc, line, article, unit, targets } of citingLines(set)) {
+    for (const [target, cites] of targets) {
+      if (target === `${doc}:${unit}` || target === `${doc}:${article}`) continue;
+      out.set(target, [...(out.get(target) ?? []), { doc, line, cites }]);
+    }
+  }
+  return out;
+}
+
+/**
+ * What a proposal's page and its note on Text list (SPEC §8): the provisions elsewhere that cite what it changes, an amendment's own
+ * changes only. `docs` are the documents it changes.
+ */
+export function citedByProposal(set: SetSnapshot, p: SnapProposal, parent?: SnapProposal): { rows: CitedAt[]; docs: string[] } {
+  const edited = Object.entries(p.edits).map(([doc, edits]) => ({ doc, edits: edits as unknown as Edit[] }));
+  const changes = edited
+    .map(({ doc, edits }) => {
+      const base = splitlines(set.documents.find((d) => d.id === doc)?.base.text ?? "");
+      return { doc, edits: ownEdits(base, edits, parent?.edits[doc] as unknown as Edit[] | undefined) };
+    })
+    .filter((c) => c.edits.length > 0);
+  return { rows: citedElsewhere(set, changes, edited), docs: changes.map((c) => c.doc) };
+}
 
 /** An edit where the diff may place it in more than one spot (beside a repeated line), moved down as far as it goes. */
 const settled = (base: readonly string[], [i1, i2, rep]: Edit): string => {

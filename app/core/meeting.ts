@@ -206,21 +206,65 @@ export function outsideOn(set: SetSnapshot, m: Meeting): number {
   }, 0);
 }
 
-/** One line per item the meeting acted on, its parts in the order they happened, so it ends on what stands. In the order the results were recorded. */
-export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
-  const within = (id: string | undefined) => inMeeting(m, id);
+type Stamp = { id: string; date?: string };
+/** `acted`: the line records something the committee did, not only a withdrawal or a misclick put right. */
+type Line = { text: string; acted: boolean };
+/** What a list for the minutes covers: a meeting, or one calendar day however its events were recorded (SPEC §5). */
+type Span = {
+  has: (e: Stamp) => boolean;
+  /** Whether the event had happened as this list sees it: what is taken for the last word on an item. */
+  sees: (e: Stamp) => boolean;
+  /** A day is read after later days, so what they did to one of its results is said. */
+  day: boolean;
+};
+
+export const minutesOf = (set: SetSnapshot, m: Meeting): string[] =>
+  linesOf(set, { has: (e) => inMeeting(m, e.id), sees: (e) => Number(e.id) <= (m.until ?? Infinity), day: false }).map((x) => x.text);
+
+const onDay = (day: string) => (e: Stamp) => e.date?.slice(0, 10) === day;
+
+/** One day's list, made from the record for whoever keeps it: no meeting need have been started. */
+export const minutesOn = (set: SetSnapshot, day: string): string[] => dayLines(set, day).map((x) => x.text);
+const dayLines = (set: SetSnapshot, day: string, among?: readonly SnapProposal[]): Line[] =>
+  linesOf(set, { has: onDay(day), sees: onDay(day), day: true }, among);
+
+export const minutesDayText = (set: SetSnapshot, day: string): string =>
+  [`For the minutes, ${fmtDate(day)}`, ...minutesOn(set, day)].join("\n");
+
+/** The days the committee did something to these proposals: a withdrawal, or a misclick put right, is listed there but makes no day of its own. */
+export function minuteDays(set: SetSnapshot, proposals: readonly SnapProposal[]): string[] {
+  const days = new Map<string, Set<SnapProposal>>();
+  for (const p of proposals) {
+    const events = [
+      ...p.statusHistory,
+      ...p.statusHistory.flatMap((e) => e.corrections ?? []),
+      ...p.considerationHistory,
+      ...p.stateHistory,
+    ];
+    for (const e of events) {
+      if (!e.date) continue;
+      const day = e.date.slice(0, 10);
+      days.set(day, (days.get(day) ?? new Set()).add(p));
+    }
+  }
+  // Only those with an event that day can have a line, so each day is worked out from them alone.
+  return [...days].filter(([day, among]) => dayLines(set, day, [...among]).some((x) => x.acted)).map(([day]) => day);
+}
+
+/** One line per item acted on, its parts in the order they happened, so it ends on what stands. In the order the results were recorded. */
+function linesOf(set: SetSnapshot, { has, sees, day }: Span, among: readonly SnapProposal[] = set.proposals): Line[] {
   const why = (note: string | undefined) => (note ? ` (${note.trim().replace(/\.$/, "")})` : "");
-  const out: Array<{ id: number; text: string }> = [];
+  const out: Array<{ id: number } & Line> = [];
   /** The withdrawal of the meeting that still stands on `p`. */
   const gone = (p: SnapProposal) => {
-    const last = p.stateHistory.filter((e) => (e.event === "withdraw" || e.event === "restore") && within(e.id)).at(-1);
+    const last = p.stateHistory.filter((e) => (e.event === "withdraw" || e.event === "restore") && has(e)).at(-1);
     return last?.event === "withdraw" ? last : undefined;
   };
   // An amendment that went with its parent is counted on the parent's line, the nearest one that has a line of its own.
   const withParent = (p: SnapProposal) => wentWith(gone(p)) !== undefined;
   const counted = new Map<string, number>();
   const along = new Set<string>();
-  for (const p of set.proposals) {
+  for (const p of among) {
     if (!withParent(p)) continue;
     let up = ownParent(set, p);
     while (up && withParent(up)) up = ownParent(set, up);
@@ -228,70 +272,94 @@ export function minutesOf(set: SetSnapshot, m: Meeting): string[] {
     along.add(p.id);
     counted.set(up.id, (counted.get(up.id) ?? 0) + 1);
   }
-  for (const p of set.proposals) {
+  for (const p of among) {
     const stands: Array<{ id: number; text: string }> = [];
     const past: Array<{ id: number; text: string }> = [];
-    const add = (id: string, text: string) => stands.push({ id: Number(id), text });
+    let acted = false;
+    const add = (id: string, text: string, byCommittee = true) => {
+      acted ||= byCommittee;
+      stands.push({ id: Number(id), text });
+    };
     const result = (e: StatusEntry) => {
       const manner = mannerText(e, defOf(set, e.status));
       return `${defOf(set, e.status)?.label ?? e.status}${manner ? `, ${manner}` : ""}`;
     };
-    const undone = new Set(p.statusHistory.flatMap((e) => (within(e.id) && e.reconsiders !== undefined ? [e.reconsiders] : [])));
-    const fold = p.stateHistory.find((e) => e.event === "fold" && within(e.id));
-    const decisions = p.statusHistory.filter(
-      (e) => within(e.id) && !undone.has(e.id) && e.reconsiders === undefined && defOf(set, e.status)?.decided === true,
+    // A result taken back as a misclick was never one, whichever day it was put right.
+    const undone = new Set(
+      p.statusHistory.flatMap((e) => (e.reconsiders !== undefined && (has(e) || (day && e.note === IN_ERROR)) ? [e.reconsiders] : [])),
     );
-    for (const e of decisions) add(e.id, `${result(e)}${fold && e === decisions.at(-1) ? `; folded into #${p.parentId}` : ""}`);
+    const fold = p.stateHistory.find((e) => e.event === "fold" && has(e));
+    const decisions = p.statusHistory.filter(
+      (e) => has(e) && !undone.has(e.id) && e.reconsiders === undefined && defOf(set, e.status)?.decided === true,
+    );
+    for (const e of decisions) {
+      // Reopened on another day: a day's list must not pass it off as what stands.
+      const later = day ? p.statusHistory.find((x) => x.reconsiders === e.id) : undefined;
+      const tail = later?.date ? `; reopened ${fmtDate(later.date.slice(0, 10))}` : "";
+      add(e.id, `${result(e)}${fold && e === decisions.at(-1) ? `; folded into #${p.parentId}` : ""}${tail}`);
+    }
     // Adopted before the meeting and folded in it.
     if (fold && !decisions.length) add(fold.id, `folded into #${p.parentId}`);
     // A reopening of a result of this meeting says what that result was; a misclick put right is no more than that note.
     let misclicksOnly = true;
     for (const e of p.statusHistory) {
-      if (!within(e.id) || e.reconsiders === undefined) continue;
+      if (!has(e) || e.reconsiders === undefined) continue;
       const was = p.statusHistory.find((x) => x.id === e.reconsiders);
-      const here = within(e.reconsiders);
+      const here = was !== undefined && has(was);
       if (!here || e.note !== IN_ERROR) misclicksOnly = false;
-      // One from an earlier meeting is named as that, so it does not read as coming after what stands.
-      const before = was ? `was ${result(was)}, ${here ? "" : "at an earlier meeting, "}` : "";
-      past.push({ id: Number(e.id), text: `${before}reopened${why(e.note)}` });
+      // An earlier one is named as that, so it does not read as coming after what stands. A day's list may follow no meeting, so it names
+      // the date, and a misclick put right on a later day says so: whoever copied that day has a result that no longer exists.
+      let before = was ? `was ${result(was)}, ` : "";
+      if (was && !here) {
+        const on = day && was.date ? ` on ${fmtDate(was.date.slice(0, 10))}` : "";
+        before = day ? `was ${result(was)}${on && result(was).includes(",") ? "," : ""}${on}, ` : `${before}at an earlier meeting, `;
+      }
+      const slip = e.note === IN_ERROR;
+      acted ||= !slip;
+      past.push({
+        id: Number(e.id),
+        text: `${before}${day && !here && slip ? "recorded in error and taken back" : `reopened${why(e.note)}`}`,
+      });
     }
     // A result of the meeting shows its corrected count; one from before it is listed for the correction.
     for (const e of p.statusHistory) {
-      const fixed = e.corrections?.filter((c) => within(String(c.id))).at(-1);
-      if (fixed && !within(e.id)) add(String(fixed.id), `count corrected to ${tallyWords(fixed.tally)}${why(fixed.reason)}`);
+      const fixed = e.corrections?.filter(has).at(-1);
+      if (fixed && !has(e)) add(String(fixed.id), `count corrected to ${tallyWords(fixed.tally)}${why(fixed.reason)}`);
     }
     for (const e of p.considerationHistory) {
-      if (!within(e.id)) continue;
+      if (!has(e)) continue;
       if (e.action === "release") add(e.id, `vote closed without a result${why(e.authorization)}`);
     }
     // Agreed more than once in the meeting is one change: the wording before the first against the one after the last.
-    const agreed = p.considerationHistory.filter((e) => e.action === "agree" && within(e.id)).sort((a, b) => Number(a.id) - Number(b.id));
+    const agreed = p.considerationHistory.filter((e) => e.action === "agree" && has(e)).sort((a, b) => Number(a.id) - Number(b.id));
     if (agreed.length) {
       const last = agreed.at(-1)!;
       const change = agreedText(set, p, agreed[0]!, last);
       add(last.id, `wording agreed${change || (change === "" && agreed.length > 1 ? ", unchanged in the end" : "")}`);
     }
     // A hold stands until a later one, a decision or a change of state.
-    const hold = standingState(p)
-      .filter((e) => Number(e.id) <= (m.until ?? Infinity))
-      .at(-1);
+    const hold = standingState(p).filter(sees).at(-1);
     // Opening the vote later lifts it, as a later decision does.
-    const later = [...decisions, ...p.considerationHistory.filter((e) => e.action === "begin" && within(e.id))];
-    if (hold?.event === "held-over" && within(hold.id) && !later.some((e) => Number(e.id) > Number(hold.id)))
+    const later = [...decisions, ...p.considerationHistory.filter((e) => e.action === "begin" && has(e))];
+    if (hold?.event === "held-over" && has(hold) && !later.some((e) => Number(e.id) > Number(hold.id)))
       add(hold.id, `held over until ${fmtDate(hold.to ?? "")}${why(hold.note)}`);
     const withdrawn = gone(p);
     if (withdrawn && !along.has(p.id)) {
       const n = counted.get(p.id);
       const rest = n ? `, with ${n} ${n === 1 ? "amendment" : "amendments"}` : "";
       // The Worker's own note on an amendment whose parent has no line here says nothing a reader needs.
-      add(withdrawn.id, `withdrawn${rest}${withParent(p) ? "" : why(withdrawn.note)}`);
+      add(withdrawn.id, `withdrawn${rest}${withParent(p) ? "" : why(withdrawn.note)}`, false);
     }
     if (!stands.length && misclicksOnly) continue;
     const parts = [...stands, ...past].sort((a, b) => a.id - b.id).map((x) => x.text);
     // Placed among the lines by the newest thing that stands.
-    out.push({ id: Math.max(...(stands.length ? stands : past).map((x) => x.id)), text: `#${p.id} ${p.title}: ${parts.join("; ")}` });
+    out.push({
+      id: Math.max(...(stands.length ? stands : past).map((x) => x.id)),
+      text: `#${p.id} ${p.title}: ${parts.join("; ")}`,
+      acted,
+    });
   }
-  return out.sort((a, b) => a.id - b.id).map((x) => x.text);
+  return out.sort((a, b) => a.id - b.id);
 }
 
 /** `minutesOf` as it is copied out, headed with the day the meeting was started: a result may be dated back, and a meeting may pass midnight. */

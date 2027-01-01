@@ -467,7 +467,7 @@ While a proposal is on an earlier text, the chair's and an admin's “Update all
 propose”; signed-in people without proposing rights see neither. This entry remains available
 when there are no proposals. It opens the document/section chooser, including “Add a new
 section/plank”, then the same Editor sheet; highlight-to-edit stays a shortcut.
-Above the rows, when the record has an event, one quiet `no-print` line “Latest recorded · #id title · what happened, date” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has a plain “Copy short list” button (one line per item) and a toast says it was copied: a line added above the list moved the rows.
+Above the rows, when the record has an event, one quiet `no-print` line “Latest recorded · #id title · what happened, date” links to the item the committee last acted on (derived from the record). Under “Decided” each date group has one plain copy button, “Copy for the minutes” for a person with a role (“Copy short list” for others, and while the list is narrowed), and a toast says it was copied: a line added above the list moved the rows. Beside decided days, one with only a hold-over or the like has its heading, at 0.
 Then the grouped rows. Then the tray. Empty filter result: `.empty` with “Clear filters”, and the offer to search everything under it, with the other buttons.
 The tray's action (“Read in context” / “Combine N proposals”) remains the screen's only gold primary button; New proposal does not compete with it.
 
@@ -776,7 +776,7 @@ is already filed), lists them with **Include in this proposal** checkboxes and �
 headed “Preview of this proposal”. While suggested wording is written nothing is filed, so the two headings read **In this wording** and “Preview of this wording”. An Edit shows the target sentence only: it replaces the whole revision, so no change is left out. After a filing that left changes out, a status line reads “Filed as #N.” with **Go to #N**.
 **Cited elsewhere** `.cited` (#201): under it, and under the wording on a proposal page, a native `<details>` whose summary is “Cited in 3 other places”
 (“Art. IV §7: cited in 1 other place” with several passages open). Rows are the place and the citing sentence; the page links the place, the editor
-adds a plain **Add another change** instead. Over 20 rows, a plain **Show all N**. No explanation inside, no colour or count elsewhere, not printed; nothing at all when nothing cites the passage.
+adds a plain **Add another change** instead. Over 20 rows, a plain **Show all N**. No explanation inside, no colour or count elsewhere, not printed; nothing at all when nothing cites the passage. On Text the same `.cited` is in an open note, folded, and under a heading when its “…” menu asks for it, open, with a plain **Close**.
 
 **Admin `#/<set>/admin`** — chair and instance-admin controls in one calm column, in two parts by role (SPEC §8, decided
 2026-11-19; #22, #24): **Committee** (the people, committee settings, configuration check) and

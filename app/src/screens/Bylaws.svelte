@@ -93,6 +93,8 @@
   import Editor, { justFiled, type EditOpen } from "./Editor.svelte";
   import EditPopover from "./EditPopover.svelte";
   import Contents from "../Contents.svelte";
+  import CitedElsewhere from "./CitedElsewhere.svelte";
+  import { citesOf } from "../../core/citations";
   import Seg from "../Seg.svelte";
   import Sheet from "../Sheet.svelte";
   import Toast from "../Toast.svelte";
@@ -1267,6 +1269,23 @@
 
   let refetch = $state(0);
   let toaster: { show: (text: string) => void } | undefined = $state();
+  /** The heading whose "Cited in" list is open under it: one at a time, kept while its links are followed. */
+  let citedOpen = $state<{ doc: string; sha: string | undefined; line: number } | null>(null);
+  const cites = $derived(citesOf(set));
+  async function showCited(line: number, menu: string) {
+    // Closed here first: closing hands focus back to "…", which must not undo the move to the list.
+    document.getElementById(menu)?.hidePopover();
+    citedOpen = { doc: cur.id, sha: currentSha, line };
+    await tick();
+    const list = document.getElementById(`cited-${line}`) as HTMLDetailsElement | null;
+    if (!list) return;
+    list.open = true;
+    list.querySelector("summary")?.focus();
+  }
+  function closeCited(line: number) {
+    citedOpen = null;
+    document.querySelector<HTMLElement>(`#h-${line} ~ button`)?.focus();
+  }
   /** The section whose link the clipboard refused, and the link, to copy by hand. */
   let manualLink = $state<{ line: number; url: string } | null>(null);
   async function copySectionLink(line: number) {
@@ -1668,6 +1687,7 @@
 
 {#snippet headExtras(b: Extract<(typeof blocks)[number], { kind: "heading" }>)}
   {@const menu = `heading-menu-${b.line}`}
+  {@const cited = cites.get(`${cur.id}:${b.line}`)}
   {@const comment = () => askAt({ docId: cur.id, baseSha: currentSha, start: b.line, end: b.line + 1 })}
   {@const words = unitWords(set.config.documents.find((d) => d.id === cur.id)?.structure)}
   {@const word = b.level === 3 ? words.sub : words.top}
@@ -1685,6 +1705,11 @@
     <!-- A phone's menu can stand well below its "…", over the next heading: it says whose it is. -->
     <span class="meta only-narrow">{b.text}</span>
     <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={() => void copySectionLink(b.line)}>Copy link</button>
+    {#if cited}
+      <button type="button" onclick={() => void showCited(b.line, menu)}>
+        Cited in {cited.length} other {cited.length === 1 ? "place" : "places"}
+      </button>
+    {/if}
     {#if mayComment($session, set.id)}
       <button type="button" popovertarget={menu} popovertargetaction="hide" onclick={comment}>Comment on this {word}</button>
     {/if}
@@ -1719,6 +1744,16 @@
     {/if}
   </Popover>
   {#if manualLink?.line === b.line}<LinkField url={manualLink.url} onDone={() => (manualLink = null)} />{/if}
+  {#if cited && citedOpen?.doc === cur.id && citedOpen.sha === currentSha && citedOpen.line === b.line}
+    <CitedElsewhere
+      {set}
+      rows={cited}
+      docs={[cur.id]}
+      id={`cited-${b.line}`}
+      href={({ doc, line }) => hashFor({ kind: "text", set: set.id, doc, line, ...(view && { view }) })}
+      onClose={() => closeCited(b.line)}
+    />
+  {/if}
   {@render thread(b.line)}
 {/snippet}
 

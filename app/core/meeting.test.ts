@@ -11,7 +11,10 @@ import {
   withItem,
   lastEvent,
   leftToDecide,
+  minuteDays,
+  minutesDayText,
   minutesOf,
+  minutesOn,
   minutesText,
   outsideOn,
   readMeeting,
@@ -462,4 +465,78 @@ test("a minority report short of signers is not put to the meeting, unless its v
   // The bar's count leaves it out too.
   expect(leftToDecide(only({ "2": { minorityReport } }), { items: ["2"], since: 0 }, TODAY, snap)).toEqual([]);
   expect(leftToDecide(only({ "2": { minorityReport, locked: true } }), { items: ["2"], since: 0 }, TODAY, snap)).toEqual(["2"]);
+});
+
+const NEXT = "2026-12-21";
+
+test("a day's list holds every event dated that day, whatever its number, and only those", () => {
+  const set = only({
+    "2": decided("40", "recommended", { withoutObjection: true }),
+    "3": decided("7", "not-recommended", { consensus: true, date: NEXT }),
+    "5": { stateHistory: [held("8", "2099-01-14", "waiting for counsel")] },
+  });
+  expect(minutesOn(set, DATE)).toEqual([
+    expect.stringContaining(`${title("5")}: held over until`),
+    `${title("2")}: Recommended, without objection`,
+  ]);
+  expect(minutesDayText(set, NEXT)).toBe(`For the minutes, 21 Dec 2026\n${title("3")}: Not recommended, by consensus`);
+  expect(minuteDays(set, set.proposals).sort()).toEqual([DATE, NEXT]);
+});
+
+test("a result reopened on a later day stays on its day and says so; that day says what it was", () => {
+  const set = only({
+    "2": {
+      statusHistory: [
+        entry("11", "recommended", { withoutObjection: true }),
+        entry("12", "discussing", { reconsiders: "11", note: "new facts", date: NEXT }),
+      ],
+    },
+  });
+  expect(minutesOn(set, DATE)).toEqual([`${title("2")}: Recommended, without objection; reopened 21 Dec 2026`]);
+  expect(minutesOn(set, NEXT)).toEqual([`${title("2")}: was Recommended, without objection, on 20 Dec 2026, reopened (new facts)`]);
+});
+
+test("a result taken back as recorded in error, on any day, has no line on its own day", () => {
+  const set = only({
+    "2": { statusHistory: [entry("11", "recommended"), entry("12", "discussing", { reconsiders: "11", note: IN_ERROR, date: NEXT })] },
+  });
+  expect(minutesOn(set, DATE)).toEqual([]);
+  expect(minutesOn(set, NEXT)).toEqual([`${title("2")}: was Recommended on 20 Dec 2026, recorded in error and taken back`]);
+  expect(minuteDays(set, set.proposals)).toEqual([]);
+});
+
+test("a withdrawal is listed on a day the committee acted, and makes no day of its own", () => {
+  const out: StateEvent = { id: "12", event: "withdraw", by: "x", date: DATE };
+  const alone = only({ "2": { state: "closed", stateHistory: [out] } });
+  expect(minutesOn(alone, DATE)).toEqual([`${title("2")}: withdrawn`]);
+  expect(minuteDays(alone, alone.proposals)).toEqual([]);
+  const beside = only({ "2": { state: "closed", stateHistory: [out] }, "3": decided("13", "recommended") });
+  expect(minuteDays(beside, beside.proposals)).toEqual([DATE]);
+});
+
+test("a day's hold-over is not erased by a later day's decision", () => {
+  const set = only({ "2": { ...decided("20", "recommended", { date: NEXT }), stateHistory: [held("11", "2099-01-14")] } });
+  expect(minutesOn(set, DATE)).toEqual([expect.stringContaining("held over until")]);
+  expect(minutesOn(set, NEXT)).toEqual([`${title("2")}: Recommended`]);
+});
+
+test("a day's hold-over is lifted by a vote opened that day, not by one opened later", () => {
+  const begun = (date: string) =>
+    only({
+      "2": { stateHistory: [held("11", "2099-01-14")], considerationHistory: [{ id: "12", action: "begin", boundRev: 1, by: "x", date }] },
+    });
+  expect(minutesOn(begun(DATE), DATE)).toEqual([]);
+  expect(minutesOn(begun(NEXT), DATE)).toEqual([expect.stringContaining("held over until")]);
+});
+
+test("a count corrected on a later day is listed on that day", () => {
+  const set = only({
+    "2": decided("11", "recommended", {
+      tally: { yes: 6, no: 3, abstain: 0 },
+      corrections: [
+        { id: "12", tally: { yes: 6, no: 3, abstain: 0 }, reason: "miscounted", source: "notes", by: "x", date: NEXT, recordedAt: NEXT },
+      ],
+    }),
+  });
+  expect(minutesOn(set, NEXT)).toEqual([`${title("2")}: count corrected to 6 yes, 3 no, 0 abstain (miscounted)`]);
 });
