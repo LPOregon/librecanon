@@ -1,10 +1,13 @@
 import { defineConfig, devices } from "@playwright/test";
 
+// The real-Worker suite and the marketing page have their own configs: `npm run e2e:backend`, `npm run e2e:site`.
+const ELSEWHERE = ["**/backend/**", "**/site.spec.ts"];
+
 // Against `vite preview` with the local snapshot (`npm run snapshot` +
 // `npm run build` first), so specs run with no network and no GitHub calls.
 export default defineConfig({
   testDir: "./e2e",
-  testIgnore: ["**/backend/**", "**/site.spec.ts"], // the real-Worker suite has its own config: `npm run e2e:backend`
+  testIgnore: ELSEWHERE,
   fullyParallel: true,
   workers: process.env.CI ? 4 : undefined, // a public repository's runner has 4 vCPUs; the default there is half that
   forbidOnly: !!process.env.CI, // a committed .only must fail CI, not run one spec
@@ -17,7 +20,9 @@ export default defineConfig({
     timeout: 60_000,
   },
   projects: [
-    { name: "chromium", use: { ...devices["Desktop Chrome"] } },
-    { name: "webkit", testMatch: "**/rotation.spec.ts", use: { ...devices["Desktop Safari"] } }, // no scroll anchoring of its own
+    // A project's own testIgnore replaces the one above.
+    { name: "chromium", testIgnore: [...ELSEWHERE, "**/*.webkit.spec.ts"], use: { ...devices["Desktop Chrome"] } },
+    // rotation: WebKit has no scroll anchoring of its own.
+    { name: "webkit", testMatch: ["**/rotation.spec.ts", "**/*.webkit.spec.ts"], use: { ...devices["Desktop Safari"] } },
   ],
 });

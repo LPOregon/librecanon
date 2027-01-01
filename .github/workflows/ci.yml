@@ -161,7 +161,7 @@ jobs:
         timeout-minutes: 10
         run: bash tools/ci-install-browsers.sh --with-deps chromium webkit
       - run: npm --prefix app run e2e:backend
-      # The browser suite's WebKit project (rotation.spec.ts). Here, not in the three e2e shards, so WebKit is installed once.
+      # The browser suite's WebKit project (rotation.spec.ts and *.webkit.spec.ts). Here, not in the three e2e shards, so WebKit is installed once.
       - run: npm --prefix app run e2e -- --project=webkit
       - name: Playwright traces
         if: failure()

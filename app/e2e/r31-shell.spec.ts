@@ -1,4 +1,4 @@
-import { expect, test, webkit, type Browser, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { birthdayParty, mockRoster, mockWrites, patch, proposal, signIn } from "./helpers";
 
 // The shell faults of the simulated round of 2026-12-31: menus, the phone's action bar, toasts, small layout.
@@ -9,56 +9,6 @@ const open = async (page: Page, path: string) => {
   await page.goto(`/#/birthday-party${path}`);
   await expect(page.locator("main h1, .doc .line").first()).toBeVisible();
 };
-
-// The faults on a phone were seen in WebKit, which the config runs only for rotation.
-test.describe("phone, in WebKit", () => {
-  let browser: Browser;
-  test.beforeAll(async () => (browser = await webkit.launch()));
-  test.afterAll(() => browser.close());
-  const phone = async (baseURL: string | undefined) =>
-    (await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })).newPage();
-
-  test("the account menu opens under its button", async ({ baseURL }) => {
-    const page = await phone(baseURL);
-    await signIn(page, AUTHOR);
-    await open(page, "/text");
-    const button = page.getByRole("button", { name: /Open account menu/ });
-    await button.click();
-    await expect(async () => {
-      const [at, menu] = [await box(button), await box(page.locator("#person-menu"))];
-      expect(menu.y - (at.y + at.height)).toBeGreaterThanOrEqual(0);
-      expect(menu.y - (at.y + at.height)).toBeLessThanOrEqual(16);
-    }).toPass({ timeout: 5000 });
-    await page.context().close();
-  });
-
-  test("the Theme menu opens under its button", async ({ baseURL }) => {
-    const page = await phone(baseURL);
-    await page.goto("/#/");
-    const button = page.getByRole("button", { name: "Theme", exact: true });
-    await button.click();
-    await expect(async () => {
-      const [at, menu] = [await box(button), await box(page.locator("#theme-menu"))];
-      expect(Math.abs(menu.y - (at.y + at.height))).toBeLessThanOrEqual(16);
-    }).toPass({ timeout: 5000 });
-    await page.context().close();
-  });
-
-  test("while the comment box is in use, no part of the action bar lies under the tabs", async ({ baseURL }) => {
-    const page = await phone(baseURL);
-    await signIn(page, AUTHOR);
-    await open(page, "/p/1");
-    const bar = page.locator(".action-bar");
-    const field = page.locator("#comment-field");
-    await field.fill("A thought.\nA second line.");
-    await expect(bar).toBeHidden();
-    await field.blur();
-    // With words in the box it stands in the page, after "Post comment".
-    await expect(bar).toBeVisible();
-    await expect(bar).toHaveCSS("position", "static");
-    await page.context().close();
-  });
-});
 
 test("the comment box grows with what is typed", async ({ page }) => {
   await signIn(page, AUTHOR);

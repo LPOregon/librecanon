@@ -4658,7 +4658,8 @@ notice sentence. Every name, rule and argument in it is invented.
 #### Suites
 
 - **Browsers.** The Playwright specs run in Chromium; `rotation.spec.ts` (turning a phone while reading or
-  typing) also runs in WebKit.
+  typing) also runs in WebKit, and a `*.webkit.spec.ts` in WebKit alone. No spec launches WebKit itself: CI
+  installs it only where that project runs.
 - **Admin log** (`worker/auditLog.test.ts`): after a synthetic member is added, re-roled and removed and a
   backup restored, an admin reads all four. The random sequences (`worker/sequences.test.ts`) hold every
   request to one row for a change on a logged route and none otherwise.

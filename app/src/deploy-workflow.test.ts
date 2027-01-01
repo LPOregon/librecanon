@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { load } from "js-yaml";
@@ -273,4 +273,13 @@ test("waits five days for npm version updates and leaves the other ecosystem at 
     "github-actions": undefined,
     npm: { "default-days": 5 },
   });
+});
+
+// A spec that launched WebKit itself passed where WebKit was installed and failed in CI's Chromium shards.
+test("no browser test takes WebKit or Firefox for itself: a project does, and CI installs that one where the project runs", () => {
+  const dir = join(import.meta.dirname, "../e2e");
+  const specs = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+  expect(specs.length).toBeGreaterThan(50);
+  const takes = /import \{[^}]*\b(?:firefox|webkit)\b[^}]*\} from "@playwright\/test"/;
+  expect(specs.filter((f) => takes.test(readFileSync(join(dir, f), "utf8")))).toEqual([]);
 });
