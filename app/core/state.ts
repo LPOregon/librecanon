@@ -2,6 +2,7 @@
 // The snapshot is the Worker's `GET /api/snapshot`; a write is followed by `refreshSnapshot()`, never by patching it by hand.
 import { atom } from "nanostores";
 import { setZone, today } from "./format";
+import type { Review } from "./importPdf/review";
 import { noteVersion } from "./passageUpdates";
 import { hashFor, parseHash, screenOf, type Route } from "./route";
 import type { Selection } from "./select";
@@ -260,6 +261,7 @@ export function forgetRecord(): void {
   commentForms.clear();
   hiddenChanges.set({});
   textDraft.set(null);
+  setUpDraft.set(null);
   textComment.set(null);
   commentPosted.set(null);
   commentRev.set(commentRev.get() + 1);
@@ -444,6 +446,23 @@ export const textComment = atom<TextComment | null>(null);
 /** A comment just saved, until the Text screen says so: the screen it was sent from may be gone by then. */
 export const commentPosted = atom<{ comment: TextComment; toast: Promise<string>; here: boolean } | null>(null);
 export const textDraft = atom<TextDraft | null>(null);
+
+/**
+ * A set being made from a PDF (SPEC §15): in memory only, so that leaving the page for another keeps it and a reload does not. It goes when
+ * the set is made, by Start over, and at sign-out or a change of person (`forgetRecord`).
+ * `idTyped`: the address no longer follows the name. `checked`: what the admin ticked as looked at, as it read then.
+ * `sent`: a create whose answer is not known yet, with the config (`canon`) and the texts as the Worker stores them. `taken`: an address found in use.
+ */
+export type SetUpDraft = Review & {
+  touched: boolean;
+  idTyped: boolean;
+  checked: { pages: string; words: string };
+  sent?: { id: string; config: string | undefined; texts: Record<string, string> } | undefined;
+  taken?: string | undefined;
+  /** Why the last create was refused. Here, so that it is still said to someone who left the page while it was sent. */
+  error?: string | undefined;
+};
+export const setUpDraft = atom<SetUpDraft | null>(null);
 export function patchCommentForm(setId: string, number: number, patch: Partial<CommentFormState>): void {
   Object.assign(getCommentForm(setId, number), patch);
   commentRev.set(commentRev.get() + 1);

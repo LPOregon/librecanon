@@ -218,6 +218,13 @@ describe("what the grant opens", () => {
     expect(await row(NEW)).toMatchObject({ founding: "" });
   });
 
+  it("with create, never replaces a set, their own included", async () => {
+    await importSet("mini");
+    const res = await call("/api/admin/import-set", { ...upload("mini", "Right."), create: true }, NEW);
+    expect([res.status, await json(res)]).toEqual([409, { error: "set-exists" }]);
+    expect(await textOf("mini")).toContain("One.");
+  });
+
   it("seeds only the set they founded, and only while it has no proposal", async () => {
     await importSet("other", ROOT);
     expect((await seed("other")).status).toBe(403); // pending: nothing to seed yet
@@ -362,6 +369,26 @@ describe("a grant that changes during the request", () => {
     expect(res.status).toBe(409);
     expect((await json(res))["error"]).toBe("set-exists");
     expect(await rolesOf(NEW)).toEqual({});
+  });
+
+  it("answers their create as set-exists when the set was made meanwhile, and 403 when the grant went", async () => {
+    const create = (id: string, d: ReturnType<typeof deps>) => call("/api/admin/import-set", { ...upload(id), create: true }, NEW, d);
+    const raced = await create(
+      "mini",
+      during(() => importSet("mini", ROOT)),
+    );
+    expect([raced.status, await json(raced)]).toEqual([409, { error: "set-exists" }]);
+    const barred = await create(
+      "second",
+      during(async () =>
+        t.db
+          .prepare("UPDATE members SET founding = NULL WHERE fingerprint = ?")
+          .bind(await fp(NEW))
+          .run(),
+      ),
+    );
+    expect(barred.status).toBe(403);
+    expect(await count("sets")).toBe(1);
   });
 
   it("replaces nothing when a proposal is filed, or the chair is taken away, before their correction commits", async () => {

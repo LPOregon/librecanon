@@ -2,3 +2,8 @@
 /*
   Content-Security-Policy: frame-ancestors 'none'
   X-Frame-Options: DENY
+
+# The worker that reads a chosen PDF (src/pdfWorker.ts). A worker takes its policy from its own response, not from the page's <meta>, and
+# it is handed the file, so it needs no network at all: a PDF that got the better of pdf.js could reach neither this site nor another.
+/assets/pdfWorker-*
+  Content-Security-Policy: default-src 'none'

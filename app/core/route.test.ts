@@ -72,6 +72,12 @@ it("`#/admin` is the instance page, and `#/<set>/admin` is still a set's", () =>
   expect(parseHash("#/birthday-party/admin")).toEqual({ kind: "admin", set: "birthday-party" });
 });
 
+it("`#/admin/setup` is the page that sets a set up from a PDF, and no set's page", () => {
+  expect(parseHash("#/admin/setup")).toEqual({ kind: "setup" });
+  expect(hashFor({ kind: "setup" })).toBe("#/admin/setup");
+  expect(parseHash("#/birthday-party/setup")).toMatchObject({ kind: "set", set: "birthday-party" });
+});
+
 it("`#/<set>/reports` is the Reports screen and round-trips", () => {
   expect(parseHash("#/birthday-party/reports")).toEqual({ kind: "reports", set: "birthday-party" });
   expect(hashFor({ kind: "reports", set: "birthday-party" })).toBe("#/birthday-party/reports");

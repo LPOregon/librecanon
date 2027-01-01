@@ -6,6 +6,12 @@ import { importDocument } from "./admin";
 import { pastedWording } from "./edit/paste";
 import { linesOfWording } from "./edit/split";
 import { isDecided } from "./decision";
+import { documentProblems } from "./documentProblems";
+import { build, type Choices, firstFields, visible } from "./importPdf/build";
+import { type Block, detect, type Role } from "./importPdf/detect";
+import { readPages, solid, type Span } from "./importPdf/lines";
+import { anyPages } from "./importPdf/testkit";
+import { validateSetConfig } from "./setConfig";
 import { MAX_TIED, tieChoices, tiedTogether, tieGroups, unselectedCompanions } from "./goesWith";
 import { agendaOf, inNewOrder, leftToDecide, nextItem } from "./meeting";
 import { inputProblems, mergedProblems } from "./merge/blank-lines";
@@ -402,6 +408,156 @@ describe("outline and import", () => {
         expect(inputProblems(linesOfWording(pastedWording(source)))).toEqual([]);
       }),
     );
+  });
+});
+
+describe("a PDF's text", () => {
+  const cut = (text: string, spans: Span[]) => spans.map(([from, to]) => text.slice(from, to)).join("");
+  /** The spans, in order, are the whole of 0 to `end`, with nothing twice. */
+  const tile = (spans: Span[], end: number) => {
+    let at = 0;
+    for (const [from, to] of spans.toSorted((a, b) => a[0] - b[0])) {
+      expect(from).toBe(at);
+      expect(to).toBeGreaterThan(from);
+      at = to;
+    }
+    expect(at).toBe(end);
+  };
+
+  it("is in the lines and what was removed, and then in the blocks, each character once and in order", async () => {
+    // The cases that are hard to count right must come up, or this passes on nothing.
+    const seen = {
+      footers: 0,
+      numbers: 0,
+      splitBlocks: 0,
+      sharedLines: 0,
+      wrappedHeadings: 0,
+      contents: 0,
+      parts: 0,
+      hyphens: 0,
+      spacedItems: 0,
+    };
+    await fc.assert(
+      fc.property(anyPages, (pages) => {
+        const items = pages.flatMap((p) => p.items.map((i) => i.str));
+        const all = solid(items.join(""));
+        const read = readPages(pages);
+        tile(
+          [...read.lines, ...read.removed].map((l) => l.span),
+          all.length,
+        );
+        for (const l of [...read.lines, ...read.removed]) expect(solid(l.text)).toBe(all.slice(...l.span));
+
+        const parts = detect(read);
+        const blocks = parts.flatMap((p) => p.blocks);
+        tile([...read.removed.map((r) => r.span), ...blocks.flatMap((b) => b.spans)], all.length);
+        // In the PDF's order, over all the parts.
+        const starts = blocks.flatMap((b) => b.spans.map(([from]) => from));
+        expect(starts).toEqual(starts.toSorted((a, b) => a - b));
+        expect(blocks.map((b) => b.id)).toEqual(blocks.map((b) => b.spans[0]![0]));
+        const lineEnds = new Set(read.lines.map((l) => l.span[1]));
+        for (const b of blocks) {
+          expect(solid(b.text)).toBe(cut(all, b.spans));
+          for (const h of b.hyphens) expect(all[h.at]).toMatch(/[-‐\u00AD]/);
+          for (const at of b.breaks) expect(lineEnds.has(at)).toBe(true);
+          // Each line of the block but the last is a break.
+          const held = read.lines.filter((l) => b.spans.some(([from, to]) => from < l.span[1] && to > l.span[0]));
+          expect(b.breaks).toHaveLength(held.length - 1);
+        }
+
+        const count = (test: (b: Block) => boolean) => blocks.filter(test).length;
+        seen.footers += read.removed.filter((r) => r.why === "header or footer").length;
+        seen.numbers += read.removed.filter((r) => r.why === "line number").length;
+        seen.splitBlocks += count((b) => b.spans.length > 1);
+        seen.sharedLines += count((b) => !lineEnds.has(b.spans.at(-1)![1]));
+        seen.wrappedHeadings += count((b) => b.role.startsWith("level") && b.breaks.length > 0);
+        seen.contents += count((b) => b.out === "contents");
+        seen.parts += Number(parts.length > 1);
+        seen.hyphens += blocks.flatMap((b) => b.hyphens).length;
+        seen.spacedItems += items.filter((s) => s === " ").length;
+      }),
+    );
+    for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(0);
+  });
+
+  it("is built whole whatever the review chose, or refused with the reason", async () => {
+    const seen = { sent: 0, refused: 0, leftOut: 0, putBack: 0, printed: 0, joined: 0, hyphens: 0, twoDocuments: 0 };
+    const choice = fc.record({
+      role: fc.option(fc.constantFrom<Role>("title", "level1", "level2", "text"), { freq: 2 }),
+      out: fc.option(fc.boolean(), { freq: 2 }),
+    });
+    const review = fc.record({
+      picked: fc.array(fc.tuple(fc.nat(), choice), { maxLength: 3 }),
+      restored: fc.option(fc.nat(), { freq: 2 }), // one of the contents lines
+      hyphen: fc.option(fc.constantFrom<"join" | "keep">("join", "keep"), { freq: 2 }),
+      join: fc.boolean(),
+      untitled: fc.boolean(),
+      putBack: fc.array(fc.nat(), { maxLength: 2 }), // patterns of the lines printed on every page
+    });
+    await fc.assert(
+      fc.property(anyPages, review, (pages, { picked, restored, hyphen, join, untitled, putBack }) => {
+        const patterns = [...new Set(readPages(pages).removed.map((r) => r.pattern))];
+        const kept = patterns.length ? putBack.map((i) => patterns[i % patterns.length]!) : [];
+        const read = readPages(pages, kept);
+        expect(read.removed.filter((r) => kept.includes(r.pattern))).toEqual([]);
+        tile(
+          [...read.lines, ...read.removed].map((l) => l.span),
+          solid(pages.flatMap((p) => p.items.map((i) => i.str)).join("")).length,
+        );
+        const parts = detect(read);
+        const blocks = parts.flatMap((p) => p.blocks);
+        const choices: Choices = { roles: {}, out: {}, hyphens: {}, kept, joined: join ? parts.map((_, i) => i).slice(1) : [] };
+        // The generator's contents list stands before the title, and nothing may: put back, it needs the title made a heading.
+        if (untitled) for (const b of blocks) if (b.role === "title") choices.roles[b.id] = "level1";
+        for (const [at, { role, out }] of blocks.length ? picked : []) {
+          const block = blocks[at % blocks.length]!;
+          if (role) choices.roles[block.id] = role;
+          if (out !== null) choices.out[block.id] = out;
+        }
+        const listed = blocks.filter((b) => b.out);
+        if (restored !== null && listed.length) choices.out[listed[restored % listed.length]!.id] = false;
+        if (hyphen) for (const h of blocks.flatMap((b) => b.hyphens)) choices.hyphens[h.at] = hyphen;
+        const fields = firstFields(parts, { name: "The Party", short: "Party" }, "2027");
+        const built = build(pages, read, parts, choices, fields);
+        if (built.problems.length || Object.keys(built.fieldProblems).length) return void seen.refused++;
+
+        // What stands in the files is what the blocks kept have, less the marks, the titles added and the hyphens joined.
+        const left = (b: Block) => choices.out[b.id] ?? b.out !== null;
+        const wanted = parts.map((part) =>
+          part.blocks
+            .filter((b) => !left(b))
+            .map((b) => {
+              const gone = new Set(b.hyphens.filter((h) => (choices.hyphens[h.at] ?? h.choice) === "join").map((h) => h.at));
+              const at = b.spans.flatMap(([from, to]) => Array.from({ length: to - from }, (_, i) => from + i));
+              return [...solid(b.text).split("").entries()].filter(([i]) => !gone.has(at[i]!)).map(([, c]) => c);
+            })
+            .flat()
+            .join(""),
+        );
+        const texts = Object.values(built.files).map((file) => {
+          const lines = file.split("\n");
+          // A title may have lost a hyphen.
+          const bare = (text: string) => solid(text).replaceAll("-", "");
+          const own = blocks.some(
+            (b) => !left(b) && (choices.roles[b.id] ?? b.role) === "title" && bare(`#${visible(b.text)}`) === bare(lines[0]!),
+          );
+          return solid((own ? lines : lines.slice(1)).map((l) => l.replace(/^#{1,3} /, "")).join(""));
+        });
+        expect(texts.join("")).toBe(solid(visible(wanted.join(""))));
+        for (const file of Object.values(built.files)) expect(documentProblems(file)).toEqual([]);
+        expect(validateSetConfig(built.config).errors).toEqual([]);
+
+        seen.sent++;
+        seen.leftOut += Number(blocks.some((b) => !b.out && left(b)));
+        seen.putBack += Number(blocks.some((b) => b.out && !left(b)));
+        seen.printed += Number(kept.length > 0);
+        seen.joined += Number(join && parts.length > 1);
+        seen.hyphens += Number(Object.keys(choices.hyphens).length > 0);
+        seen.twoDocuments += Number(built.config.documents.length > 1);
+      }),
+      { numRuns: 300 },
+    );
+    for (const [what, n] of Object.entries(seen)) expect(n, what).toBeGreaterThan(0);
   });
 });
 

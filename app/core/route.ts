@@ -24,7 +24,9 @@ export type Route =
   | { kind: "people"; set: string }
   | { kind: "reports"; set: string; illustration?: Selection; edition?: string; complete?: boolean; compare?: [string, string] }
   /** Instance settings, import and backup, before any set exists. The id `admin` is reserved (setConfig) because of it. */
-  | { kind: "instance" };
+  | { kind: "instance" }
+  /** Set up a set from a PDF (SPEC §15), before that set exists: under `admin` for the same reason. */
+  | { kind: "setup" };
 
 /** Which screen a route shows: a change of selection, document, line or section stays on it. Each edition or comparison is its own screen. */
 export function screenOf(r: Route): string {
@@ -96,6 +98,7 @@ export function parseHash(hash: string): Route {
   const query = qi < 0 ? "" : h.slice(qi + 1);
   if (path.length === 0) return { kind: "picker" };
   if (path.length === 1 && path[0] === "admin") return { kind: "instance" };
+  if (path.length === 2 && path[0] === "admin" && path[1] === "setup") return { kind: "setup" };
   const set = path[0] as string;
   const page = path[1];
   const arg = path[2];
@@ -180,6 +183,7 @@ export function hashFor(route: Route): string {
     return `#/${route.set}/reports${sel ? "?" + [`sel=${sel.ids.join(",")}`, ...extraParts(sel)].join("&") : ""}`;
   }
   if (route.kind === "instance") return "#/admin";
+  if (route.kind === "setup") return "#/admin/setup";
   const parts = [`sel=${route.sel.ids.join(",")}`, ...extraParts(route.sel)];
   if (route.passage) parts.push(`passage=${route.passage.doc}:${route.passage.line}`);
   if (route.glance) parts.push("glance=1");

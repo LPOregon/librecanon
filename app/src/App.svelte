@@ -24,6 +24,7 @@
     refreshSnapshot,
     remembered,
     route,
+    setUpDraft,
     snapshot,
     textRoute,
   } from "../core/state";
@@ -115,7 +116,7 @@
           ? "text"
           : r.kind === "reports"
             ? "reports"
-            : r.kind === "admin" || r.kind === "instance"
+            : r.kind === "admin" || r.kind === "instance" || r.kind === "setup"
               ? "admin"
               : "proposals",
   );
@@ -168,10 +169,16 @@
     if (barHeight) document.documentElement.style.setProperty("--bar-h", `${barHeight}px`);
     else document.documentElement.style.removeProperty("--bar-h");
   });
+  // The two pages that come before any set: their bar has no tabs, only the way back and the person.
+  const noSetPage = $derived(r.kind === "instance" || r.kind === "setup");
   // One title per route: "<page> · <ruleset> — LibreCanon" (picker: just LibreCanon).
   $effect(() => {
     if (r.kind === "instance") {
       document.title = "Admin — LibreCanon";
+      return;
+    }
+    if (r.kind === "setup") {
+      document.title = "Set up from a PDF — LibreCanon";
       return;
     }
     if (!set) {
@@ -240,6 +247,16 @@
       document.removeEventListener("visibilitychange", checkDay);
     };
   });
+  // A review of a PDF is held in this tab only: closing it, or a reload, asks first.
+  $effect(() => {
+    if (!$setUpDraft) return;
+    // Asked of the store: a sign-out drops the review and leaves the page before this effect is run again.
+    const ask = (event: BeforeUnloadEvent) => {
+      if (setUpDraft.get()) event.preventDefault();
+    };
+    window.addEventListener("beforeunload", ask);
+    return () => window.removeEventListener("beforeunload", ask);
+  });
   // A screen that broke is drawn afresh when the reader goes elsewhere.
   let redraw: (() => void) | undefined;
   const onBroken = (error: unknown, reset: () => void) => {
@@ -252,10 +269,10 @@
     redraw = undefined;
     if (again) untrack(again);
   });
-  /** Sign out discards unsent wording and comments (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
+  /** Sign out discards unsent wording and comments, and a review of a PDF (SPEC §20), so say so once when there is some; storage may be blocked, which is then no wording. */
   function leave() {
     const mine = ownedDraftPrefix($session?.activityOwner ?? $notOnListOwner);
-    let drafts = Object.keys(readSuggestionDrafts()).length > 0 || hasUnsentComment();
+    let drafts = Object.keys(readSuggestionDrafts()).length > 0 || hasUnsentComment() || !!setUpDraft.get()?.touched;
     try {
       drafts ||= Object.keys(localStorage).some((k) => signoutClears(k, mine));
     } catch {
@@ -396,6 +413,17 @@
     </div>
   </main>
 {/snippet}
+{#snippet setUp()}
+  <svelte:boundary failed={screenFailed} onerror={onBroken}>
+    {#await import("./screens/SetUp.svelte")}
+      {@render loading()}
+    {:then { default: SetUp }}
+      <SetUp />
+    {:catch}
+      {@render screenFailed()}
+    {/await}
+  </svelte:boundary>
+{/snippet}
 {#snippet admin(activeSet: SetSnapshot | null)}
   {#await import("./screens/Admin.svelte")}
     {@render loading()}
@@ -494,12 +522,12 @@
         </a>
       {/if}
     </nav>
-  {:else if r.kind === "instance" && snap?.sets.length}
+  {:else if noSetPage && snap?.sets.length}
     <a class="btn is-plain" href={returnSet ? hashFor({ kind: "set", set: returnSet.id, sel: $remembered[returnSet.id] }) : "#/"}>
       {returnSet ? "Back to " + returnSet.config.name : "Document sets"}
     </a>
   {/if}
-  {#if set || r.kind === "instance"}
+  {#if set || noSetPage}
     {#if storedName}
       <button class="avatar" popovertarget="person-menu" aria-label={`Signed in as ${storedName}. Open account menu.`}>
         {initials}
@@ -516,7 +544,7 @@
       </button>
     {/if}
   {/if}
-  {#if (!set && r.kind !== "instance") || !storedName}
+  {#if (!set && !noSetPage) || !storedName}
     <!-- Signed out, or on a screen with no ruleset (picker, unknown route): the person menu is not there to hold it. -->
     <!-- No ruleset: neither the person menu nor the bar's Sign in is here, so both live in this group (SPEC §8). -->
     {#if !set && !storedName && !unlisted}
@@ -559,7 +587,11 @@
     </p>
   {/if}
   {#if versionNotice}<p class="notice" role="alert">{versionNotice}</p>{/if}
-  {#if view === "not-listed"}
+  {#if r.kind === "setup" && ($setUpDraft || snap)}
+    <!-- What was read and chosen is the person's own, and stays on the screen when the record may not be read for a while. One branch for
+         both, so that the page is not made anew when a PDF has been read. -->
+    {@render setUp()}
+  {:else if view === "not-listed"}
     <main>
       <!-- The screen that held focus is gone: focus starts on the heading, which reads its explanation with it, so no alert repeats it. -->
       <div class="empty">
@@ -606,17 +638,16 @@
       {#if snap.sets.length === 0}
         <h1>No documents yet</h1>
         {#if $session?.admin}
-          <p>
-            Import the first set of documents (bylaws, a platform or rules): its <code>config.yml</code> and the files it lists. Or invite its
-            chair to do that.
-          </p>
-          <p><a class="btn" href="#/admin">Invite people or import documents</a></p>
+          <p>Add the first document (bylaws, a platform or rules) from its PDF. Or invite its chair to do that.</p>
+          <p><a class="btn is-primary" href="#/admin/setup">Set up from a PDF</a></p>
+          <p><a href="#/admin">Invite people or import documents</a></p>
         {:else if $session?.founding === ""}
           <p>
-            You are invited to set up a set of documents (bylaws, a platform or rules): import its <code>config.yml</code> and the files it lists,
-            and you become its chair.
+            You are invited to set up a set of documents (bylaws, a platform or rules). Add the first from its PDF, and you become its
+            chair.
           </p>
-          <p><a class="btn" href="#/admin">Import documents</a></p>
+          <p><a class="btn is-primary" href="#/admin/setup">Set up from a PDF</a></p>
+          <p><a href="#/admin">Import documents</a></p>
         {:else}
           <p>An admin has not added any yet.</p>
         {/if}

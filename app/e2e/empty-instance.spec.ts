@@ -41,6 +41,7 @@ test("a member on an empty instance sees a plain empty state and no import path"
   await page.goto("/#/");
   await expect(page.getByRole("heading", { name: "No documents yet" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Invite people or import documents" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Set up from a PDF" })).toHaveCount(0);
   await page.goto("/#/admin");
   await expect(page.getByText("Only an admin can use this page.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Import a set" })).toHaveCount(0);
@@ -120,6 +121,7 @@ test("a founding chair is led to import documents, and sees nothing else of the 
   await signIn(page, { name: "Fran Founder", roles: {}, founding: "" });
   await patch(page, empty);
   await page.goto("/#/");
+  await expect(page.getByRole("link", { name: "Set up from a PDF" })).toHaveAttribute("href", "#/admin/setup");
   await page.getByRole("link", { name: "Import documents" }).click();
   await expect(page.getByRole("heading", { name: "Set up your document set" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Import a set" })).toBeVisible();

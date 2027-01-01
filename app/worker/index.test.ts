@@ -205,6 +205,11 @@ describe("framing", () => {
     expect(rules).toMatch(/^ {2}Content-Security-Policy: frame-ancestors 'none'\r?$/m);
     expect(rules).toMatch(/^ {2}X-Frame-Options: DENY\r?$/m);
   });
+
+  it("the worker that reads a PDF may load and reach nothing", () => {
+    const rules = readFileSync(resolve(import.meta.dirname, "../public/_headers"), "utf8");
+    expect(rules).toMatch(/^\/assets\/pdfWorker-\*\r?\n {2}Content-Security-Policy: default-src 'none'\r?$/m);
+  });
 });
 
 describe("a removed person", () => {

@@ -88,6 +88,26 @@ It also counts the people on the roster whose name is an email address, which ve
 The site keeps its own time zone when the backup has none.
 If it would make someone an admin or a chair, or let them import a set, it lists them for you to confirm.
 
+## Set up from a PDF
+
+**Set up from a PDF** makes a new set from the PDF of your bylaws, platform or rules.
+The file is read on your own device, and nothing is sent until you press **Create**.
+A scanned PDF has no text to read, and a PDF with a password cannot be opened: use a copy exported from the program it was written in.
+Save a Word file as a PDF first.
+
+Check these before you create the set:
+
+- **The fields.** The address is the word in the set's web address and cannot be changed later. Adopted says when and where the text was adopted.
+- **Vote to amend** is the vote an amendment needs, in your words. The page never takes it from the text. Leave it blank if you are not sure. A vote that differs for some articles, or a later change to it, is set in `config.yml`.
+- **The headings.** Each line can be made a title, a heading, a subheading, or text, or be left out. **All text** shows every line, page by page.
+- **Several documents in one PDF.** A charter and its bylaws become two documents. **Join to the document above** makes them one.
+- **To check.** Words broken at a line's end, pages whose lines may be out of order (tables and columns), words with a wrong letter, and gaps in the numbering. Compare them with the PDF.
+- **Left out.** Page headers and footers, line numbers, the contents list, and the cover. **Put back** returns a header, a footer or line numbers to the text. A line of the contents list or the cover is returned by choosing what it is.
+
+Nothing can be typed into the text here. If the PDF was read badly, **Download these files** gives you the documents and the `config.yml` to correct by hand, and **Import a set** takes them.
+Form fields and comments in a PDF are not part of its text, and are not read.
+On Cloudflare's free plan, a document over about 600 lines is slow to save.
+
 ## Importing a set
 
 A set is imported from its `config.yml` and one file for each document it lists.

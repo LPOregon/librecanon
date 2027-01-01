@@ -73,7 +73,7 @@ Cloudflare's DDoS protection runs in front of every Worker with nothing to set. 
 Everything else is in Admin.
 Help (the ? on any screen) has a First steps page.
 
-1. Import the bylaws document(s) and the set configuration (`config.yml`): **Import a set** offers a starter file to fill in, and Help's Admin page explains each setting under “Importing a set”. On the Workers Free plan, keep each document to about 600 lines (one sentence per line) and split a longer rulebook into several documents.
+1. Add your bylaws: **Set up from a PDF** reads them from a PDF and shows you what it found before anything is stored. With a scanned PDF, or for settings it does not ask about, use **Import a set** instead: it takes the documents as text and a set configuration (`config.yml`), offers a starter file to fill in, and is explained on Help's Admin page under “Importing a set”. On the Workers Free plan, keep each document to about 600 lines (one sentence per line) and split a longer rulebook into several documents.
 2. Set the cycle and convention date, and the minority-report minimum (the page shows where your bylaws mention it; confirm the number).
 3. Assign the chair; the chair adds the members and shares the site link.
 4. **Try the sign-in list once with the Zero Trust policy page open:** add a test member in Admin, watch the address appear on the `librecanon-<org>-members` policy; remove them and watch it go. The command cannot do this for you.

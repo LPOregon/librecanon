@@ -3,6 +3,8 @@ import type { D1, D1Statement } from "./d1";
 import type { AccessClient } from "./access";
 import type { ReadDeps } from "./read";
 import { HIDDEN } from "../core/setConfig";
+import { canon } from "../core/canon";
+import { LINE_BREAKS, byteLength, isObj } from "../core/documentProblems";
 import { tooDeep } from "../core/markdown";
 
 export type WriteDeps = ReadDeps & {
@@ -145,15 +147,10 @@ export function meteredDb(db: D1, onQuery: (queries: number) => void): D1 {
   };
 }
 
-/** Bytes of the text in UTF-8: what D1 limits (a row holds 2 MB), where `length` counts UTF-16 units. */
-export const byteLength = (s: string): number => new TextEncoder().encode(s).length;
-
 /** Text a member sends: stored verbatim, so only its size, emptiness, NUL, hidden characters (`HIDDEN`) and nesting (`tooDeep`) are checked. */
 export const text = (v: unknown, max: number): string | undefined =>
   typeof v === "string" && v.trim() !== "" && v.length <= max && !v.includes("\u0000") && !HIDDEN.test(v) && !tooDeep(v) ? v : undefined;
-/** Every character the merge's `splitlines` treats as a line break, other than the newline itself. Text holding one would hash and merge as different texts. */
-export const LINE_BREAKS = /[\r\v\f\u001c-\u001e\u0085\u2028\u2029]/;
-export { HIDDEN };
+export { HIDDEN, LINE_BREAKS, byteLength, canon, isObj };
 /** One non-empty line: no line break of any kind or NUL, at most `max` characters. */
 export const oneLine = (v: unknown, max: number): string | undefined =>
   typeof v === "string" &&
@@ -165,10 +162,6 @@ export const oneLine = (v: unknown, max: number): string | undefined =>
   !HIDDEN.test(v)
     ? v
     : undefined;
-export const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-/** JSON with sorted keys, so the same value read back in another key order still matches. */
-export const canon = (v: unknown): string | undefined =>
-  JSON.stringify(v, (_k, x: unknown) => (isObj(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 /** Fails the batch unless the caller still holds one of `roles` in `set`: membership and role are re-asserted inside the transaction. */
 export const roleGuard = (db: D1, fingerprint: string, set: string, roles: readonly string[]): D1Statement =>

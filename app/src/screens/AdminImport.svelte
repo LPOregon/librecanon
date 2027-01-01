@@ -4,6 +4,7 @@
   import { bodyStats, headingsOf } from "../../core/admin";
   import { configId as idOf } from "../../core/adminFiles";
   import type { SetSnapshot } from "../../core/snapshot";
+  import { DOT } from "../../core/format";
   import { snapshot } from "../../core/state";
   import ImportResult from "../ImportResult.svelte";
   import type { AdminContext } from "./adminContext";
@@ -79,7 +80,11 @@
   {:else}
     <p class="help">The set's id comes from <code>config.yml</code> and cannot be changed afterwards.</p>
   {/if}
-  <p class="meta"><a href="starter-config.yml" download="config.yml">Download a starter config.yml</a></p>
+  <p class="meta">
+    {#if ctx.isAdmin || !founded}<a href="#/admin/setup">Set up from a PDF</a>{DOT}{/if}<a href="starter-config.yml" download="config.yml">
+      Download a starter config.yml
+    </a>
+  </p>
   <div class="fields">
     <label class="field">
       Files <input

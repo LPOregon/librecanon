@@ -198,7 +198,7 @@ const OUTLIVED = "accepted words outlive a later wording";
 /** A write that would have made two in one group competing versions, refused for that. */
 const TIED_REFUSED = "a tie refuses a write";
 /** The commands that send their own requests, by what they count, and what has to have come up. */
-const WHOLE = ["restore", "clearRoles", "deleteSet", "updateAll", OUTLIVED, TIED_REFUSED];
+const WHOLE = ["restore", "clearRoles", "deleteSet", "updateAll", OUTLIVED, TIED_REFUSED, "create refused"];
 
 /** What took a request: write routes by label, buttons of a proposal's page (`button: …`) and actions (`action: …`). */
 const taken = new Set<string>();
@@ -1552,6 +1552,17 @@ const meetingDate = (pick: number) =>
 const configOf = async (): Promise<Record<string, unknown> & { statuses: Array<Record<string, unknown>> }> =>
   JSON.parse((await t.db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(SET).first<{ config_json: string }>())!.config_json);
 
+/** What Set up sends, for a set that is there: refused, and nothing of it changes. */
+async function refusedCreate(m: Model, body: Record<string, unknown>): Promise<void> {
+  // `generatedAt` is the time of the assembly, not part of the record.
+  const record = async () => ({ ...(await snapshot()), generatedAt: "" });
+  const before = await record();
+  const res = await kit.call("/api/admin/import-set", { ...body, create: true }, chairEmail, deps());
+  expect([res.status, await res.text()], m.log.join("\n")).toEqual([409, '{"error":"set-exists"}']);
+  expect(await record(), `a refused create changed the record\n${m.log.join("\n")}`).toEqual(before);
+  count("create refused");
+}
+
 /** The set is imported again (Admin): its configuration alone, or with its document, the same or changed. */
 const importSet = (pick: number, at: number, replace: boolean) =>
   new Command("importSet", [pick, at, +replace], async (m) => {
@@ -1560,6 +1571,7 @@ const importSet = (pick: number, at: number, replace: boolean) =>
     const files = [{}, { "bylaws.md": adopted }, { "bylaws.md": reword(adopted, at, replace) }][pick % 3]!;
     const body = { config: JSON.stringify({ ...config, short: `Party ${at}` }), files };
     const label = (["import the configuration", "import the set again", "import the set with a changed text"] as const)[pick % 3]!;
+    await refusedCreate(m, body);
     await send(m, "importSet", [{ as: chairEmail, label, path: "/api/admin/import-set", body }], 0);
     const { report_order: report, agenda_order: agenda } = await configOf();
     expect([report, agenda], `the import lost an order of the chair's\n${m.log.join("\n")}`).toEqual([report_order, agenda_order]);
@@ -1588,6 +1600,8 @@ const deleteSet = () =>
     const { text: adopted } = (await read()).documents[0]!.base;
     const { report_order: _, agenda_order: __, ...config } = await configOf();
     m.log.push("chair: delete the set, and import it again");
+    const upload = { config: JSON.stringify(config), files: { "bylaws.md": adopted } };
+    await refusedCreate(m, upload);
     const { revision } = await snapshot();
     const refused = await kit.call("/api/admin/delete-set", { set: SET, expectedDataVersion: revision }, chairEmail, deps());
     expect([refused.status, await refused.text()]).toEqual([409, '{"error":"has-people"}']);
@@ -1606,12 +1620,7 @@ const deleteSet = () =>
         `${name} keeps rows of a deleted set\n${m.log.join("\n")}`,
       ).toEqual({ n: 0 });
     expect((await snapshot()).sets).toEqual([]);
-    const again = await kit.call(
-      "/api/admin/import-set",
-      { config: JSON.stringify(config), files: { "bylaws.md": adopted } },
-      chairEmail,
-      deps(),
-    );
+    const again = await kit.call("/api/admin/import-set", { ...upload, create: true }, chairEmail, deps());
     expect(again.status, `the set is not taken again ${await again.text()}\n${m.log.join("\n")}`).toBe(201);
     await seat(m);
     m.uncleared = undefined;

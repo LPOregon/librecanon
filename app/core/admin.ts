@@ -94,7 +94,8 @@ const SOFT_BREAK = "\uE000";
 // What follows a heading's number: nothing, a separator, or a name or title. Lowercase ("shall not be amended", "of Article IV") is a sentence.
 const HEADING_REST = /^($|[A-Z0-9“"(])/;
 const isItem = (t: string) => ITEM.test(t) || LETTER_ITEM.test(t);
-const keepWhole = (t: string) => isItem(t) && t.length < 200;
+/** A short list item stays on one line, however many sentences it has. */
+export const keepWhole = (t: string): boolean => isItem(t) && t.length < 200;
 
 /**
  * A section heading's rest that is a title alone ("Resignation from Membership"): at most six words, no period, its first and
@@ -109,7 +110,7 @@ const titleOnly = (rest: string): boolean => {
 const titleLike = (t: string): boolean => t.length < 60 && !/[.:;,?!”")\]]$/.test(t) && /(^|\s)[A-Z0-9(]\S*$/.test(t);
 
 /** bylaws2md.py section_title: "Classes of Membership. There shall…" → [title, body]; a title alone → [title, ""]. */
-function sectionTitle(rest: string): [string | null, string] {
+export function sectionTitle(rest: string): [string | null, string] {
   if (titleOnly(rest)) return [rest, ""];
   const m = /^([A-Z][^.]{0,60}?)\.\s+(.*)$/.exec(rest);
   return m && m[1]!.split(" ").length <= 6 ? [m[1]!, m[2]!] : [null, rest];

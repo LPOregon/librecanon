@@ -10,7 +10,7 @@ import { PROPOSAL_ID } from "./ids";
 import { mentionsIn, mentionToast, type Person as Named } from "./mentions";
 import type { AuditRow } from "./auditLog";
 import { isReviewFailure, type ReviewConfig, type ReviewFailure, type ReviewView } from "./review";
-import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type Visibility } from "./snapshot";
+import { checkVersion, loadVersion, type RationaleRecord, type RationaleView, type SetConfig, type Visibility } from "./snapshot";
 import {
   accessRefused,
   checkWriteRecord,
@@ -602,6 +602,12 @@ type SaveOutcome =
   | { kind: "saved-refresh-failed"; data: Record<string, unknown> };
 
 export type WriteRequest = (post: typeof send, owner: string) => Promise<Outcome>;
+
+/** A set made where none has that id yet; one that has is never replaced (SPEC §10). */
+export const createSet =
+  (config: SetConfig, files: Record<string, string>): WriteRequest =>
+  (post) =>
+    post("/api/admin/import-set", { config: JSON.stringify(config), files, create: true });
 
 const DOING: Record<string, string> = {
   title: "Changing the title of",

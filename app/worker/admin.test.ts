@@ -272,6 +272,42 @@ describe("import-set", () => {
     expect(await count("sets")).toBe(0);
   });
 
+  it("with create, refuses a set that exists and changes nothing of it", async () => {
+    expect((await importSet(mini())).status).toBe(201);
+    const was = await t.db.prepare("SELECT config_json FROM sets WHERE id = 'mini'").first();
+    const res = await importSet({ ...mini({ files: { "bylaws.md": "# Other\n" } }), create: true });
+    expect([res.status, await res.json()]).toEqual([409, { error: "set-exists" }]);
+    expect(await t.db.prepare("SELECT config_json FROM sets WHERE id = 'mini'").first()).toEqual(was);
+    expect((await one<{ text: string }>("SELECT text FROM documents")).text).toBe(TEXT);
+  });
+
+  it("with create, imports a set that does not exist", async () => {
+    expect((await importSet({ ...mini(), create: true })).status).toBe(201);
+  });
+
+  it("refuses a create that is not true", async () => {
+    for (const create of ["yes", false, 1, null]) expect((await importSet({ ...mini(), create })).status).toBe(400);
+    expect(await count("sets")).toBe(0);
+  });
+
+  it("with create, a set made after the checks is set-exists, not a conflict", async () => {
+    const raced = afterReads(() => importSet(mini()));
+    const res = await call(
+      "/api/admin/import-set",
+      { ...mini({ files: { "bylaws.md": "# Other\n" } }), create: true },
+      ROOT,
+      deps({ db: raced }),
+    );
+    expect([res.status, await res.json()]).toEqual([409, { error: "set-exists" }]);
+    expect((await one<{ text: string }>("SELECT text FROM documents")).text).toBe(TEXT);
+  });
+
+  it("with create, an admin demoted after the checks is refused (403)", async () => {
+    const raced = afterReads(() => t.db.prepare("UPDATE members SET admin = 0 WHERE name = 'Ruth Root'").run());
+    expect((await call("/api/admin/import-set", { ...mini(), create: true }, ROOT, deps({ db: raced }))).status).toBe(403);
+    expect(await count("sets")).toBe(0);
+  });
+
   it("a decision recorded after the checks, with a status the config drops, is a conflict (409) and the config is kept", async () => {
     expect((await importSet(mini())).status).toBe(201);
     const dropping = MINI.replace(

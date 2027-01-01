@@ -2095,6 +2095,7 @@ html:has(dialog.sheet[open]) {
   flex-basis: 100%;
 }
 .head .meta > .pair {
+  max-width: 100%; /* a vote typed as one long word is cut, not the page widened */
   white-space: nowrap;
 }
 .proposal-title {

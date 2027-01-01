@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { execFileSync } from "node:child_process";
 import { createHash, createHmac } from "node:crypto";
+import { pdfOf } from "../pdf";
 import { ADMIN_EMAIL, KEY, STATE } from "./constants.mjs";
 import { combineSet } from "../../core/compute";
 import { combinedStatus, mergedLines, splitlines, type Segment, type SoftConflict } from "../../core/merge/merge";
@@ -75,6 +76,38 @@ test("no other site may frame the app: the static shell, its assets and the Work
   await expect(page.locator("#root")).not.toBeEmpty();
 });
 
+test("the worker that reads a PDF does its work with no network: neither this site nor another can be reached from it", async ({
+  page,
+  browser,
+}) => {
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/admin/setup");
+  const served = page.waitForResponse(/\/assets\/pdfWorker-[^/]+\.js$/);
+  await page
+    .getByLabel("Choose a PDF")
+    .setInputFiles({ name: "a.pdf", mimeType: "application/pdf", buffer: await pdfOf(browser, "<p>Cake is for all.</p>") });
+  const script = await served;
+  expect(script.headers()["content-security-policy"]).toContain("default-src 'none'");
+  await expect(page.getByLabel("Short name")).toBeVisible();
+
+  const started = page.waitForEvent("worker");
+  await page.evaluate((url) => void new Worker(url, { type: "module" }), script.url());
+  const reader = await started;
+  const reached = (url: string) =>
+    reader.evaluate(
+      (to) =>
+        fetch(to, { mode: "no-cors" }).then(
+          () => true,
+          () => false,
+        ),
+      url,
+    );
+  // The page reaches this site, so the worker's refusal is its policy and not a server that is down.
+  expect(await page.evaluate(() => fetch("/api/session").then(() => true))).toBe(true);
+  expect(await reached(new URL("/api/session", page.url()).href)).toBe(false);
+  expect(await reached("http://127.0.0.1:8791/cdn-cgi/access/certs")).toBe(false);
+});
+
 test("a person who is not on the list is refused by the Worker, not by the page", async ({ request }) => {
   const token = await tokenFor(request, "stranger@e2e.example");
   const session = await request.get("/api/session", { headers: { "cf-access-jwt-assertion": token } });
@@ -82,6 +115,52 @@ test("a person who is not on the list is refused by the Worker, not by the page"
   expect((await request.get("/api/snapshot", { headers: { "cf-access-jwt-assertion": token } })).status()).toBe(403);
   expect((await request.get("/api/session")).status()).toBe(401);
   expect((await request.get("/api/session", { headers: { "cf-access-jwt-assertion": "forged.token.here" } })).status()).toBe(401);
+});
+
+test("an admin on an empty instance makes a set from a PDF, and its words are the PDF's", async ({ page, browser, request }) => {
+  const source = read("texts/birthday-party/bylaws.md").replace(/^---\n[\s\S]*?\n---\n/, "");
+  const html = source
+    .trim()
+    .split(/\n{2,}|(?<=^#.*)\n/m)
+    .map((block) => {
+      const level = /^(#{1,3}) /.exec(block)?.[1]!.length;
+      const words = block.replace(/^#+ /, "").replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      return level ? `<h${level}>${words}</h${level}>` : `<p>${words}</p>`;
+    })
+    .join("\n");
+  await as(page, ADMIN_EMAIL);
+  await page.goto("/#/");
+  await page.getByRole("link", { name: "Set up from a PDF" }).click();
+  const buffer = await pdfOf(browser, html, { footer: "The Birthday Party" });
+  await page.getByLabel("Choose a PDF").setInputFiles({ name: "bylaws.pdf", mimeType: "application/pdf", buffer });
+  await page.getByLabel("Name", { exact: true }).fill("PDF Check");
+  await page.getByLabel("Short name").fill("Check");
+  await page.getByLabel("Vote to amend").fill("Two-thirds vote at a convention");
+  await expect(page.getByLabel("Address")).toHaveValue("pdf-check");
+  // Where the lines break depends on this machine's fonts, and so does whether a word is broken.
+  for (const word of await page.locator("main .broken .seg").all()) await word.getByRole("button").last().click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await expect(page).toHaveURL(/#\/pdf-check\/text/);
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+
+  const headers = { "cf-access-jwt-assertion": await tokenFor(request, ADMIN_EMAIL) };
+  const record = await (await request.get("/api/snapshot", { headers })).json();
+  const [set] = record.sets;
+  expect(set.config.documents).toMatchObject([{ default_rule: { label: "Two-thirds vote at a convention" } }]);
+  const words = (text: string) => text.replace(/^#+ /gm, "").split(/\s+/).filter(Boolean);
+  expect(words(set.documents[0].base.text)).toEqual(words(source));
+
+  // The same address again is refused, and the set is as it was.
+  const again = {
+    config: JSON.stringify({ ...set.config, name: "Another" }),
+    files: { [set.config.documents[0].file]: "# Another\n" },
+    create: true,
+  };
+  const refused = await post(request, ADMIN_EMAIL, "/api/admin/import-set", again);
+  expect([refused.status(), await refused.json()]).toEqual([409, { error: "set-exists" }]);
+  // The next test needs the instance empty.
+  const gone = await post(request, ADMIN_EMAIL, "/api/admin/delete-set", { set: "pdf-check", expectedDataVersion: record.revision });
+  expect(gone.status(), await gone.text()).toBe(201);
 });
 
 test("an admin on an empty instance imports the first set from the app", async ({ page }) => {

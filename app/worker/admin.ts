@@ -2,37 +2,18 @@
 // founding-chair grant within it (§10); asserted again INSIDE the write transaction (as the role is for the other writes), so a demotion takes effect at once.
 // Each is one db.batch, guards first; a request refused by a check made beforehand changes nothing, and a lost race fails whole.
 import { ended } from "../core/edit/draft";
-import { tooDeep } from "../core/markdown";
-import { FAILSAFE_SCHEMA, JSON_SCHEMA, load } from "js-yaml";
+import { MAX_FILE, documentProblems, frontMatter, parseYaml } from "../core/documentProblems";
 import { deriveState, type EventKind, type StatusConfig } from "../core/deriveState";
 import { validateSetConfig } from "../core/setConfig";
 import { cycleSlug } from "../core/admin";
 import { listed } from "../core/auditLog";
-import { inputProblems } from "../core/merge/blank-lines";
-import { splitlines } from "../core/merge/merge";
 import type { D1 } from "./d1";
 import { sha256Hex } from "../core/hash";
 import { auditRows } from "./auditLog";
 import { refuse } from "./read";
 import { planSeed } from "./seed";
 import { revisionRow } from "./propose";
-import {
-  HIDDEN,
-  LINE_BREAKS,
-  SET_ID,
-  bump,
-  byteLength,
-  canon,
-  commit,
-  created,
-  guard,
-  holds,
-  isObj,
-  readVersion,
-  type Ctx,
-} from "./writeKit";
-
-const MAX_FILE = 1_000_000; // bytes: a D1 row holds at most 2 MB
+import { SET_ID, bump, byteLength, canon, commit, created, guard, holds, isObj, readVersion, type Ctx } from "./writeKit";
 
 /** A refusal that lists every problem found, so the admin fixes them in one pass. */
 export const problems = (status: number, error: string, list: string[]): Response =>
@@ -44,8 +25,11 @@ const isAdmin = (db: D1, fingerprint: string) =>
     .bind(fingerprint)
     .first()
     .then((r) => r !== null);
-export const adminGuard = (db: D1, fingerprint: string) =>
-  guard(db, "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)", fingerprint);
+const stillAdmin = (fingerprint: string): [string, unknown[]] => [
+  "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND admin = 1)",
+  [fingerprint],
+];
+export const adminGuard = (db: D1, fingerprint: string) => guard(db, stillAdmin(fingerprint)[0], fingerprint);
 /** A founding grant not yet used: the holder may import one new set. */
 const pendingGrant = (fingerprint: string): [string, unknown[]] => [
   "EXISTS (SELECT 1 FROM members WHERE fingerprint = ? AND founding = '')",
@@ -62,7 +46,8 @@ const chairsFounded = (m: Ctx["member"]) => !!m.founding && m.roles[m.founding] 
 /** Who, short of an admin, may reach each route (refused before the body is read); the handler holds them to their one set. */
 export const mayFoundImport = (m: Ctx["member"]) => m.founding === "" || chairsFounded(m);
 export const mayFoundSeed = chairsFounded;
-/** After a failed batch of a founding chair's: their right is gone (403), what barred them has happened (409, named), or something else moved (409). */
+const setExists = (set: string): [string, unknown[]] => ["EXISTS (SELECT 1 FROM sets WHERE id = ?)", [set]];
+/** After a failed batch of a founding chair's, or of a create: the right is gone (403), what barred them has happened (409, named), or something else moved (409). */
 const lostGrant = async (db: D1, grant: [string, unknown[]], barred: [string, unknown[]], code: string) =>
   !(await holds(db, grant)) ? refuse(403, "forbidden") : refuse(409, (await holds(db, barred)) ? code : "conflict");
 const hasFiled = (set: string): [string, unknown[]] => ["EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND number IS NOT NULL)", [set]];
@@ -70,51 +55,6 @@ const hasFiled = (set: string): [string, unknown[]] => ["EXISTS (SELECT 1 FROM p
 /** After a failed batch: the admin was demoted during the request (403), or someone else changed what it relied on (409). */
 export const lost = async (db: D1, fingerprint: string) =>
   (await isAdmin(db, fingerprint)) ? refuse(409, "conflict") : refuse(403, "forbidden");
-
-const parseYaml = (text: string, failsafe = false): unknown => {
-  try {
-    // JSON_SCHEMA: true/false and numbers, but a bare date stays text. FAILSAFE: every scalar is text (front matter).
-    // No aliases: a few hundred bytes of them expand to megabytes.
-    return load(text, { schema: failsafe ? FAILSAFE_SCHEMA : JSON_SCHEMA, maxAliases: 0 });
-  } catch {
-    return undefined;
-  }
-};
-
-/** `source` and `adopted` from a document's front matter (the block between two `---` lines at the top), as text. */
-function frontMatter(text: string): { source: string | null; adopted: string | null } | undefined {
-  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  if (!m) return { source: null, adopted: null };
-  const v = parseYaml(m[1] ?? "", true);
-  if (!isObj(v)) return undefined;
-  const pick = (k: string) => (typeof v[k] === "string" && v[k].length <= 500 ? v[k] : null);
-  return { source: pick("source"), adopted: pick("adopted") };
-}
-
-/** What makes a document text unfit to store (SPEC §4, §15): every problem, so the admin fixes them in one pass. */
-function documentProblems(text: string): string[] {
-  return [
-    ...(text.trim() === "" ? ["is empty"] : []),
-    ...(byteLength(text) > MAX_FILE ? [`is longer than ${MAX_FILE} bytes`] : []),
-    ...(LINE_BREAKS.test(text) || text.includes("\u0000") ? ["contains a line break other than a newline, or NUL"] : []),
-    ...(HIDDEN.test(text) ? ["contains a text-direction control, a tag character or half of a surrogate pair"] : []),
-    ...(tooDeep(text) ? ["nests quotes or lists more than 32 deep"] : []),
-    ...inputProblems(splitlines(text)),
-    ...(frontMatter(text) ? [] : ["has front matter that is not a mapping"]),
-    ...frontTooLong(text),
-  ];
-}
-
-/** Front-matter values the store would drop (`frontMatter` keeps at most 500 characters of each): refused, not silently lost. */
-function frontTooLong(text: string): string[] {
-  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
-  const v = m ? parseYaml(m[1] ?? "", true) : undefined;
-  return isObj(v)
-    ? ["source", "adopted"]
-        .filter((k) => typeof v[k] === "string" && v[k].length > 500)
-        .map((k) => `front matter ${k} is longer than 500 characters`)
-    : [];
-}
 
 type DocConfig = { id: string; file: string; title: string; kind?: string; amendment_rules?: unknown; default_rule?: unknown };
 
@@ -124,13 +64,14 @@ export const cycleTaken = (held: unknown, next: unknown, used: ReadonlyArray<unk
   return to !== from && used.some((c) => [from, to].includes(cycleSlug(String(c))));
 };
 
-/** POST /api/admin/import-set {config, files}: a set's `config.yml` as text, and each document it lists as `files[<file>]`. Creates the set or replaces its config and documents. */
+/** POST /api/admin/import-set {config, files, create?}: a set's `config.yml` as text, and each document it lists as `files[<file>]`. Creates the set or replaces its config and documents; with `create: true` it only creates. */
 export async function importSet({ db, member, body, now }: Ctx): Promise<Response> {
   // Someone who is not an admin reached here on a founding grant: a pending one imports a set that does not exist; a used one only replaces the set it made.
   const founder = !member.admin;
   const pending = founder && member.founding === "";
-  const files = body["files"];
+  const { files, create } = body;
   if (typeof body["config"] !== "string" || body["config"].length > 200_000 || !isObj(files)) return refuse(400, "bad-request");
+  if (create !== undefined && create !== true) return refuse(400, "bad-request");
   const parsed = parseYaml(body["config"]);
   if (parsed === undefined) return refuse(400, "bad-yaml");
   const checked = validateSetConfig(parsed);
@@ -164,7 +105,7 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
       .bind(set),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const heldConfig = held?.results[0]?.["config_json"] as string | undefined;
-  if (pending && heldConfig !== undefined) return refuse(409, "set-exists");
+  if ((pending || create) && heldConfig !== undefined) return refuse(409, "set-exists");
   const heldParsed =
     heldConfig === undefined
       ? undefined
@@ -338,11 +279,13 @@ export async function importSet({ db, member, body, now }: Ctx): Promise<Respons
     readVersion(db),
   ]);
   if (done.conflict)
-    return !founder
-      ? lost(db, member.fingerprint)
-      : pending
-        ? lostGrant(db, grant, ["EXISTS (SELECT 1 FROM sets WHERE id = ?)", [set]], "set-exists")
-        : lostGrant(db, grant, hasFiled(set), "not-empty");
+    return create
+      ? lostGrant(db, founder ? grant : stillAdmin(member.fingerprint), setExists(set), "set-exists")
+      : !founder
+        ? lost(db, member.fingerprint)
+        : pending
+          ? lostGrant(db, grant, setExists(set), "set-exists")
+          : lostGrant(db, grant, hasFiled(set), "not-empty");
   return created({
     set,
     documents: docs.map((d) => ({ id: d.id, sha: texts.get(d.id)!.sha, changed: before.get(d.id) !== texts.get(d.id)!.sha })),

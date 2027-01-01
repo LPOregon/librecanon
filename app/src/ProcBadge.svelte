@@ -3,5 +3,5 @@
 </script>
 
 {#if label}
-  <span class={warn ? "chip is-warn" : "chip"} title={detail}>{label}</span>
+  <span class={warn ? "chip is-warn" : "chip"} title={detail ?? label}>{label}</span>
 {/if}

@@ -458,7 +458,7 @@ export const ROUTES: Route[] = [
   {
     label: "admin-import-set",
     path: /^\/api\/admin\/import-set$/,
-    keys: ["config", "files"],
+    keys: ["config", "files", "create"],
     maxBytes: 5_000_000,
     admin: true,
     founder: mayFoundImport,
