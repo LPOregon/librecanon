@@ -63,7 +63,10 @@ test("Combined Markdown starts with the illustration notice and omits adopted me
     page.getByRole("button", { name: "Markdown", exact: true }).click(),
   ]);
   const wording = await readFile((await download.path())!, "utf8");
-  expect(wording).toMatch(/^Selections and blank choices are an unofficial what-if illustration\./);
+  // The screen's line is the short one; the file keeps the whole sentence.
+  expect(wording).toMatch(
+    /^Selections and blank choices are an unofficial what-if illustration\. They do not record committee decisions or alter adopted text\. A clean combination is not a procedural ruling\.\n/,
+  );
   expect(wording).not.toMatch(/^(adopted|source):/m);
 });
 
@@ -74,7 +77,7 @@ test("disjoint edits to one sentence combine with both sources and a review note
   await expect(hunk.getByRole("link", { name: "#4.2", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: /Jump to conflict/ })).toHaveCount(0);
   const note = "Combined from #4.0 and #4.2. Check the sentence reads as intended.";
-  await expect(page.locator("p.meta").filter({ hasText: note }).filter({ visible: true }).first()).toBeVisible();
+  await expect(hunk.locator(".note")).toContainText(note);
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await expect(page.getByRole("button", { name: "Markdown", exact: true })).toBeEnabled();
   await expect(page.getByRole("button", { name: "Copy as plain text", exact: true })).toBeEnabled();
@@ -83,6 +86,24 @@ test("disjoint edits to one sentence combine with both sources and a review note
   await expect(page.locator(".doc [data-composed]")).toContainText(
     "Every member who was registered forty-five days prior to the convention and signs in may vote on nominations for every office.",
   );
+  await expect(page.locator("p.meta").filter({ hasText: note })).toBeVisible();
+});
+
+test("a composed sentence is flagged once in each view, on screen and on paper", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.2,4.4");
+  await expect(page.locator(".what-if")).toHaveText("A what-if: nothing here records a decision or changes the adopted text.");
+  const words = "Check the sentence reads as intended";
+  const flag = page.getByText(words);
+  for (const view of ["Changes only", "Redline", "Clean"]) {
+    await page.getByRole("radio", { name: view }).check({ force: true });
+    // Redline and Changes only say it in the passage's own note; Clean draws no note, so it stands above the text.
+    await expect(page.locator(".doc .hunk > .note").filter({ hasText: words })).toHaveCount(view === "Clean" ? 0 : 1);
+    await expect(page.locator("p.meta").filter({ hasText: words })).toHaveCount(view === "Clean" ? 1 : 0);
+    await expect(flag).toHaveCount(1);
+    await page.emulateMedia({ media: "print" });
+    await expect(flag).toBeVisible();
+    await page.emulateMedia({ media: "screen" });
+  }
 });
 
 test("a delivery change combines with the notice-period change", async ({ page }) => {
@@ -157,7 +178,7 @@ test("a single-document set shows no per-document procedure badge", async ({ pag
 
 test("blank pick fills the clean view", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.1");
-  await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
+  await expect(page.locator(".what-if")).toBeVisible();
   await expect(
     page
       .getByRole("combobox", { name: /Registered members needed/ })
@@ -473,7 +494,7 @@ test("Clean view and print identify the unresolved passage and the illustration 
   await expect(conflict.locator(".version")).toHaveCount(2);
   await page.emulateMedia({ media: "print" });
   await expect(conflict).toBeVisible();
-  await expect(page.getByText(/unofficial what-if illustration/)).toBeVisible();
+  await expect(page.locator(".what-if")).toBeVisible();
   await page.emulateMedia({ media: "screen" });
   await page.getByRole("button", { name: "Export", exact: true }).click();
   await page.getByRole("link", { name: "Open this selection in Reports" }).click();

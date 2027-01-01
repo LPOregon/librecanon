@@ -327,6 +327,29 @@ test.describe("on a phone", () => {
     expect((await box(page.getByRole("banner"))).height).toBeLessThan(60);
   });
 
+  test("a set name too long for the top bar is cut after two lines, with no part of a third", async ({ page }) => {
+    await patch(page, (json) => (birthdayParty(json).config.name = `${LONG} `.repeat(4).trim()));
+    await signIn(page, CHAIR);
+    await page.goto(LIST);
+    const name = page.locator(".set-name");
+    await expect(name).toBeVisible();
+    // Each line of the words, against the foot of whatever cuts them off.
+    const seen = await name.evaluate((el) => {
+      const words = document.createRange();
+      const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      while (text.nextNode() && !text.currentNode.textContent!.trim());
+      let cut: Element = text.currentNode.parentElement!;
+      while (getComputedStyle(cut).overflowY === "visible") cut = cut.parentElement!;
+      const foot = cut.getBoundingClientRect().bottom;
+      words.selectNodeContents(text.currentNode);
+      const tops = [...words.getClientRects()].map((r) => r.top);
+      return { lines: tops.length, shown: tops.filter((top) => top < foot - 1).length };
+    });
+    expect(seen.lines).toBeGreaterThan(2);
+    expect(seen.shown).toBe(2);
+    expect((await box(name)).height).toBeGreaterThanOrEqual(44);
+  });
+
   test("the current tab's mark stands inside the tabs, clear of the words above", async ({ page }) => {
     await page.goto(LIST);
     const tab = page.getByRole("navigation", { name: "Main" }).locator('[aria-current="page"]');

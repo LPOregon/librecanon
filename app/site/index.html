@@ -165,7 +165,22 @@
           </li>
         </ol>
         <!-- Taken from the app by `npm run site:shots` (e2e/backend/site-shots.ts), not kept in the repository. -->
-        <p class="shots-lead">Pictured: three things members do once signed in. The demo is read-only, so it does not include them.</p>
+        <p class="shots-lead">
+          Pictured: the app in a meeting, and three things members do once signed in. The demo is read-only, so it does not include them.
+        </p>
+        <figure class="shot-wide">
+          <picture>
+            <source srcset="./shots/meeting-wide-dark.png" media="(prefers-color-scheme: dark)" />
+            <img
+              src="./shots/meeting-wide-light.png"
+              width="1440"
+              height="900"
+              loading="lazy"
+              alt="The bylaws with a proposed change marked in the text, the proposal’s note in the margin, and the chair’s meeting bar along the bottom."
+            />
+          </picture>
+          <figcaption>In a meeting, everyone reads the same paragraph with the change marked in it.</figcaption>
+        </figure>
         <div class="shots">
           <figure>
             <picture>
@@ -216,7 +231,7 @@
           <li>Members rank the committee’s package, and the chair can order the report by the result.</li>
           <li>
             A Report and Notice for the convention or members’ meeting, to print or download as Word.
-            <a href="./demo/#/birthday-party/reports">See one in the demo</a>.
+            <a href="./demo/#/birthday-party/reports/2027-draft-1">See one in the demo</a>.
           </li>
           <li>Sign in with a code sent to your email. No passwords, and LibreCanon never stores your members’ email addresses.</li>
           <li>Backups you can export and restore from the admin panel.</li>

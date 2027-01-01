@@ -163,7 +163,7 @@ test("the Contents entry in view has room around it", async ({ page }) => {
     .toBeGreaterThanOrEqual(8);
 });
 
-test("on a phone the status chips of the list share their rows", async ({ page }) => {
+test("on a phone the status chips of the list are one row", async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 850 });
   await patch(page, (json) => {
     proposal(json, "2").state = "withdrawn";
@@ -176,7 +176,7 @@ test("on a phone the status chips of the list share their rows", async ({ page }
     .getByRole("button");
   await expect(chips).toHaveCount(5);
   const rows = await chips.evaluateAll((all) => all.map((c) => Math.round(c.getBoundingClientRect().y)));
-  expect(new Set(rows).size).toBe(2);
+  expect(new Set(rows).size).toBe(1);
 });
 
 test("the facts under a title never start a line with a dot", async ({ page }) => {

@@ -149,6 +149,57 @@ it("says of an amendment its proposal has taken in that it is in it, not in the 
   expect(voting).not.toContain("In #2");
 });
 
+/** A folded amendment: closed with its parent's own wording, so the record still marks it "empty" against it. */
+const folded = (p: SnapProposal, parent: string) =>
+  Object.assign(decide(p, "adopted"), {
+    parentId: parent,
+    state: "closed",
+    folded: true,
+    edits: {},
+    behind: { onto: parent, result: "empty" },
+  });
+
+it("says once on a folded amendment's row where its words went, and keeps its decision", () => {
+  const html = list({}, (at) => {
+    folded(at("4.4"), "2").statusHistory[0]!.withoutObjection = true;
+  });
+  const row = rowOf(html, "4.4");
+  expect(text(row).match(/Folded into #2/g)).toHaveLength(1);
+  expect(text(row)).toContain("Committee: Adopted · without objection");
+  expect(row).not.toContain("already has this wording");
+  expect(text(row)).not.toMatch(/\bfolded\b|amends #|closed with the cycle/);
+});
+
+it("names only its own parent on the row of an amendment folded three deep", () => {
+  const html = list({}, (at) => {
+    at("3a").parentId = "3";
+    at("8").parentId = "3a";
+    folded(at("9"), "8");
+  });
+  const row = text(rowOf(html, "9"));
+  expect(row.match(/#8\b/g)).toHaveLength(1);
+  expect(row).toContain("Folded into #8");
+  expect(row).not.toMatch(/#3a?\b/);
+});
+
+it("still says how an amendment closed without being folded ended, and what it amends", () => {
+  const row = text(
+    rowOf(
+      list({}, (at) => {
+        decide(at("4.4"), "adopted");
+        Object.assign(at("4.4"), {
+          parentId: "2",
+          state: "closed",
+          stateHistory: [{ id: "50", event: "cycle-closed", date: "2027-10-01", by: "Chair", note: "Not reached" }],
+        });
+      }),
+      "4.4",
+    ),
+  );
+  expect(row).toContain("closed with the cycle: Not reached");
+  expect(row).toContain("amends #2");
+});
+
 it("lists the next meeting's agenda flat, and what is held over past it with its date and reason", () => {
   const html = list({ filter: "@next" }, (at) => hold(at("6")));
   const plain = text(html);

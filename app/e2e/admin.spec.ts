@@ -369,6 +369,18 @@ test("each visibility choice says in plain words what it does, and redacted says
   await expect(page.getByRole("radio", { name: "Public" })).toHaveAccessibleDescription(/names included/);
 });
 
+// A radio left free to shrink is narrowed by however long its own words are.
+test("the three visibility radios are one size and one column", async ({ page }) => {
+  await signIn(page, admin);
+  await page.goto("/#/admin");
+  await expect(page.getByRole("radio", { name: "Private" })).toBeChecked();
+  const boxes = await Promise.all(["private", "redacted", "public"].map(async (v) => (await page.locator(`#vis-${v}`).boundingBox())!));
+  for (const box of boxes.slice(1)) {
+    expect(Math.abs(box.width - boxes[0]!.width)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(box.x - boxes[0]!.x)).toBeLessThanOrEqual(0.5);
+  }
+});
+
 test("closing the instance needs no confirmation and sends none", async ({ page }) => {
   await signIn(page, admin);
   await patch(page, (json) => {

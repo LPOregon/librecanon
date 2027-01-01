@@ -41,6 +41,13 @@ Deciding between them is for the committee, or the adopting meeting, by their ow
 A downloaded or printed copy is outside the app: it cannot be recalled or updated later.
 The arrows at the bottom right, or the **p** and **n** keys, go to the previous and next change.
 
+## The what-if notice
+The Markdown file and the copied text open with this notice, so that it goes where the words go:
+
+Selections and blank choices are an unofficial what-if illustration.
+They do not record committee decisions or alter adopted text.
+A clean combination is not a procedural ruling.
+
 ## Who can read what
 
 Passage comments, suggested wording not yet filed, earlier drafts, and committee-only replies are read only by people with a current role on this committee, including later committees.

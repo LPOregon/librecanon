@@ -71,7 +71,7 @@ Relaxed on 2026-11-12 (SPEC §2 and §8 are edited to match):
 
 - **Webfonts are allowed**: two self-hosted variable families, Latin subset, `font-display: swap`.
 - **Motion is part of the design**, within section 9.
-- The 100 KB gzipped JS target stands (this design adds almost no JS). Fonts and CSS are not
+- The JS target is about 150 KB gzipped, a target and not a veto (SPEC §2; this design adds almost no JS). Fonts and CSS are not
   counted against it; the font budget is 200 KB of woff2 in total.
 
 ## 3. Brand and colour
@@ -325,6 +325,7 @@ ground (`--surface` in dark), `--line-strong` outline, radius `--r-1`; focus = `
 a state line (`.help.is-state`: what the field needs, “required”) below in `--ink-2`; error text below in `--danger` with the outline `--danger`, and
 `aria-describedby`/`aria-invalid` set. `<select>` uses `appearance: base-select` where
 supported and the native control otherwise; never a hand-built listbox. Its list is drawn like a `.menu`, its chevron is the `down` icon, and a long option wraps. A box for a few lines of prose (a comment, a reply, “Why?”: two or three rows) grows with what is typed, up to 40% of the window, then scrolls.
+A file field has no outline of its own: its button is drawn as a `.btn` with the file's name beside it. Native tick boxes and radios take `--ink` (`accent-color`).
 
 **Segmented control `.seg`**: for 2–4 mutually exclusive views (Redline / Clean / Changes
 only; against #M / against the adopted text). Radio inputs in a `--sunken` track, the checked one a `--paper`
@@ -401,7 +402,7 @@ its lines do (`--text-width`, the measure resolved in the document's serif; `.do
   holds only a `.conflict` block, whose 4 px hazard edge already marks the gutter.
 - **Attribution in the margin**: at ≥ 52rem container the `.doc` grid gains a 15rem right
   column; each hunk's note sits there, top-aligned with it: id (link), short title, any
-  composition review note, and for a blank the candidate picker. Below 52rem the note is a single line above the hunk. (52rem is what the document container measures on a 1280 px screen with the 18rem rail present, with a little to spare.)
+  composition review note, and for a blank the candidate picker. Below 52rem the note is a single line above the hunk, and below 48rem it follows the wording (in the markup too, so Tab meets it there; print keeps it above). Clean draws no notes, so Combined says “Combined from…” above the text there. (52rem is what the document container measures on a 1280 px screen with the 18rem rail present, with a little to spare.)
 - Unchanged text between hunks in “Changes only” collapses to a centred hairline with
   “· 14 unchanged sections ·” (in the document’s own words: planks, articles) as a button that expands it. Outside a proposal’s own views, the text before the first change and after the last collapses the same way.
 - **Blank** (`[[X]]`): a dotted-underline slot in the text showing the chosen value in sans
@@ -464,7 +465,7 @@ or admissibility. Show this in all its reading views without adding a warning pa
 name; under it one line of counts (“15 proposals · 6 recommended · 2 conflicts · 3 not recommended”; the first counts what the filters list, and the last, under “All” only, is a link to “Decided” for what “All” leaves out). A toolbar:
 once the set has an earlier cycle, a “Cycle” `<select>` first (the current one, marked “(current)”, then earlier ones, newest first;
 counts, filters and rows follow it, and an earlier cycle's closed rows say “closed with the cycle” in their meta line), then the
-status filter as chips you toggle (“All 15”, “Awaiting decision”, then the reader's views “Mine”, “Next call”, “Decided” and “Updated” while each counts at least one, and “Withdrawn” once there is one; no chip per configured status, #148; the chips wrap; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
+status filter as chips you toggle (“All 15”, “Awaiting decision”, then the reader's views “Mine”, “Next call”, “Decided” and “Updated” while each counts at least one, and “Withdrawn” once there is one; no chip per configured status, #148; the chips wrap, and below 48rem they are one `.scroll-x` row that opens with the current one in view; people with a role in the set also get “Not yet taken up”, the proposals with suggested wording nobody has taken up, shown only while it counts at least one), a search
 field filtering title, id, proposer and wording as you type (it selects its text on focus, so typing replaces it; an id typed in full finds that proposal and its amendments; an empty narrowed search offers a plain “Search all proposals” button; the “Showing N of M” line names what it counts), the section/plank filter (a compact searchable
 picker; below 48rem its value wraps rather than being cut off), then the actions as one group of plain buttons (`.btn.is-plain`, all alike) that wraps whole and never interleaves with the filters; the search takes the free width, so when the group fits beside it the group ends at the right edge (“Print” holds the room of “Print N selected”, so a tick rewraps nothing, and its word stops short of the edge by that room):
 “Select recommended” (the chair's or an admin's, as “Set report order”; disabled with a reason when `0` open proposals are in the package), “Committee ranking”, “Set report order”, “Print”, and
@@ -520,7 +521,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - Adjacent insertions at the same base line use plain words and the document `title` (“In Bylaws,
   #2 is placed before #9”), show “Swap order” only when selection order governs the tie, and
   toggle back on a second click.
-- Document container < 52rem (viewport 48–78rem): the margin folds into the document (notes above hunks). < 48rem: the rail becomes
+- Document container < 52rem (viewport 48–78rem): the margin folds into the document (notes above hunks; below 48rem, after them). < 48rem: the rail becomes
   a sheet (Contents, then the selection) opened by a “Selection · 3” button fixed at the bottom left above the nav, main content
   pads below to clear floating `.sel-btn` and `.jumper` controls above `--nav-h`, and the
   warnings repeat above the document because the rail is closed in the sheet; the
@@ -689,7 +690,7 @@ for the chair and a plain “More” menu (it opens over the page and moves noth
 last visit” (plain links, #181) follow as `.above`, two lists sharing one `.meta` label column, one item to a row at `--t-small`: a
 mention has a plain “Done” after its link; above five rows four show (“Yours” folds the same way, except that a row with Restore stays) and a plain “N more” button (`aria-expanded`, then “Show
 fewer”) opens the rest in the same list; “Mark all as seen” is the last row. On a phone the label sits above its rows and “Done”,
-“Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. While any of the three lists shows, a plain “Contents” follows the view switch in the toolbar (on a phone it shares a row with “More”), and the floating button is hidden wherever it would lie over them. “Yours” (the reader's own proposals,
+“Mark all as seen” and “N more” sit at the right, clear of the floating “Contents” button. While any of the three lists shows, a plain “Contents” follows the view switch in the toolbar (on a phone it shares a row with “More”), and the floating button is hidden while that one is on screen and wherever it would lie over the lists. “Yours” (the reader's own proposals,
 “no reason yet”, Restore) follows as a list of underlined links on one edge, 44 px tall on touch. Each of the three shows only when it has something to say; no panel. So
 with nothing waiting there is no “Waiting for you” row. The one time it reads “Nothing is waiting for you.” (“…in this document”
 with several) is the visit in which the person cleared its last line with “Done” or “Mark all as seen” (“Done.” until everything

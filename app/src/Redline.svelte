@@ -41,7 +41,8 @@
   import { tokens, type Edit, type Segment } from "../core/merge/merge";
   import { blocksOf, plainLine, paragraphAt, textBlocks, type TextBlock } from "../core/outline";
   import type { DocDef } from "../core/snapshot";
-  import { tick, type Snippet } from "svelte";
+  import { flushSync, tick, type Snippet } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import Icon from "./Icon.svelte";
 
   let {
@@ -116,6 +117,12 @@
     /** Each proposal's own edits of this text: what credits the words of a sentence several of them compose. */
     proposals?: ReadonlyMap<string, readonly Edit[]>;
   } = $props();
+
+  // On a phone a change's note follows its wording. It moves in the page, not only on screen, so that Tab and a screen reader
+  // meet it where it is drawn; a printed page has it above, as a wide screen does.
+  const phone = new MediaQuery("screen and (width < 48rem)");
+  let printing = $state(false);
+  const noteLast = $derived(phone.current && !printing);
 
   /** Sentences redrawn from several proposals whose own changes are listed open, keyed by line and proposals. */
   let opened = $state<Set<string>>(new Set());
@@ -312,6 +319,9 @@
   const participants = (s: Extract<Changed, { kind: "conflict" }>) =>
     s.sides.filter(({ id }) => !s.clash || s.clash.includes(id)).map(({ id }) => named?.[id] ?? idLabel(id));
 </script>
+
+<!-- Before the page is laid out for paper: the media query alone answers too late. -->
+<svelte:window onbeforeprint={() => flushSync(() => (printing = true))} onafterprint={() => (printing = false)} />
 
 {#snippet marks(parts: BlankPart[], owners: string[] = [], struck = false)}
   {#each parts as t, i (i)}
@@ -575,6 +585,7 @@
   {@const insertion = wording ? wording.insertion : proposalView && h.baseStart === h.baseEnd && h.segments.every((s) => s.kind === "edit")}
   {@const context = insertion && !joined ? contexts.get(h) : null}
   {@const hidden = h.segments.some((s) => covered(...s.base, s.kind === "edit" ? s.lines : undefined))}
+  {@const composed = h.segments.flatMap((s) => (s.kind === "edit" && s.composed ? [s.from] : []))}
   {#if headed}
     <!-- A heading the change before this one has just shown as renamed is not printed a second time above the next change. -->
     {@const above = hunkAbove.get(h)}
@@ -603,10 +614,7 @@
     data-owners={hunkIds(h).join(" ")}
     data-editor-preview-focus={focusBaseLine !== undefined && drawnFrom <= focusBaseLine && focusBaseLine <= drawnTo ? "" : undefined}
   >
-    {@render note(
-      hunkIds(h),
-      h.segments.flatMap((s) => (s.kind === "edit" && s.composed ? [s.from] : [])),
-    )}
+    {#if !noteLast}{@render note(hunkIds(h), composed)}{/if}
     {#if context && context[0] < h.baseStart}<p class="insertion-context">
         {base.slice(context[0], Math.min(context[1], h.baseStart)).join(" ")}
       </p>{/if}
@@ -647,6 +655,7 @@
     {#if context && context[1] > h.baseStart}<p class="insertion-context">
         {base.slice(Math.max(context[0], h.baseStart), context[1]).join(" ")}
       </p>{/if}
+    {#if noteLast}{@render note(hunkIds(h), composed)}{/if}
   </div>
 {/snippet}
 

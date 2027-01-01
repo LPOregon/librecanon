@@ -192,7 +192,7 @@ chair's tool that takes proposals in from the committee's document (#119).
 | Merge | Three-way merge with same-sentence composition in the browser and Worker (§6). |
 | Merge implementation | `app/core/merge/` (TypeScript), the only one. `fixtures/<set>/combos.json` and `rebase.json` are golden files it wrote; a test fails on any difference (§13). |
 | Stack | Vite, Svelte 5, TypeScript, Vitest. Hash routing. No component library. |
-| Slow devices | Design quality comes first; the first load targets ≤ 100 KB gzipped JS, and the shell always paints immediately (below). |
+| Slow devices | Design quality comes first; the first load targets about 150 KB gzipped JS, and the shell always paints immediately (below). |
 
 ### Slow devices and design quality
 
@@ -206,7 +206,7 @@ What does not give way:
 - text is readable in a fallback font at once (`font-display: swap`, no layout shift);
 - no third-party UI asset request is made (§10).
 
-**Budgets.** The target is ≤ 100 KB gzipped JS on first load. It is a target, not a veto: a modern UI that
+**Budgets.** The target is about 150 KB gzipped JS on first load. It is a target, not a veto: a modern UI that
 costs more is acceptable if the shell still paints immediately and the app stays usable on Slow 4G. Judge each
 addition on that test. Fonts and CSS do not count against the JS target; fonts have their own budget of
 200 KB woff2.
@@ -218,17 +218,17 @@ snapshot every 10 seconds, less often once the record has been quiet (§9 Shared
 revisions, cost in #55).
 
 **Measuring.** Measure with `vite build --manifest` on every release and record the shell and cold screen
-totals, counting each JS chunk once per load. The totals of 2026-12-12 (#101), where a screen's figure includes
+totals, counting each JS chunk once per load. The totals of 2027-01-01, where a screen's figure includes
 the shell and the screen's static JS dependencies:
 
 | Cold load | JS raw | JS gzipped |
 |---|---|---|
-| Shell | 124.32 KB | 46.67 KB |
-| Text | 485.99 KB | 171.09 KB |
-| Proposals | 482.47 KB | 170.55 KB |
-| Proposal detail (the largest) | 590.34 KB | 202.94 KB |
+| Shell | 426.03 KB | 149.16 KB |
+| Text | 930.63 KB | 319.05 KB |
+| Proposals | 806.97 KB | 278.08 KB |
+| Proposal detail (the largest) | 956.78 KB | 327.77 KB |
 
-The shell's CSS is 38.93 KB raw, 8.85 KB gzipped, and the woff2 fonts total 149.25 KB. The screens over the
+The shell's CSS is 60.14 KB raw, 12.71 KB gzipped, and the woff2 fonts total 150.12 KB. The screens over the
 target are accepted under the test above: the shell paints before the snapshot, and on Slow 4G Proposals loads
 without a layout shift and responds to a search.
 
@@ -1468,8 +1468,8 @@ proposal. The snapshot builder and app **rebase in memory** instead (§6, Inputs
 - `conflict`: chip "No longer fits the adopted text / #parent" ("No longer fits" in rows; warning), "The same
   passage was changed. It must be edited onto the new text." Excluded from Combined.
 
-A withdrawn, folded, decided-against or closed proposal shows no out-of-date badge (a folded one may still say
-its parent has the wording).
+A withdrawn, folded, decided-against or closed proposal shows no out-of-date badge (a folded one's page may
+still say its parent has the wording; its row in the list says only "Folded into #N", a link to it).
 
 A proposal in conflict stays readable: its page draws its own change against the text it was written on, the
 parent's or the earlier adopted text (`behind.written`, §10; the redacted public view keeps it, being wording
@@ -1678,8 +1678,9 @@ From the current proposals (in `fixtures/birthday-party-2027/combos.json`):
 | 2 + 3 + 3a + 4.2 + 6 + 7 + 8 + 9 | clean, with the same soft-conflict notice (`clean-ordered`); the sentence 3 and 3a both change is combined and flagged for review |
 
 The composed #4.0 and #4.2 eligibility sentence reads "Every member who was registered forty-five days
-prior to the convention and signs in may vote on nominations for every office." The hunk and
-Combined summary name both sources and ask the member to review the sentence.
+prior to the convention and signs in may vote on nominations for every office." The passage's
+note names both sources and asks the member to review the sentence; Clean draws no notes, so Combined says it above
+the text there.
 
 ### Redline rendering
 
@@ -1710,7 +1711,8 @@ Combined summary name both sources and ask the member to review the sentence.
   and what each alone made of it is listed under the paragraph, opened by “N changes combined here”. Combined
   prints that list open. Competing versions carry their numbers already.
 - Attribution (`#id` link and title) and blank candidate pickers sit in the hunk's margin note
-  at wide container widths and inline above the hunk when narrower (DESIGN.md §7).
+  at wide container widths and inline above the hunk when narrower; on a phone the note follows the wording, in the
+  markup too, and print keeps it above (DESIGN.md §7).
 - Blank definitions and interactive URL choices are keyed by `(proposalId, blankName)` (§4) through
   provenance and `fillMergedBlanks` / `mergedBlankValue` (using `Object.hasOwn` lookups on
   null-prototype maps), never by bare `blankName` across proposals. In the committed **Notice** view
@@ -5106,12 +5108,12 @@ touches them; CI builds both and `e2e:site` covers them.
   selection offers **Sign in to amend or comment**, answered the same way, since that is how a visitor to the
   demo finds what members do; a real instance offers a visitor nothing (§8).
 
-The page also shows three pictures of signed-in work (suggesting wording in place, a decision in a meeting, a
-member's ranking). They are not kept in the repository: `npm --prefix app run site:shots`
+The page also shows four pictures of signed-in work (a meeting at a desk, suggesting wording in place, a decision
+in a meeting, a member's ranking). They are not kept in the repository: `npm --prefix app run site:shots`
 (`app/e2e/backend/site-shots.ts`, after `build`) takes them from the lived-in instance into `app/site/shots/`,
 light and dark, and `pages.yml` runs it before `site` on every publish, so the pictures are always of the app
-as published. Each stops before the button that would write. A control it can no longer find fails the
-publish. The people in them are the fixture's fictional ones.
+as published. Each stops before anything is recorded (in a meeting, **Next** does send which item is before the
+committee). A control it can no longer find fails the publish. The people in them are the fixture's fictional ones.
 
 ## 14. Not in v1
 

@@ -71,6 +71,8 @@
     { value: "changes-only", label: "Changes only" },
   ];
 
+  // The screen says it in brief; the exports keep the whole sentence, which travels without the screen.
+  const illustrationShort = "A what-if: nothing here records a decision or changes the adopted text.";
   const illustrationNotice =
     "Selections and blank choices are an unofficial what-if illustration. They do not record committee decisions or alter adopted text. A clean combination is not a procedural ruling.";
   let {
@@ -888,9 +890,12 @@
 {/snippet}
 
 {#snippet orderNotes()}
-  {#each Object.values(combined.perDoc).flatMap((r) => r.segments) as s, i (i)}
-    {#if s.kind === "edit" && s.composed}<p class="meta">{composedText(s.from)}</p>{/if}
-  {/each}
+  <!-- Redline and Changes only say this in the passage's own note; Clean draws no note, so it is said here (SPEC §6). -->
+  {#if mode === "clean"}
+    {#each Object.values(combined.perDoc).flatMap((r) => r.segments) as s, i (i)}
+      {#if s.kind === "edit" && s.composed}<p class="meta">{composedText(s.from)}</p>{/if}
+    {/each}
+  {/if}
   {#each combined.orderSwaps as s, i (i)}
     {@const swapped = !!cur.order && cur.order.includes(s.a) && cur.order.includes(s.b)}
     <p class="meta">
@@ -1000,8 +1005,8 @@
   <RecoveryBar />
   {#if !edit}<EditPopover resolve={passageActions} />{/if}
   {#if edit?.parent}<Editor {set} parent={edit.parent} open={edit} onClose={closeEditor} />{/if}
-  {#if !present}<p class="meta what-if">{illustrationNotice}</p>{/if}
-  <p class="meta" aria-live="polite">{arrival}</p>
+  {#if !present}<p class="meta what-if">{illustrationShort}</p>{/if}
+  <p class="meta arrival" aria-live="polite">{arrival}</p>
   {#if manualLink}<LinkField url={manualLink} onDone={() => (manualLink = "")} />{/if}
   {#if !present && conflictedIds.length > 0}<p class="notice print-warning">{staleNote}</p>{/if}
 
@@ -1202,11 +1207,19 @@
   .toolbar > .only-narrow {
     margin-left: auto;
   }
-  /* On a phone the what-if notice follows the text: above it, four lines of it pushed the first change under the floating controls. */
+  /* On a phone the what-if notice follows the text: above it, it pushed the first change down towards the floating controls. */
   @media screen and (width < 48rem) {
     main {
       display: flex;
       flex-direction: column;
+    }
+    /* The view switch's strip has its own space above: added to the page's, it left an empty band at the top. */
+    main:has(.sticky-tools) {
+      padding-top: var(--s-3);
+    }
+    /* Empty, the live region stays in the page so that it can announce, but takes no room: a flex column does not collapse its margin. */
+    .arrival:empty {
+      margin: 0;
     }
     .what-if {
       order: 1;

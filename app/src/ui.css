@@ -284,14 +284,17 @@ a.meta:focus-visible {
     border: 0;
     padding: 0;
     min-width: min(100%, 6ch); /* as above: wrap rather than squeeze */
-    /* A long name has two lines before it is cut: the bar is tall enough for both. */
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-box-pack: center;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
     line-height: 1.3;
     white-space: normal;
+  }
+  /* A long name has two lines before it is cut: the bar is tall enough for both. On the words, not on the link: stretched to the bar for a
+     finger, the link has room for the top of a third line. */
+  .set-name > span {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
   }
   .nav {
     position: fixed;
@@ -580,6 +583,38 @@ label.chip:has(:checked) {
 }
 .field:has(> input[type="checkbox"]) {
   display: block;
+}
+/* Native tick boxes and radios take the ink, not the system's blue. The drawn ones (.check, .seg) are not touched. */
+:root {
+  accent-color: var(--ink);
+}
+/* A file field is its button and the file's name: the button is drawn as .btn, and a box round it would be a box in a box. */
+.field input[type="file"] {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+input[type="file"]::file-selector-button {
+  min-height: var(--control-h);
+  margin-inline-end: var(--s-3);
+  padding: 0 var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-1);
+  background: transparent;
+  color: var(--ink);
+  font: 500 var(--t-small) / 1 var(--sans);
+  cursor: pointer;
+  transition: background-color var(--d-1) var(--ease);
+}
+@media (hover: hover) {
+  input[type="file"]::file-selector-button:hover {
+    background: var(--surface);
+  }
+}
+input[type="file"]:disabled::file-selector-button {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .field input::placeholder,
 .input::placeholder {

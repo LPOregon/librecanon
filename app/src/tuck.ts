@@ -1,4 +1,4 @@
-/** Svelte action for the phone's floating buttons: slides the button off while the page scrolls down or a field is typed in, so it never rests on what is being read or filled in; back on the way up. */
+/** Svelte action for the phone's floating buttons: slides the button off while the page scrolls down or a field is typed in, so it never rests on what is being read or filled in; back on the way up. Also off while the page's own button of its name is in view. */
 // Pixels, not tokens: scroll distances (8 = ignore jitter, 120 = stay out of the way only once past the page's head), not styling.
 export function tuck(node: HTMLElement) {
   let last = window.scrollY;
@@ -7,7 +7,14 @@ export function tuck(node: HTMLElement) {
   const place = () => {
     // The lists above the text (`.above`) are links the button would lie over; that page has its own button beside them.
     const lists = document.querySelector(".above");
-    const over = !!lists && lists.getBoundingClientRect().bottom > node.getBoundingClientRect().top;
+    // While that one is on the screen, above where this one floats, this one would be a second of the same name. Not drawn, it has no height.
+    const twin = document.querySelector(".contents-inline")?.getBoundingClientRect();
+    const top = node.getBoundingClientRect().top;
+    // A strip pinned to the top of the page covers what is scrolled under it.
+    const strip = document.querySelector(".sticky-tools")?.getBoundingClientRect();
+    const head = strip && strip.top <= 0 ? Math.max(0, strip.bottom) : 0;
+    const twinSeen = !!twin && twin.height > 0 && twin.bottom > head && twin.top < top;
+    const over = twinSeen || (!!lists && lists.getBoundingClientRect().bottom > top);
     node.classList.toggle("is-tucked", typing || away || over);
     // Not only slid off: two buttons of one name would be read out. One that holds the keyboard is left where it is.
     node.classList.toggle("is-over", over && document.activeElement !== node);
@@ -29,9 +36,11 @@ export function tuck(node: HTMLElement) {
     if (e.type === "focusout") away = false;
     place();
   };
-  // The lists arrive and empty after the first draw, without a scroll.
+  // The lists arrive and empty after the first draw, without a scroll, and the button beside them comes and goes with them.
   const grown = new ResizeObserver(place);
   grown.observe(document.body);
+  const inline = document.querySelector(".contents-inline");
+  if (inline) grown.observe(inline);
   window.addEventListener("scroll", onScroll, { passive: true });
   document.addEventListener("focusin", onFocus);
   document.addEventListener("focusout", onFocus);

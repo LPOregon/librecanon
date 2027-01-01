@@ -99,7 +99,7 @@ describe("a closed year", () => {
     expect(endedWords(set, set.proposals[7]!)).toContain("No outcome was recorded at the close.");
   });
   it("says on each row how it ended", () => {
-    const rows = set.proposals.map((p) => closedRowWords(set, p));
+    const rows = set.proposals.filter((p) => !p.folded).map((p) => closedRowWords(set, p));
     expect(rows.slice(1, 4)).toEqual([
       "closed with the cycle: Adopted as recommended",
       "closed with the cycle. Adopted with changes: eighteen dollars",
@@ -110,7 +110,6 @@ describe("a closed year", () => {
       "closed with the cycle: Not reached",
       "closed with the cycle: no outcome recorded",
       "closed with the cycle: Failed",
-      "folded",
       "closed with the cycle: its wording was taken into #W",
       "closed with the cycle: a minority report, with no outcome of its own",
       "",

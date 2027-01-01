@@ -432,6 +432,41 @@
       },
     ),
   );
+  // A phone's filters are one row that scrolls sideways (the style below): the current one is brought into it. Only the row moves, never
+  // the page. A row the reader is on, or has pushed along by hand, stays put until the filter changes.
+  let chipRow = $state<HTMLElement>();
+  let placed = { filter: "", at: 0 };
+  const bring = (row: HTMLElement, to: Element) => {
+    const [box, chip] = [row.getBoundingClientRect(), to.getBoundingClientRect()];
+    // Clear of the edge fade, which `scroll-x` gives as its scroll padding.
+    const edge = parseFloat(getComputedStyle(row).scrollPaddingLeft) || 0;
+    row.scrollLeft += Math.min(0, chip.left - box.left - edge) || Math.max(0, chip.right - box.right + edge);
+  };
+  /** The browser leaves a chip half in view where it is when the keyboard reaches it. Not for a press: the chip would move from under it. */
+  const reached = (e: FocusEvent & { currentTarget: HTMLElement }) => {
+    const chip = e.target as Element;
+    if (chip.matches(":focus-visible")) bring(e.currentTarget, chip);
+  };
+  $effect(() => {
+    const key = `${set.id} ${filter}`;
+    void chips.length; // one arriving ahead of the current one pushes it along
+    const row = chipRow;
+    if (!row) return;
+    const place = () => {
+      const on = row.querySelector('[aria-pressed="true"]');
+      const held = document.activeElement;
+      // Moved under a reader who has just turned a filter off, the chip they pressed, and the keyboard with it, would leave the row.
+      if (held !== on && row.contains(held)) return void (placed = { filter: key, at: -1 });
+      if (!on || (placed.filter === key && row.scrollLeft !== placed.at)) return;
+      bring(row, on);
+      placed = { filter: key, at: row.scrollLeft };
+    };
+    place();
+    // The chips' widths change when the webfont comes.
+    let live = true;
+    void document.fonts.ready.then(() => live && place());
+    return () => (live = false);
+  });
   // Proposals per article under the current status and search, counted once rather than per option.
   const perSection = $derived.by(() => {
     const counts = new Map<string, number>();
@@ -773,7 +808,8 @@
   {@const reworded = rewordedWhen(p, onDay)}
   <!-- Its words are in its parent: the chip says so, and nothing else about where it stands (SPEC §5). -->
   {@const takenBy = inParent(set, p)}
-  {@const behind = takenBy ? undefined : mark}
+  <!-- A folded amendment's chip says where its words went: nothing else on its row names the parent again. -->
+  {@const behind = takenBy || p.folded ? undefined : mark}
   {@const done = closedChip(set, p)}
   {@const held = heldOver(set, p)}
   {@const holding = heldNow(set, p, onDay)}
@@ -835,7 +871,10 @@
     </div>
     <!-- The status everything starts in says nothing in a list, so it draws no chip. A closed one's chip is its outcome, never gold. -->
     {#if done}
-      {#if done.chip}<span class="status"><span class="chip">{done.chip}</span></span>{/if}
+      {#if p.folded}<span class="status">
+          <span class="chip">Folded into <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
+        </span>
+      {:else if done.chip}<span class="status"><span class="chip">{done.chip}</span></span>{/if}
     {:else if takenBy}
       <span class="status"><span class="chip">{inParentChip(takenBy)}</span></span>
     {:else if holding}
@@ -870,7 +909,7 @@
       {#if suggestedBy(p)}<span class="item">{suggestedBy(p)}</span>{/if}
       {#if p.state === "closed"}
         {@const closed = closedWith(set, p)}
-        <span class="item">{closedRowWords(set, p)}</span>
+        {#if !p.folded}<span class="item">{closedRowWords(set, p)}</span>{/if}
         {#if done?.decision}<span class="item">{done.decision}</span>{/if}
         {#if differsFromRecommended(set, p)}<span class="item">The adopted text differs from the recommended wording.</span>{/if}
         {#if closed?.carried}<span class="item">
@@ -883,7 +922,7 @@
       <!-- While the hold stands the chip says it; past the date it is history. -->
       {#if held && !holding}<span class="item">{heldWords(held.to)}</span>{/if}
       {#if note}<span class="item">{note}</span>{/if}
-      {#if p.parentId}
+      {#if p.parentId && !p.folded}
         <span class="item">amends <a href={`#/${set.id}/p/${p.parentId}`}>#{p.parentId}</a></span>
       {/if}
       {#if competing.length > 0}
@@ -983,7 +1022,7 @@
       />
     {/if}
     <div class="chip-line">
-      <div class="chips" role="group" aria-label="Filter by status">
+      <div class="chips scroll-x" role="group" aria-label="Filter by status" bind:this={chipRow} onfocusin={reached}>
         <button type="button" class="chip" aria-pressed={filter === "all"} onclick={() => show({ filter: "all" })}>
           All {countOf("all")}
         </button>
@@ -1264,6 +1303,8 @@
   /* Filters on a row of their own; then the search and the article filter, then the actions as one group that wraps whole. The search takes the free width, so the actions end at the right edge when they fit beside it. */
   .chip-line {
     flex: 1 1 100%;
+    /* Or a phone's one row of filters would widen the page by all of them. */
+    min-width: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1275,12 +1316,24 @@
       margin-inline-start: auto;
     }
   }
-  /* Four filters on a phone stand two by two: wrapping left the fourth alone on a line. */
-  @media (width < 30rem) {
-    .chip-line > .chips:has(> :nth-child(4):last-child) {
+  /* On a phone the filters are one row that scrolls sideways, with the fade `scroll-x` brings; wider, they wrap as any chips do. */
+  .chip-line > .chips {
+    gap: var(--s-2) var(--s-3);
+  }
+  @media (width < 48rem) {
+    .chip-line > .chips {
       flex: 1 1 100%;
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+  }
+  @media (width >= 48rem) {
+    .chip-line > .chips {
+      max-width: none;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+      mask-image: none;
     }
   }
   .toolbar > .input {

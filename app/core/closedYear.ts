@@ -90,10 +90,9 @@ export function yearClosedLine(set: SetSnapshot, cycle: string): string {
   return `The ${cycle} cycle closed${said.length ? `: ${said.join(", ")}` : ""}.`;
 }
 
-/** How a closed proposal's row says it ended; what it was carried forward as is a link of its own. "" for one that is not closed. */
+/** How a closed proposal's row says it ended; what it was carried forward as is a link of its own. "" for one that is not closed. Not asked of a folded one, whose chip says it. */
 export function closedRowWords(set: SetSnapshot, p: SnapProposal): string {
   if (p.state !== "closed") return "";
-  if (p.folded) return "folded";
   const closed = "closed with the cycle";
   if (closedTaken(set, p)) return `${closed}: its wording was taken into #${p.parentId}`;
   const end = closedWith(set, p);

@@ -335,6 +335,12 @@
   margin: var(--s-6) 0 var(--s-3);
   color: var(--ink-2);
 }
+.shot-wide {
+  margin: 0 0 var(--s-5);
+}
+.shot-wide img {
+  max-width: 100%;
+}
 .shots {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -345,8 +351,11 @@
   max-width: 24rem;
 }
 .shots img {
-  display: block;
   width: 100%;
+}
+.shot-wide img,
+.shots img {
+  display: block;
   height: auto;
   border: 1px solid var(--line-strong);
   border-radius: var(--r-2);
@@ -357,6 +366,7 @@
   gap: var(--s-2) var(--s-5);
   font-size: var(--t-small);
 }
+.shot-wide figcaption,
 .shots figcaption {
   margin-top: var(--s-2);
   color: var(--ink-2);

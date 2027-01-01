@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { patch, signIn } from "./helpers";
+import { expect, test, type Page } from "@playwright/test";
+import { mockRoster, patch, proposal, signIn } from "./helpers";
 
 test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
@@ -23,14 +23,14 @@ test("the last lines of Text and Combined scroll clear of the floating controls"
   expect(combEnd).toBeLessThanOrEqual(Math.min(...floating));
 });
 
-// The what-if notice follows the text on a phone: above it, its four lines opened the page with the first change under the floating controls.
+// The what-if notice follows the text on a phone: above it, it pushed the first change down towards the floating controls.
 test("Combined opens with its first change above the floating controls, the what-if notice after the text", async ({ page }) => {
   await page.goto("/#/birthday-party/combine?sel=4.2,4.4");
   const change = (await page.locator(".doc ins, .doc del").first().boundingBox())!;
   const floating = [(await page.locator(".sel-btn").boundingBox())!.y, (await page.locator(".jumper").boundingBox())!.y];
   expect(change.y + change.height).toBeLessThanOrEqual(Math.min(...floating));
   const text = (await page.locator(".doc").last().boundingBox())!;
-  expect((await page.getByText(/unofficial what-if illustration/).boundingBox())!.y).toBeGreaterThanOrEqual(text.y + text.height);
+  expect((await page.locator(".what-if").boundingBox())!.y).toBeGreaterThanOrEqual(text.y + text.height);
 });
 
 test("the closed Contents line in the Selection sheet is a full-size touch target", async ({ page }) => {
@@ -52,26 +52,57 @@ test("the Proposals toolbar fits without sideways page scroll", async ({ page })
   expect(pkg.y).toBeGreaterThanOrEqual(filter.y + filter.height); // the chair's action group is wider than the space beside the filter, so it wraps whole below it, never among the filters
 });
 
-// The filter's value is readable without opening it, and no status chip is cut off.
-test("the article filter shows its whole value and the status chips wrap", async ({ page }) => {
-  await page.goto("/#/birthday-party");
-  const filter = page.getByRole("button", { name: /^Filter by article/ });
-  const whole = () => filter.locator("span").evaluate((n) => n.scrollWidth <= n.clientWidth);
-  const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
-  await expect(filter).toHaveText("All articles");
-  expect(await whole()).toBe(true);
-  await filter.click();
-  await page
-    .getByRole("dialog", { name: "Filter by article" })
-    .getByRole("button", { name: "Article XI · Nominating Conventions" })
-    .click();
-  await expect(filter).toHaveText("Article XI · Nominating Conventions");
-  expect(await whole()).toBe(true);
-  expect(await fits()).toBe(true);
-  const chips = page.getByRole("group", { name: "Filter by status" });
-  expect(await chips.evaluate((n) => n.scrollWidth <= n.clientWidth)).toBe(true);
-  for (const chip of await chips.getByRole("button").all()) await expect(chip).toBeInViewport({ ratio: 1 });
-});
+/** A member whose list has more status filters than a phone's row holds: their own, one decided, and one withdrawn. */
+async function manyFilters(page: Page) {
+  await patch(page, (json) => {
+    proposal(json, "2").state = "withdrawn";
+    Object.assign(proposal(json, "7"), {
+      status: "recommended",
+      locked: true,
+      statusHistory: [{ id: "902", status: "recommended", date: "2026-11-15", by: "Chair" }],
+    });
+  });
+  await signIn(page, { name: "Wren Ashby", roles: { "birthday-party": "member" } });
+}
+
+// The filter's value is readable without opening it, and no status chip is out of reach.
+for (const width of [390, 360])
+  test(`the article filter shows its whole value and every status chip can be reached at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await manyFilters(page);
+    await page.goto("/#/birthday-party");
+    const filter = page.getByRole("button", { name: /^Filter by article/ });
+    const whole = () => filter.locator("span").evaluate((n) => n.scrollWidth <= n.clientWidth);
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+    await expect(filter).toHaveText("All articles");
+    expect(await whole()).toBe(true);
+    await filter.click();
+    await page
+      .getByRole("dialog", { name: "Filter by article" })
+      .getByRole("button", { name: "Article XI · Nominating Conventions" })
+      .click();
+    await expect(filter).toHaveText("Article XI · Nominating Conventions");
+    expect(await whole()).toBe(true);
+    expect(await fits()).toBe(true);
+    const chips = page.getByRole("group", { name: "Filter by status" });
+    await expect(chips.getByRole("button", { name: /^Mine \d+$/ })).toBeAttached();
+    expect(await chips.evaluate((n) => n.scrollWidth > n.clientWidth)).toBe(true);
+    const buttons = await chips.getByRole("button").all();
+    // By scrolling the row, to either end.
+    await chips.evaluate((n) => (n.scrollLeft = n.scrollWidth));
+    await expect(buttons.at(-1)!).toBeInViewport({ ratio: 1 });
+    await chips.evaluate((n) => (n.scrollLeft = 0));
+    await expect(buttons[0]!).toBeInViewport({ ratio: 1 });
+    // By the keyboard, whose focus brings each one into view. Over every article: a filter with nothing in it is off, and Tab passes it.
+    await page.getByRole("button", { name: "Clear filters" }).click();
+    await buttons[0]!.focus();
+    for (const [i, chip] of buttons.entries()) {
+      if (i) await page.keyboard.press("Tab");
+      await expect(chip).toBeFocused();
+      await expect(chip).toBeInViewport({ ratio: 1 });
+    }
+    expect(await fits()).toBe(true);
+  });
 
 test("a strip that still scrolls sideways fades at the edge", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -153,4 +184,98 @@ test("the rows of Yours are underlined links on one edge, tall enough for a fing
     expect(row.height).toBeGreaterThanOrEqual(44);
     expect(row.line).toBe("underline");
   }
+});
+
+test("Combined's first screen on a phone holds an insertion and a deletion, with no empty band above the view switch", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.2,4.4");
+  await expect(page.locator(".jumper")).toBeVisible();
+  for (const mark of ["ins", "del"]) await expect(page.locator(`.doc ${mark}`).filter({ visible: true }).first()).toBeInViewport();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  const bar = (await page.locator(".app-bar").boundingBox())!;
+  const views = (await page.getByRole("group", { name: "View" }).boundingBox())!;
+  // The page's space and the strip's together are what stands above another screen's first line, no more.
+  expect(views.y - (bar.y + bar.height)).toBeLessThanOrEqual(28);
+});
+
+test("a change's note follows its wording on a phone, in the page as on screen, and stays above it on paper", async ({ page }) => {
+  await page.goto("/#/birthday-party/combine?sel=4.2,4.4");
+  const hunk = page.locator(".doc .hunk").first();
+  await expect(hunk.locator(":scope > :last-child")).toHaveClass(/\bnote\b/);
+  const wording = (await hunk.locator("p").first().boundingBox())!;
+  expect((await hunk.locator(":scope > .note").boundingBox())!.y).toBeGreaterThanOrEqual(wording.y + wording.height);
+  await page.emulateMedia({ media: "print" });
+  await expect(hunk.locator(":scope > :first-child")).toHaveClass(/\bnote\b/);
+  // A real print says so first, and the page is laid out for paper as soon as that is answered.
+  await page.emulateMedia({ media: "screen" });
+  await expect(hunk.locator(":scope > :last-child")).toHaveClass(/\bnote\b/);
+  const atOnce = await hunk.evaluate((el) => {
+    window.dispatchEvent(new Event("beforeprint"));
+    return el.firstElementChild!.classList.contains("note");
+  });
+  expect(atOnce).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+  await expect(hunk.locator(":scope > :last-child")).toHaveClass(/\bnote\b/);
+});
+
+test("the status filters are one row with the current one in view, and the first proposal stands high", async ({ page }) => {
+  await manyFilters(page);
+  await page.goto("/#/birthday-party");
+  const chips = page.getByRole("group", { name: "Filter by status" });
+  await expect(chips.getByRole("button", { name: /^Mine \d+$/ })).toBeAttached();
+  expect((await chips.boundingBox())!.height).toBeLessThan(60);
+  expect((await page.locator("ul.rows > li").first().boundingBox())!.y).toBeLessThan(620);
+  // The last filter, kept while the reader is on a proposal: on coming back the row stands where it shows.
+  await chips.getByRole("button", { name: /^Withdrawn \d+$/ }).click();
+  await page.locator("#proposal-row-2").click();
+  await expect(chips).toHaveCount(0);
+  await page.goBack();
+  await expect(chips.getByRole("button", { name: /^Withdrawn \d+$/ })).toHaveAttribute("aria-pressed", "true");
+  await expect
+    .poll(() =>
+      chips.evaluate((row) => {
+        const [box, chip] = [row, row.querySelector('[aria-pressed="true"]')!].map((e) => e.getBoundingClientRect());
+        return row.scrollLeft > 0 && chip!.left >= box!.left && chip!.right <= box!.right;
+      }),
+    )
+    .toBe(true);
+});
+
+test("a filter tapped while half in view is brought whole into its row", async ({ page }) => {
+  await manyFilters(page);
+  await page.goto("/#/birthday-party");
+  const chips = page.getByRole("group", { name: "Filter by status" });
+  const next = chips.getByRole("button", { name: /^Next meeting \d+$/ });
+  await expect(next).toBeVisible();
+  const at = (await next.boundingBox())!;
+  expect(at.x + at.width).toBeGreaterThan(390); // cut by the edge, or this tests nothing
+  await page.touchscreen.tap(at.x + 12, at.y + at.height / 2);
+  await expect(next).toHaveAttribute("aria-pressed", "true");
+  await expect(next).toBeInViewport({ ratio: 1 });
+});
+
+test("Text with something waiting shows one Contents button at the top, and the floating one further down", async ({ page }) => {
+  await patch(page, (json) => {
+    proposal(json, "7").comments = [{ id: 70, by: "Wren Ashby", body: "Would this work, @Jon Bell?", createdAt: "2026-11-15T20:00:00Z" }];
+  });
+  await signIn(page, { name: "Jon Bell", roles: { "birthday-party": "member" } });
+  await mockRoster(page, [
+    { id: 2, name: "Wren Ashby", role: "member" },
+    { id: 3, name: "Jon Bell", role: "member" },
+  ]);
+  await page.goto("/#/birthday-party/text");
+  await expect(page.getByRole("group", { name: "Waiting for you" }).getByRole("link")).toBeVisible();
+  const inline = page.locator(".contents-inline");
+  const floating = page.locator(".sel-btn");
+  await expect(page.getByRole("button", { name: "Contents", exact: true })).toHaveCount(1);
+  await expect(inline).toBeInViewport();
+  await expect(floating).toBeHidden();
+  // Down to the end and a little back up: scrolling down alone tucks the button away.
+  await page.evaluate(async () => {
+    window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" });
+    await new Promise(requestAnimationFrame);
+    await new Promise(requestAnimationFrame);
+    window.scrollBy({ top: -40, behavior: "instant" });
+  });
+  await expect(inline).not.toBeInViewport();
+  await expect(floating).toBeInViewport({ ratio: 1 });
 });

@@ -1,10 +1,12 @@
 // Takes the marketing page's pictures (site/index.html) from the lived-in instance, signed in, in both colour schemes: `npm run site:shots`.
-// Nothing is sent: each stops before the button that would write. A control it cannot find fails the run, and with it the publish (pages.yml).
+// Nothing is recorded: each stops before the button that would write. In a meeting, "Next" does send which item is before the committee
+// (POST /api/meeting), which is not part of the record. A control it cannot find fails the run, and with it the publish (pages.yml).
 import { expect, test, type Page } from "@playwright/test";
 import { fileURLToPath } from "node:url";
 import { ISSUER } from "./constants.mjs";
 
 // Phone width: the page shows three across, near their own size, so the words stay readable. Tall enough for the whole meeting bar, which takes at most half the screen.
+// The one wide picture sets its own screen, below.
 test.use({ viewport: { width: 390, height: 780 }, deviceScaleFactor: 2, timezoneId: "America/Los_Angeles", reducedMotion: "reduce" });
 
 for (const scheme of ["light", "dark"] as const)
@@ -52,5 +54,22 @@ for (const scheme of ["light", "dark"] as const)
       await page.getByRole("button", { name: "Committee ranking" }).click();
       await page.getByRole("heading", { name: "My ranking" }).evaluate((el) => el.scrollIntoView());
       await shoot(page, "ranking");
+    });
+
+    test.describe("at a desk", () => {
+      test.use({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+
+      test("a meeting at a desk", async ({ page }) => {
+        await open(page, "peg@sim.example", "text");
+        await page.getByRole("button", { name: "Start meeting", exact: true }).click();
+        await page.getByRole("button", { name: /^Next: #/ }).click();
+        // The paragraph of the item in the bar: all three things the picture's words promise, or no picture.
+        const now = page.locator(".text-row.is-now");
+        await expect(now.locator(".text-cell").locator("ins, del").first()).toBeInViewport();
+        await expect(now.locator(".margin-card").first()).toBeInViewport();
+        await expect(page.getByRole("region", { name: "Meeting", exact: true })).toBeInViewport();
+        await page.mouse.move(0, 0); // off "Next", which would be pictured shaded
+        await shoot(page, "meeting-wide");
+      });
     });
   });

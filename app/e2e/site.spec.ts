@@ -23,11 +23,12 @@ test("the merge responds to keyboard toggles in all eight states", async ({ page
   await expect(page.getByRole("link", { name: "Set it up" })).toHaveAttribute("href", /SETUP\.md$/);
   await expect(page).toHaveTitle(/(?=.*bylaws)(?=.*platform)(?=.*party)/i);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /(?=.*bylaws)(?=.*platform)(?=.*party)/i);
-  // The only pictures are the three of signed-in work (`npm run site:shots`): each one loaded, each with words for a reader who cannot see it.
-  await expect(page.getByText("Pictured: three things members do once signed in.")).toBeVisible(); // or they pass for live controls
-  const shots = page.locator(".shots img");
-  await expect(shots).toHaveCount(3);
-  await expect(page.locator("img")).toHaveCount(3);
+  // The only pictures are the four of signed-in work (`npm run site:shots`): each one loaded, each with words for a reader who cannot see it.
+  await expect(page.getByText("Pictured: the app in a meeting, and three things members do once signed in.")).toBeVisible(); // or they pass for live controls
+  await expect(page.locator(".shot-wide img")).toHaveCount(1);
+  await expect(page.locator(".shots img")).toHaveCount(3);
+  const shots = page.locator("img");
+  await expect(shots).toHaveCount(4);
   for (const shot of await shots.all()) {
     await shot.scrollIntoViewIfNeeded(); // they load lazily
     await expect(shot).toHaveAttribute("alt", /\S/);
@@ -108,6 +109,8 @@ test("the conflict fits 360px and respects reduced motion", async ({ page }) => 
   await page.getByRole("button", { name: /Sixty-day/ }).click();
   await expect(page.locator(".demo [data-state]:visible")).toHaveCSS("animation-name", "none");
   await expect(page.locator(".conflict:visible")).toHaveCount(1);
+  const wide = (await page.locator(".shot-wide img").boundingBox())!;
+  expect(wide.x + wide.width).toBeLessThanOrEqual(360);
   expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(360);
 });
 
@@ -167,6 +170,27 @@ test("a selection in the sample says what a member can do with it, and the banne
   await expect(page).toHaveURL(/\/demo\/#\/birthday-party\/text/);
 });
 
+for (const width of [390, 360]) {
+  test(`at ${width}px the sample's banner keeps its link on one line, below the sentence`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto("./demo/#/birthday-party/text");
+    await expect(page.locator(".doc .line").first()).toBeVisible();
+    const banner = page.getByRole("status").filter({ hasText: "Demo, read-only" });
+    const link = banner.getByRole("link", { name: "Set up your own" });
+    await expect(link).toBeVisible();
+    const sentence = (await banner.getByText(/^Demo, read-only/).boundingBox())!;
+    expect((await link.boundingBox())!.y).toBeGreaterThanOrEqual(sentence.y + sentence.height - 1);
+    // Rectangles of the link's words, one per line box: the link's own box is one however its words wrap.
+    const lines = await link.evaluate((el) => {
+      const words = document.createRange();
+      words.selectNodeContents(el);
+      return words.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+    expect(await page.locator("html").evaluate((root) => root.scrollWidth)).toBe(width);
+  });
+}
+
 test("the sample carries a recommended package that loads without conflicts", async ({ page }) => {
   await page.goto("./demo/#/birthday-party/combine");
   await page.getByRole("button", { name: "Load recommended proposals" }).click();
@@ -183,8 +207,13 @@ test("the sample shows what the page promises: each kind of decision, the report
   const main = page.getByRole("main");
 
   await page.goto("./");
-  await page.getByRole("link", { name: "See one in the demo" }).click();
-  await expect(page).toHaveURL(/\/librecanon\/demo\/#\/birthday-party\/reports$/);
+  const see = page.getByRole("link", { name: "See one in the demo" });
+  await expect(see).toHaveAttribute("href", "./demo/#/birthday-party/reports/2027-draft-1");
+  await see.click();
+  await expect(page).toHaveURL(/\/librecanon\/demo\/#\/birthday-party\/reports\/2027-draft-1$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Report 2027: Committee draft", exact: true })).toBeVisible();
+
+  await page.goto("./demo/#/birthday-party/reports");
   await expect(main).toContainText("Recommended · by consensus");
   await expect(main).toContainText(/Recommended\s*4 yes, 1 no, 1 abstain/);
   await expect(main.getByRole("heading", { name: /^Minority report #2/ })).toBeVisible();

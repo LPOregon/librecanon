@@ -443,10 +443,10 @@
     {#if snap!.sets.length > 1}
       <!-- The only way back to the list of committees, so it is drawn as a link and named for where it goes. -->
       <a class="set-name" href="#/" title={`${set.config.name} (all committees)`} aria-label={`${set.config.name}, all committees`}>
-        {set.config.name}
+        <span>{set.config.name}</span>
       </a>
     {:else}
-      <span class="set-name" title={set.config.name}>{set.config.name}</span>
+      <span class="set-name" title={set.config.name}><span>{set.config.name}</span></span>
     {/if}
     <!-- Pressing the tab one is already on goes to the top of it, as a phone's tab bar does: its address does not change, so nothing else would happen. -->
     <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (the links inside take the keys) -->
@@ -547,7 +547,7 @@
   {/if}
   {#if SAMPLE}
     <p
-      class="notice is-info"
+      class="notice is-info demo"
       role="status"
       tabindex="-1"
       {@attach (el) => {
@@ -784,6 +784,16 @@
   }
   .who {
     overflow-wrap: anywhere;
+  }
+  /* The demo banner's link is never broken; on a narrow phone it takes a line of its own under the sentence. */
+  .demo > a {
+    white-space: nowrap;
+  }
+  @media (width < 30rem) {
+    .demo {
+      flex-direction: column;
+      align-items: start;
+    }
   }
   /* Beside the initials where the bar has room; on a narrower one the account menu says it. */
   .role {

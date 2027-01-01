@@ -1344,6 +1344,7 @@
   }
   /* A radio is not a text box: the field sizing would drop it a line above its label. */
   .choice input {
+    flex: none;
     min-height: 0;
     padding: 0;
   }
@@ -1405,6 +1406,7 @@
     display: block;
   }
   .admin :global(:where(.admin-section) .choice input) {
+    flex: none;
     min-height: 0;
     padding: 0;
   }
