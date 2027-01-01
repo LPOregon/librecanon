@@ -22,8 +22,8 @@ import {
   proposalEntry,
   publicationFieldProblems,
 } from "./report";
-import { blockAlsoLine } from "./editionOutput";
-import { conditionWords } from "./passageMates";
+import { blockAlsoLine, editionGoesWith } from "./editionOutput";
+import { conditionWords, standingWords } from "./passageMates";
 import { competingIds, isWithdrawn, selectionForMerge } from "./select";
 import { numberedSegments } from "./structuralNumbering";
 import type { CutItem, EditionDoc, FrozenProposal, SetSnapshot, SnapProposal, Snapshot } from "./snapshot";
@@ -220,6 +220,7 @@ export function freezeEdition(
       passedFirst,
       minorityReport,
       condition,
+      goesWith,
       revision,
       blanks,
       body,
@@ -251,6 +252,13 @@ export function freezeEdition(
       // With where each proposal it names stood at publication: an edition never looks that up again.
       ...(printedCondition !== undefined && { condition: printedCondition }),
       ...(printedCondition !== condition && { conditionTyped: condition! }),
+      // Where one this edition leaves out stood at publication; one it holds has its own entry.
+      ...(goesWith && {
+        goesWith: goesWith.map((other) => {
+          const q = idSet.has(other) ? undefined : set.proposals.find((x) => x.id === other);
+          return { id: other, ...(q && { standing: standingWords(set, q) }) };
+        }),
+      }),
       alternatives: competingIds(set.proposals, p).filter((a) => idSet.has(a)),
       statusLabel: set.config.statuses.find((s) => s.id === status)?.label ?? status,
       ...(decision && { decisionId: decision.id }),
@@ -479,11 +487,16 @@ export function recordChanges(seen: Snapshot, current: Snapshot, request: Publis
   });
   if (!older || !newer) return [];
   // The changelog passes over where a named proposal stands; the publisher has still not read the line as it now prints.
-  const was = new Map(older.proposals.map((p) => [p.id, p.condition]));
-  const restood = newer.proposals.flatMap((p) =>
-    p.condition !== undefined && was.has(p.id) && was.get(p.id) !== p.condition
-      ? [`#${p.id} — ${p.title}: its Depends on line now reads “${p.condition}”`]
-      : [],
-  );
+  const was = new Map(older.proposals.map((p) => [p.id, { condition: p.condition, goes: editionGoesWith(p) }]));
+  const restood = newer.proposals.flatMap((p) => {
+    const before = was.get(p.id);
+    const goes = editionGoesWith(p);
+    return [
+      ...(before && p.condition !== undefined && before.condition !== p.condition
+        ? [`#${p.id} — ${p.title}: its Depends on line now reads “${p.condition}”`]
+        : []),
+      ...(before && goes && before.goes !== goes ? [`#${p.id} — ${p.title}: it now reads “${goes}”`] : []),
+    ];
+  });
   return [...changeLines(diffEditions(older, newer)), ...restood];
 }

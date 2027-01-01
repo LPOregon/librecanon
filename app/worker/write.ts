@@ -42,6 +42,7 @@ import { propose, edit } from "./propose";
 import { holdOver, relate, undoHoldOver, withdraw } from "./lifecycle";
 import { publishEdition } from "./editions";
 import { fold } from "./fold";
+import { goesWith } from "./goesWith";
 import { rebase } from "./rebase";
 import { captureIdea, editIdea, fileIdea, replyToIdea, resolveIdea } from "./passageIdeas";
 import { reviewSuggestion, suggestWording, withdrawSuggestion } from "./wordingSuggestions";
@@ -405,6 +406,13 @@ export const ROUTES: Route[] = [
     maxBytes: 10_000,
     run: rebase,
   },
+  {
+    label: "goes-with",
+    path: /^\/api\/proposal\/([1-9]\d{0,9})\/goes-with$/,
+    keys: ["set", "add", "remove", "seen"],
+    maxBytes: 10_000,
+    run: goesWith,
+  },
   { label: "fold", path: /^\/api\/proposal\/([1-9]\d{0,9})\/fold$/, keys: ["set", "expectedRev", "date"], maxBytes: 10_000, run: fold },
   {
     label: "status",
@@ -493,7 +501,7 @@ export const ROUTES: Route[] = [
   {
     label: "minority-report",
     path: /^\/api\/proposal\/([1-9]\d{0,9})\/minority-report$/,
-    keys: ["set", "action", "for", "rev", "note", "was"],
+    keys: ["set", "action", "for", "rev", "note", "was", "seen"],
     maxBytes: 10_000,
     run: minorityReport,
   },

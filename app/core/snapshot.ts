@@ -208,7 +208,7 @@ export type ConsiderationEntry = {
 export type StateEvent = {
   /** Stringified `status_events.id`: which event came last. */
   id: string;
-  event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned" | "outcome";
+  event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned" | "outcome" | "goes-with";
   by: string;
   date: string;
   /** Cycle-closed only: when it was recorded, so that a comment written after it can be told from one written before. */
@@ -270,6 +270,8 @@ export type SnapProposal = {
   depth: number;
   alternatives: string[];
   condition?: string;
+  /** The other proposals it goes with (SPEC §5), by number; absent when there are none. The same at every one of them. */
+  goesWith?: string[];
   locked: boolean;
   blanks: Record<string, { label: string; candidates: string[] }>;
   body: Array<{ heading: string; text: string }>;
@@ -319,6 +321,8 @@ export type FrozenProposal = Pick<
   /** The "Depends on" line as typed, kept only where `condition`, which says where each proposal it names stood, differs from it. */
   conditionTyped?: string;
   alternatives?: string[];
+  /** What it goes with (SPEC §5); `standing`, as it was when published, only for one this edition leaves out. */
+  goesWith?: Array<{ id: string; standing?: string }>;
   statusLabel?: string;
   decisionId?: string;
   passages?: FrozenPassage[];

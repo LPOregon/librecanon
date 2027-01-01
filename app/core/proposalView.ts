@@ -197,23 +197,27 @@ export const STATE_WORDS: Record<Exclude<StateEvent["event"], "fold">, string> =
   "hold-undone": "Hold-over taken back",
   assigned: "Assigned to a new author",
   outcome: "Outcome recorded",
+  "goes-with": "Goes with changed",
 };
 
 export const stateWords = (p: SnapProposal, event: StateEvent["event"]): string =>
   event === "fold" ? `Folded into #${p.parentId}` : STATE_WORDS[event];
 
-/** `p.stateHistory` without any hold-over that was taken back, the taking back, a change of author or a later outcome: what stands. */
+/** Events that change nothing of where a proposal stands: a hold-over taken back, a change of author, a later outcome, what it goes with. */
+const ASIDE: ReadonlySet<StateEvent["event"]> = new Set(["hold-undone", "assigned", "outcome", "goes-with"]);
+/** `p.stateHistory` without those, or any hold-over that was taken back: what stands. */
 export function standingState(p: SnapProposal): StateEvent[] {
   const undone = new Set(p.stateHistory.flatMap((e) => (e.undoes === undefined ? [] : [e.undoes])));
-  return p.stateHistory.filter((e) => e.event !== "hold-undone" && e.event !== "assigned" && e.event !== "outcome" && !undone.has(e.id));
+  return p.stateHistory.filter((e) => !ASIDE.has(e.event) && !undone.has(e.id));
 }
 
-/** The highest event id on the record, 0 for none: every kind of event counts. */
+/** The highest event id on the record, 0 for none: every kind of event counts but a change of what goes with what, which moves nothing. */
 export const newestEvent = (set: SetSnapshot): number => set.proposals.reduce((last, p) => Math.max(last, newestOn(p)), 0);
 /** The same for one proposal. */
 export function newestOn(p: SnapProposal): number {
   const votes = [...p.statusHistory, ...(p.placementHistory ?? [])];
-  const all = [...votes, ...p.considerationHistory, ...p.stateHistory, ...votes.flatMap((v) => v.corrections ?? [])];
+  const state = p.stateHistory.filter((e) => e.event !== "goes-with"); // a result form open meanwhile stays current (SPEC §5)
+  const all = [...votes, ...p.considerationHistory, ...state, ...votes.flatMap((v) => v.corrections ?? [])];
   return all.reduce((last, e) => Math.max(last, Number(e.id)), 0);
 }
 
@@ -456,7 +460,10 @@ export function competingChoices(set: SetSnapshot, p: SnapProposal, ticked: read
     (x) =>
       x.id !== top.id &&
       !x.parentId &&
-      (ticked.includes(x.id) || (x.state === "open" && (clashing.has(x.id) || placesOf(set, x).some((place) => mine.has(place))))),
+      (ticked.includes(x.id) || // one it goes with since too: a tick the sheet hid could not be taken out
+        (x.state === "open" &&
+          !p.goesWith?.includes(x.id) && // one it goes with is no choice against it
+          (clashing.has(x.id) || placesOf(set, x).some((place) => mine.has(place))))),
   );
 }
 

@@ -37,6 +37,8 @@
   import { leftSelectionWords, rivalStanding } from "../../core/listWords";
   import { hashFor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
+  import { goesWithLine, tieGroups } from "../../core/goesWith";
+  import { listed as numberList } from "../../core/edit/inline";
   import { ownParent } from "../../core/edit/draft";
   import { DOT, fmtDate, fmtLocalDate, goToLine, recordHeader, unbroken } from "../../core/format";
   import { installPageRules } from "../print";
@@ -45,6 +47,7 @@
     AWAITING_DECISION,
     AWAITING_PICKUP,
     DECIDED,
+    GOES,
     HELD,
     LIST_VIEW,
     listViews,
@@ -152,6 +155,7 @@
   // A kept filter or cycle that the config no longer has falls back rather than listing nothing.
   const filter = $derived(
     ["all", "withdrawn", AWAITING_DECISION, DECIDED, HELD, NEXT_CALL, UPDATED].includes(view.filter) ||
+      (view.filter === GOES && set.proposals.some((p) => p.goesWith)) || // the last group can have ended
       (view.filter === MINE && !!$session) || // signed out, nothing is anyone's
       (view.filter === AWAITING_PICKUP && mayComment($session, set.id) && !privateDenied)
       ? view.filter
@@ -265,6 +269,11 @@
         .replace(/^(\S+ \S+) +[–—-] +/, "$1 · ") ?? token
     );
   };
+  /** `p` and everything it goes with, by number: "#4, #7 and #9". */
+  const tiedWords = (p: SnapProposal): string => {
+    const group = new Set([p.id, ...(p.goesWith ?? [])]);
+    return numberList(set.proposals.filter((q) => group.has(q.id)).map((q) => q.id));
+  };
   // A filter key is one article ("doc|IV") or, where the set has several documents, a whole one ("doc|").
   const several = $derived(set.config.documents.length > 1);
   const withDocuments = (keys: string[]): string[] => [
@@ -280,6 +289,7 @@
     if (key === "—") return "No text changes";
     if (key === "@next") return "Next meeting";
     if (key === "@later") return "Held over to a later day";
+    if (key.startsWith(GOES)) return key.slice(GOES.length + 1);
     if (key.startsWith("@")) return key === "@" ? "Decided" : `Decided ${fmtDate(key.slice(1))}`;
     const title = set.config.documents.find((d) => d.id === key.split("|")[0])?.title;
     return set.config.documents.length > 1 && title ? `${title} · ${headOf(key)}` : headOf(key);
@@ -317,6 +327,7 @@
       p.author,
       suggestedBy(p),
       p.condition ?? "",
+      goesWithLine(p),
       ...p.body.map((part) => part.text),
       ...Object.values(p.edits).flatMap((edits) => edits.map(([, , rep]) => rep.join("\n"))),
     ]
@@ -356,15 +367,18 @@
           ? from.filter((p) => !isWithdrawn(p) && p.author === $session?.name)
           : f === DECIDED
             ? from.filter((p) => p.state === "open" && isDecided(set, p))
-            : f === HELD
-              ? from.filter((p) => held.has(p))
-              : f === NEXT_CALL
-                ? meeting.items.filter((p) => from.includes(p)) // in the agenda's order
-                : f === UPDATED
-                  ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
-                  : f === "all"
-                    ? visibleProposals(from, f).filter(inAll)
-                    : visibleProposals(from, f);
+            : f === GOES
+              ? // A withdrawn one is not listed; the others' line still names it, with where it stands.
+                visibleProposals(from, "all").filter((p) => p.goesWith)
+              : f === HELD
+                ? from.filter((p) => held.has(p))
+                : f === NEXT_CALL
+                  ? meeting.items.filter((p) => from.includes(p)) // in the agenda's order
+                  : f === UPDATED
+                    ? from.filter(isUpdated) // every row that carries the mark, a withdrawn one included, so the chip agrees with the summary
+                    : f === "all"
+                      ? visibleProposals(from, f).filter(inAll)
+                      : visibleProposals(from, f);
   /** The rows under the current filter. A search under "All" finds what it leaves out too: whoever types is looking for it. */
   const listed = (from: SnapProposal[]) => (filter === "all" && needle ? visibleProposals(from, filter) : filtered(filter, from));
   // shortcut: a/an goes by the first letter, fine for article, section, plank, rule and policy.
@@ -389,6 +403,7 @@
     [NEXT_CALL, "Next meeting"],
     [DECIDED, "Decided"],
     [HELD, "Held over"],
+    [GOES, "Goes with"],
     [UPDATED, "Updated"],
     ["withdrawn", "Withdrawn"],
   ] as const;
@@ -511,6 +526,12 @@
         { key: "@next", rows: shown.map((p) => ({ p, child: false })) },
         { key: "@later", rows: later.map(({ p, note }) => ({ p, child: false, note })) },
       ].filter((g) => g.rows.length > 0);
+    // Each group under the numbers of everybody in it, one not listed too.
+    if (filter === GOES)
+      return tieGroups(shown).map((rows) => ({
+        key: `${GOES} ${tiedWords(rows[0]!)}`,
+        rows: rows.map((p) => ({ p, child: false })),
+      }));
     const order: string[] = [];
     const members = new Map<string, RowItem[]>();
     const walk = (p: SnapProposal, child: boolean, into: RowItem[]) => {
@@ -747,6 +768,8 @@
   {@const holding = heldNow(set, p, today())}
   {@const from = carriedFrom(set, p)}
   {@const competing = competingIds(set.proposals, p)}
+  <!-- Under its group's own heading, with every one it goes with in a row beside it, the line would only say the heading again. -->
+  {@const groupSaid = filter === GOES && !!p.goesWith?.every((id) => shownIds.has(id))}
   {@const mates = passageMates(set, p).mates.filter((m) => !competing.includes(m.p.id))}
   {@const why = decidedAgainst(set, p) ? standingDecision(set, p)?.note : undefined}
   {@const location = touchedText || (isNoChange(p) ? NO_CHANGE_ASK : mark || p.state === "closed" ? "" : "No changes")}
@@ -814,6 +837,7 @@
     {/if}
     <span class="meta">
       {#if p.condition}<DependsLine {set} line={p.condition} />{/if}
+      {#if p.goesWith && !groupSaid}<DependsLine {set} line={goesWithLine(p)} goes />{/if}
       {#if asksAdoption(p) && minorityAllowed}<span class="item">Minority report asking for adoption</span>
       {:else if p.minorityReport && minorityAllowed}<span class="item">
           Minority report on <a href={`#/${set.id}/p/${p.minorityReport.for}`}>#{p.minorityReport.for}</a>
@@ -1091,7 +1115,7 @@
   {#each groups as g (g.key)}
     <!-- Only under an article: "Decided" groups by day and "Next meeting" keeps the agenda's order, so neither says it once. -->
     {@const together =
-      filter === DECIDED || filter === NEXT_CALL
+      filter === DECIDED || filter === NEXT_CALL || filter === GOES
         ? null
         : sharedPassage(
             set,
@@ -1129,6 +1153,7 @@
         <article>
           <h3>#{p.id} — {p.title}</h3>
           {#if p.condition}<p><DependsLine {set} line={p.condition} /></p>{/if}
+          {#if p.goesWith}<p><DependsLine {set} line={goesWithLine(p)} goes /></p>{/if}
           <p>
             {p.author}{suggestedBy(p) ? ` · ${suggestedBy(p)}` : ""} · {set.config.statuses.find((x) => x.id === p.status)?.label ??
               p.status}{p.parentId ? ` · amends #${p.parentId}` : ""}
@@ -1196,9 +1221,10 @@
     :is(h2, h3, h4) {
       break-after: avoid;
     }
-    /* With a condition between them, the author line is the second. */
+    /* With a condition or what it goes with between them, the author line is the second or third. */
     article > h3 + p,
-    article > h3 + p:has(> :global(.depends)) + p {
+    article > h3 + p:has(> :global(.depends)) + p,
+    article > h3 + p:has(> :global(.depends)) + p:has(> :global(.depends)) + p {
       break-after: avoid;
     }
     /* The counts of unchanged sections between changes open nothing on paper. */

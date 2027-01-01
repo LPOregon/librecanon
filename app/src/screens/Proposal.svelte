@@ -97,6 +97,7 @@
   import { dependentsOf } from "../../core/dependsOn";
   import { placesLine } from "../../core/docLabel";
   import DependsLine from "../DependsLine.svelte";
+  import { goesWithLine } from "../../core/goesWith";
   import {
     clashTail,
     documentRules,
@@ -526,6 +527,7 @@
   let updatedLine = $state<HTMLElement>();
   const UPDATE = "Update to the current text";
   const COPY_LINK = "Copy link";
+  const GOES_WITH = "Goes with";
   let manualLink = $state("");
   async function copyPageLink(id: string) {
     const url = new URL(hashFor({ kind: "proposal", set: set.id, id }), window.location.href).href;
@@ -642,6 +644,8 @@
       });
     if (offers.has("place")) list.push({ label: "Record a placement vote", run: () => decisionSheets?.openPlacement() });
     if (offers.has("relate")) list.push({ label: "Competing versions", run: () => decisionSheets?.openAlternatives() });
+    if (offers.has("tie"))
+      list.push({ label: GOES_WITH, title: "Say which proposals the committee takes together.", run: () => decisionSheets?.openTie() });
     if (offers.has("withdraw"))
       list.push({
         label: "Withdraw",
@@ -698,8 +702,9 @@
     const sel = { ...($remembered[set.id] ?? { blanks: {} }), ids: adding ? [...held, p.id] : held.includes(p.id) ? held : [p.id] };
     return [{ label: adding ? "Add to combination" : "Read in context", href: hashFor({ kind: "combine", set: set.id, sel }) }];
   });
-  // "Copy link" is never the one button on offer: a reader with nothing else to do gets "Sign in" there.
-  const primary = $derived(actions.find((a) => a.primary) ?? actions.find((a) => a.label !== COPY_LINK));
+  // "Copy link" is never the one button on offer: a reader with nothing else to do gets "Sign in" there. Nor is "Goes with", which is
+  // never the thing to do here: both wait under "⋯".
+  const primary = $derived(actions.find((a) => a.primary) ?? actions.find((a) => a.label !== COPY_LINK && a.label !== GOES_WITH));
   const rest = $derived(primary ? actions.filter((a) => a !== primary) : actions);
   // Where the side column's buttons are not drawn, the author's Edit stands on the bar, not under "⋯".
   const barEdit = $derived(stacked && ownDraft ? rest.find((a) => a.id === "edit") : undefined);
@@ -1318,6 +1323,7 @@
         </p>
       {/if}
       {#if proposal.condition}<p class="meta"><DependsLine {set} line={proposal.condition} /></p>{/if}
+      {#if proposal.goesWith}<p class="meta"><DependsLine {set} line={goesWithLine(proposal)} goes /></p>{/if}
       <!-- The dots are drawn after each item, so a wrapped line never starts with one. -->
       <p class="meta facts">
         {#if meetingMark}<span><strong>{meetingMark}</strong></span>{/if}
@@ -2352,7 +2358,19 @@
       {blocked}
       bind:error
     />
-    <MinoritySheets bind:this={minoritySheets} {set} {proposal} {redacted} {mySignature} signable={!!minority} {act} {busy} {blocked} />
+    <MinoritySheets
+      bind:this={minoritySheets}
+      {set}
+      {proposal}
+      {redacted}
+      {mySignature}
+      signable={!!minority}
+      {act}
+      lastRefusal={() => lastRefusal}
+      {busy}
+      {blocked}
+      bind:error
+    />
     <RecordSheets
       bind:this={recordSheets}
       {set}

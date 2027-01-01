@@ -6,6 +6,7 @@
 import { cycleSlug } from "../core/admin";
 import type { EventKind } from "../core/deriveState";
 import { refuse } from "./read";
+import { goesWithOneOf } from "./goesWith";
 import { PROPOSAL_ID, alternativesRefusal, parseAlternatives } from "./propose";
 import { badDate, decisionDate, isDate } from "./status";
 import {
@@ -16,6 +17,7 @@ import {
   commit,
   created,
   guard,
+  holds,
   mayDo,
   oneLine,
   readVersion,
@@ -334,6 +336,9 @@ export async function relate(ctx: Ctx, [numberText]: string[]): Promise<Response
   }
   const refusal = await alternativesRefusal(db, set, alternatives, row.id);
   if (refusal) return refusal;
+  // Nor one it goes with (SPEC §5): the chair takes it out of the group first.
+  const tied = goesWithOneOf(set, row.id, alternatives);
+  if (await holds(db, tied)) return refuse(409, "goes-with");
   const next = row.current_rev + 1;
   const done = await commit(db, [
     roleGuard(db, member.fingerprint, set, ["chair"]),
@@ -344,6 +349,7 @@ export async function relate(ctx: Ctx, [numberText]: string[]): Promise<Response
       row.id,
       row.current_rev,
     ),
+    guard(db, `NOT ${tied[0]}`, ...tied[1]),
     db
       .prepare(
         "INSERT INTO proposal_revisions (set_id, proposal_id, rev, editor_fingerprint, editor_name, reason, title, sections_json, blanks_json, alternatives_json, condition_text, origin_text, report_number, changes_json, created_at) SELECT set_id, proposal_id, ?, ?, ?, 'relate', title, sections_json, blanks_json, ?, condition_text, origin_text, report_number, changes_json, ? FROM proposal_revisions WHERE set_id = ? AND proposal_id = ? AND rev = ?",
@@ -355,6 +361,7 @@ export async function relate(ctx: Ctx, [numberText]: string[]): Promise<Response
   ]);
   if (done.conflict) {
     if (!(await roleStill(db, member.fingerprint, set, ["chair"]))) return refuse(403, "forbidden");
+    if (await holds(db, tied)) return refuse(409, "goes-with");
     return refuse(409, (await isDeclared(db, set, row.id)) ? "minority-report" : "conflict");
   }
   return created({

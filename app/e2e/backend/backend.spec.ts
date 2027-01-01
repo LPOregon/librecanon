@@ -3314,3 +3314,114 @@ statuses:
   await page.goto(`/#/${set}/p/${met.amendment}`);
   await expect(heading(`#${met.parent} as amended`)).toBeVisible();
 });
+
+test("two people tie proposals, take one out and declare one a minority report, and every page and history says so", async ({
+  page,
+  request,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const set = `tied${testInfo.repeatEachIndex}`; // an import is refused twice
+  const config = `v: 2
+id: ${set}
+name: Tied Committee
+short: Tied
+cycle: "2027"
+documents:
+  - { id: bylaws, file: bylaws.md, title: Bylaws }
+statuses:
+  - { id: discussing, label: Discussing, applies_to: [proposal], default: true }
+  - { id: pending, label: Pending, applies_to: [amendment], default: true }
+  - { id: recommended, label: Recommended, applies_to: [proposal], in_package: true, decided: true, roles: [chair] }
+  - { id: accepted, label: Accepted, applies_to: [amendment], decided: true, enables_fold: true, roles: [chair] }
+`;
+  const places = ["ten days", "five members", "by mail", "one year"];
+  const original = `# Bylaws\n\n${places.map((p, i) => `## Article ${["I", "II", "III", "IV"][i]}. Part ${i + 1}\n\nThe rule is ${p}.`).join("\n\n")}\n`;
+  const baseSha = createHash("sha256").update(original).digest("hex");
+  const member = `tied${testInfo.repeatEachIndex}@e2e.example`;
+  const imported = await post(request, ADMIN_EMAIL, "/api/admin/import-set", { config, files: { "bylaws.md": original } });
+  expect(imported.status(), await imported.text()).toBe(201);
+  sql(
+    `INSERT INTO members (fingerprint, name, admin, created_at) VALUES ('${fingerprint(member)}', 'Mel Tied', 0, '2026-11-17T00:00:00.000Z');` +
+      `INSERT INTO member_roles (fingerprint, set_id, role) VALUES ('${fingerprint(ADMIN_EMAIL)}', '${set}', 'chair'), ('${fingerprint(member)}', '${set}', 'member')`,
+  );
+  const filed: Array<{ id: string; number: number }> = [];
+  for (const [i, place] of places.entries()) {
+    const res = await post(request, ADMIN_EMAIL, "/api/propose", {
+      set,
+      title: `Change part ${i + 1}`,
+      sections: [],
+      changes: [{ doc: "bylaws", baseSha, text: original.replace(place, `not ${place}`) }],
+    });
+    expect(res.status(), await res.text()).toBe(201);
+    filed.push((await res.json()) as { id: string; number: number });
+  }
+  const [a, b, c, d] = filed.map((p) => p.id) as [string, string, string, string];
+  const line = (text: string) => page.locator(".head").getByText(text, { exact: true });
+  const sheet = page.getByRole("dialog", { name: "Goes with", exact: true });
+  const tie = async (from: string, to: string) => {
+    await page.goto(`/#/${set}/p/${from}`);
+    await recordAction(page, "Goes with");
+    await sheet.getByRole("button", { name: new RegExp(`^#${from} (also )?goes with`) }).click();
+    await page
+      .getByRole("dialog", { name: /^#\S+ (also )?goes with$/ })
+      .getByRole("button", { name: new RegExp(`^#${to} `) })
+      .click();
+  };
+  const save = async () => {
+    await sheet.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(sheet).toHaveCount(0);
+  };
+
+  await as(page, ADMIN_EMAIL);
+  await tie(a, b);
+  await save();
+  await expect(line(`Goes with #${b} (still to decide)`)).toBeVisible();
+  await expect(page.getByText(`Now with #${b}`)).toBeVisible();
+  // Tied from the third one's page: the pair comes along, and the sheet says so first.
+  await tie(c, b);
+  await expect(sheet.getByText(`#${a}, #${b} and #${c} will go together.`)).toBeVisible();
+  await save();
+  await page.reload();
+  await expect(line(`Goes with #${a} (still to decide) and #${b} (still to decide)`)).toBeVisible();
+
+  // Decided, it can still be taken out, and the other two stay together.
+  for (const n of [0, 3]) {
+    const vote = await post(request, ADMIN_EMAIL, "/api/status", {
+      set,
+      number: filed[n]!.number,
+      event: "status",
+      status: "recommended",
+      consensus: true,
+      expectedRev: 1,
+    });
+    expect(vote.status(), await vote.text()).toBe(201);
+  }
+  await page.goto(`/#/${set}/p/${a}`);
+  await page.reload();
+  await recordAction(page, "Goes with");
+  await sheet.getByRole("button", { name: `Take #${a} out`, exact: true }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.locator(".head .goes-with")).toHaveCount(0);
+  await expect(page.getByText(`No longer with #${b} and #${c}`)).toBeVisible();
+  await page.goto(`/#/${set}/p/${b}`);
+  await expect(line(`Goes with #${c} (still to decide)`)).toBeVisible();
+
+  // A member who wrote neither declares one: it leaves the group, which ends with one left.
+  await as(page, member);
+  await page.goto(`/#/${set}/p/${c}`);
+  await page.reload();
+  await recordAction(page, "Declare as minority report");
+  const declare = page.getByRole("dialog", { name: `Declare #${c} a minority report` });
+  await expect(declare.getByText(`Declaring takes #${c} out of its group: it will no longer go with #${b}.`)).toBeVisible();
+  await declare.getByRole("button", { name: /^Decision answered/ }).click();
+  await page
+    .getByRole("dialog", { name: "Decision answered" })
+    .getByRole("button", { name: new RegExp(`^#${d} `) })
+    .click();
+  await declare.getByRole("button", { name: "Declare", exact: true }).click();
+  await expect(declare).toHaveCount(0);
+  await expect(page.getByText(`No longer with #${b}`)).toBeVisible();
+  await page.goto(`/#/${set}/p/${b}`);
+  await expect(page.getByText(`No longer with #${c}`)).toBeVisible();
+  await expect(page.locator(".head .goes-with")).toHaveCount(0);
+});

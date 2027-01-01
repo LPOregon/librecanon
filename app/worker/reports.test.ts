@@ -764,7 +764,7 @@ describe("declaring and withdrawing a minority report", () => {
 
   it("a declaration racing a withdrawal of the substitute, or a rule that bars minority reports, is refused and writes nothing", async () => {
     const withdrawn = afterBatch(t.db, 2, () => t.db.prepare("UPDATE proposals SET state = 'withdrawn' WHERE id = 'D'").run());
-    expect(await code(await declare(3, "P", PAT, deps({ db: withdrawn })))).toEqual([409, "conflict"]);
+    expect(await code(await declare(3, "P", PAT, deps({ db: withdrawn })))).toEqual([409, "not-open"]);
     await t.db.prepare("UPDATE proposals SET state = 'open' WHERE id = 'D'").run();
     const barred = afterBatch(t.db, 2, () =>
       t.db

@@ -80,6 +80,7 @@ export const TABLES: Record<string, Table> = {
       lock_state: "t",
       current_rev: "i",
       passed_first: "t?",
+      group_id: "i?",
       filing_key_hash: "t?",
       filing_body_hash: "t?",
       created_at: "t",
@@ -439,6 +440,7 @@ export function checkBackupEvent(
       : e["reconsiders_event_id"] !== null && (!noVote || e["as_amended"] !== 0)
   )
     bad(`${where}: carries no vote`);
+  if (e["event_kind"] === "goes-with" && note === null) bad(`${where}: a change of what it goes with says what it is`);
   const target = e["reconsiders_event_id"];
   if (target !== null && !((target as number) < (e["id"] as number) && references.reconsiders))
     bad(`${where}: reconsiders_event_id ${str(e, "reconsiders_event_id")} is no earlier event of the proposal`);

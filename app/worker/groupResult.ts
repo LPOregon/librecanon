@@ -20,7 +20,8 @@ const changed = (ids: string[]) => problems(409, "group-changed", ids);
 
 type Row = Record<string, unknown>;
 type Rows = Array<{ results: Row[] }>;
-type Held = { id: string; history: StateEvent[]; last: number };
+/** `last`: its newest event. `shown`: the newest that could move a result, which a change of what it goes with cannot (SPEC §5, `newestOn`). */
+type Held = { id: string; history: StateEvent[]; last: number; shown: number };
 
 const DECLARED = "EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id)";
 const isNumber = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 1;
@@ -44,7 +45,7 @@ async function eventsOf(db: D1, set: string, ids: string[]): Promise<{ held: Hel
       status: String(e["status_id"]),
       reconsiders: e["reconsiders_event_id"] as number | null,
     }));
-    return { id, history, last: history.at(-1)?.id ?? 0 };
+    return { id, history, last: history.at(-1)?.id ?? 0, shown: history.findLast((e) => e.kind !== "goes-with")?.id ?? 0 };
   });
   return { held, pending: new Set(ids.filter((_, i) => results[ids.length + i]!.results.length)) };
 }
@@ -137,7 +138,7 @@ FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal
         r["state"] !== "open" ||
         r["same"] !== 1 ||
         // Anything recorded on it since: a hold, a vote closed, a result taken back.
-        held[i]!.last !== asked[i]!.last ||
+        held[i]!.shown !== asked[i]!.last ||
         pending.has(ids[i]!) ||
         (def["in_package"] === true && r["declared"] === 1) ||
         deriveState(held[i]!.history, statuses, "proposal").lock === "decided",

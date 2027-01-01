@@ -512,6 +512,12 @@ const WORDS: Record<string, string> = {
   "parent-closed": "A proposal it amends is closed.",
   "suggestion-elsewhere":
     "That is not the passage this wording was suggested for. Choose the same words it was made on, or propose your own amendment.",
+  "tie-changed": "What one of these goes with changed a moment ago, so nothing was saved. Check it, then try again.",
+  "group-full": "No more than 20 proposals can go together.",
+  "competing-tie": "Two of these are competing versions of each other, so they cannot go together.",
+  "not-open": "It is no longer open: it was withdrawn or its cycle closed.",
+  "bad-tie": "That proposal cannot go with this one: it is an amendment, a minority report, withdrawn or closed.",
+  "goes-with": "The two go together, so they cannot be competing versions. Take one out under “Goes with” first.",
   "related-alternative": "A proposal and its amendments cannot be competing versions of each other.",
   "amendment-locked": "The vote on an amendment of it is open.",
   "not-withdrawn": "It is not withdrawn.",

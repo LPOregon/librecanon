@@ -819,11 +819,13 @@ it("says where each proposal a Depends on line names stands, and that an amendme
   const set = snapshot.sets.find((s) => s.id === "birthday-party")!;
   const first = set.proposals.find((p) => p.id === "1")!;
   first.condition = "Only if #2 passes";
+  first.goesWith = ["2"];
   const child = set.proposals.find((p) => p.id === "3.a1")!;
   Object.assign(child, { id: "1.a1", parentId: "1", edits: { [set.documents[0]!.id]: [[0, 1, ["Another first line."]]] } });
   const item = (text: string) => text.split("\n### #1 ")[1]!.split("\n### ")[0]!;
   const live = item(reportMarkdown(snapshot, set, generatedAt));
   expect(live).toContain("Depends on:\n\n    Only if #2 (still to decide) passes");
+  expect(live).toContain("\nGoes with #2 (still to decide)\n");
   expect(live).toMatch(/\nWording as decided: [^\n]*\n\nAn amendment is not yet decided: #1\.a1\.\n/);
   // Final for its year: nothing in it is still to be decided.
   const decided = decidedEntries(set, () => "Not reached");

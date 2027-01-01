@@ -29,6 +29,7 @@ export const EVENT_KINDS = [
   "hold-undone",
   "assigned",
   "outcome",
+  "goes-with",
 ] as const;
 export type EventKind = (typeof EVENT_KINDS)[number];
 /** One `status_events` row, reduced to what the derivation reads. */
@@ -94,7 +95,7 @@ export function advanceOrderedState(
       if (lock === "considering") lock = "draft";
     }
     // agree changes the wording under consideration, not the status or lock; withdraw, restore, fold and cycle-closed change the proposal's state,
-    // not its status or lock; a placement moves a decision within the report and a correction fixes a miscopied count, so neither changes either; held-over only records a date the item was put off to, and hold-undone takes one back; assigned changes whose proposal it is; outcome says what became of a closed one.
+    // not its status or lock; a placement moves a decision within the report and a correction fixes a miscopied count, so neither changes either; held-over only records a date the item was put off to, and hold-undone takes one back; assigned changes whose proposal it is; outcome says what became of a closed one; goes-with says what it is taken together with.
   }
   return { status, lock, standing };
 }

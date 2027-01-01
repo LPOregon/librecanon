@@ -5,7 +5,7 @@ import type { SetSnapshot, SnapProposal } from "./snapshot";
 import {
   assignedNews,
   assignmentLine,
-  goesWith,
+  withdrawnWith,
   isOwnComment,
   ownTag,
   ownSuggestions,
@@ -325,7 +325,7 @@ test("a withdrawal takes the open amendments below it, and the warning names onl
     child("1.a2.a1", "1.a2"),
     child("1.a3", "1", { locked: true }),
   );
-  expect(goesWith(set, top).map((p) => p.id)).toEqual(["1.a1", "1.a2.a1"]);
+  expect(withdrawnWith(set, top).map((p) => p.id)).toEqual(["1.a1", "1.a2.a1"]);
   expect(withdrawWarning("1", ["1.a1"], 2)).toBe("Withdrawing #1 also withdraws amendment #1.a1 and closes 2 suggestions.");
   expect(withdrawWarning("1", ["1.a1", "1.a2"], 0)).toBe("Withdrawing #1 also withdraws amendments #1.a1 and #1.a2.");
   expect(withdrawWarning("1", [], 1)).toBe("Withdrawing #1 also closes 1 suggestion.");

@@ -10,6 +10,7 @@
   import { baseTextFor, effectiveText } from "../core/edit/draft";
   import { placesLine } from "../core/docLabel";
   import { DOT, fmtDate, unbroken } from "../core/format";
+  import { goesWithLine } from "../core/goesWith";
   import { isWithdrawn } from "../core/select";
   import { passageMates, sharedStanding } from "../core/passageMates";
   import {
@@ -325,6 +326,7 @@
   {#if !open && !p.locked && waiting && waitingSaid}<p class="meta">{waitingSaid}</p>{/if}
   {#if open}
     {#if p.condition}<p class="meta"><DependsLine {set} line={p.condition} /></p>{/if}
+    {#if p.goesWith}<p class="meta"><DependsLine {set} line={goesWithLine(p)} goes /></p>{/if}
     {#if otherPlaces.length}
       <p class="meta">
         Also changes {#each otherPlaces as other, i (other.id)}{i ? "; " : ""}<a

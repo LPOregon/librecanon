@@ -205,6 +205,7 @@ function proposal(p: SnapProposal): SnapProposal {
     depth: p.depth,
     alternatives: [...p.alternatives],
     ...(p.condition !== undefined && { condition: p.condition }),
+    ...(p.goesWith !== undefined && { goesWith: [...p.goesWith] }),
     locked: p.locked,
     blanks: blanks(p.blanks),
     body: body(p.body),
@@ -238,6 +239,9 @@ function frozen(p: FrozenProposal): FrozenProposal {
     body: body(p.body),
     edits: edits(p.edits),
     ...(p.alternatives !== undefined && { alternatives: [...p.alternatives] }),
+    ...(p.goesWith !== undefined && {
+      goesWith: p.goesWith.map(({ id, standing }) => ({ id, ...(standing !== undefined && { standing }) })),
+    }),
     ...(p.statusLabel !== undefined && { statusLabel: p.statusLabel }),
     ...(p.decisionId !== undefined && { decisionId: p.decisionId }),
     ...(p.locations !== undefined && { locations: [...p.locations] }),

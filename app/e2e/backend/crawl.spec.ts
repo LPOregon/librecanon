@@ -394,6 +394,7 @@ const DIALOG_OPENERS = [
   /^Record as agreed wording$/,
   /^Set status$/,
   /^Declare as minority report$/,
+  /^Goes with$/,
   /^Sign$/,
   /^Suggest wording$/,
 ];
@@ -1212,8 +1213,8 @@ const EGGS = "Read the lunch receipt|Nudge the sleeping porcupine";
 const ANYONES = new RegExp(
   `^(${[
     // finding and reading
-    "(All|Awaiting decision|Not yet taken up|Next meeting|Held over|Updated|Decided|Withdrawn) N",
-    "Mine.*|Filter by .*|Add them|Jump to .*|See it in the text today|Committee ranking|Clear|Clear selection|Select all|Combine N proposals|Previous change|Next change",
+    "(All|Awaiting decision|Not yet taken up|Next meeting|Held over|Updated|Decided|Goes with|Withdrawn) N",
+    "Mine.*|Filter by .*|Add (it|them)|Jump to .*|See it in the text today|Committee ranking|Clear|Clear selection|Select all|Combine N proposals|Previous change|Next change",
     "(Load|Replace with the) recommended proposals|· .* ·|More.*|View .*|Show .*|Hide in the text|Read in context|Present|N changes combined here .*",
     // taking away
     "Copy link|Print|Print N selected|Share|Export|Markdown|Copy as plain text|Download .*",

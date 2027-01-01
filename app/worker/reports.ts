@@ -5,6 +5,7 @@ import { minorityRule } from "../core/instanceSettings";
 import { ROLES } from "../core/members";
 import { auditRows } from "./auditLog";
 import { patchConfig } from "./committee";
+import { groupGuard, groupRead, groupRows, leaving } from "./goesWith";
 import { refuse } from "./read";
 import { PROPOSAL_ID } from "./propose";
 import type { D1, D1Statement } from "./d1";
@@ -107,8 +108,10 @@ const cycleClosed = (p: Row): boolean =>
   p["state"] === "cycle-closed" || cycleSlug(String(p["cycle"] ?? "")) !== cycleSlug(String(p["set_cycle"] ?? ""));
 
 /**
- * POST /api/proposal/<n>/minority-report {set, action, for?, rev?, note?} (SPEC §5, §10, §20; RONR 51:64-71).
- * - `declare {for, rev, note?}`: a member or chair declares proposal <n> the minority report for the decided top-level proposal `for`, and is its first signer.
+ * POST /api/proposal/<n>/minority-report {set, action, for?, rev?, note?, seen?} (SPEC §5, §10, §20; RONR 51:64-71).
+ * - `declare {for, rev, note?, seen?}`: a member or chair declares proposal <n> the minority report for the decided top-level proposal `for`, and is its first signer.
+ *   A report goes with nothing: declaring takes <n> out of its group in the same write, whoever declares, so no tie can hold a report up.
+ *   `seen` is the newest `goes-with` event the declarer saw on <n> (none: 0): a group changed since is `tie-changed`. Undeclaring restores nothing.
  * - `undeclare`: the declarer once no one else has signed, or the proposal's author if someone else declared it. All signatures go with it.
  * - `sign {for, rev, note?, was?}` / `unsign`: the caller's own signature, never a name in the request; `note` is what they do not agree with (51:71), replaced by signing again.
  *   `was` is the note as the signer read it (null: none): a note changed since (another tab) is `stale-report`, not overwritten.
@@ -116,7 +119,8 @@ const cycleClosed = (p: Row): boolean =>
  * No one, the chair included, can remove another person's individual signature (51:66).
  * Allowed after the text is locked. `declare` and `sign` are refused where the effective rule (the set's over the instance's) bars minority reports.
  */
-export async function minorityReport({ db, member, body, now }: Ctx, params: string[]): Promise<Response> {
+export async function minorityReport(ctx: Ctx, params: string[], attempt = 0): Promise<Response> {
+  const { db, member, body, now } = ctx;
   const { set, action, note } = body;
   const forId = body["for"];
   if (typeof set !== "string" || !SET_ID.test(set) || !ACTIONS.includes(action as (typeof ACTIONS)[number]))
@@ -133,6 +137,9 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   const was = body["was"];
   if (was !== undefined && ((action !== "sign" && action !== "declare") || (was !== null && oneLine(was, 500) === undefined)))
     return refuse(400, "bad-request");
+  const tieSeen = body["seen"];
+  if (tieSeen !== undefined && (action !== "declare" || !Number.isSafeInteger(tieSeen) || (tieSeen as number) < 0))
+    return refuse(400, "bad-request");
   // Before anything about the proposal is read: someone with no part in this set learns nothing about it.
   // Withdrawing your own name needs only a place in the set (a member reduced to alternate can still take it off); anything else needs more.
   const roles: readonly string[] = action === "unsign" ? ROLES : MAY.propose;
@@ -144,7 +151,7 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
       "SELECT p.id, p.state, p.cycle, (SELECT json_extract(config_json, '$.cycle') FROM sets WHERE id = p.set_id) AS set_cycle, p.current_rev, p.parent_id, p.status_id, p.proposer_fingerprint, m.proposal_id IS NOT NULL AS carries, m.for_id, m.declarer_fingerprint, (SELECT changes_json FROM proposal_revisions r WHERE r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev) = '[]' AS no_change, EXISTS (SELECT 1 FROM minority_reports a WHERE a.set_id = p.set_id AND a.for_id = p.id) AS answered FROM proposals p LEFT JOIN minority_reports m ON m.set_id = p.set_id AND m.proposal_id = p.id WHERE p.set_id = ? AND p.number = ?",
     )
     .bind(set, number);
-  const [proposalRows, configRows, instanceRows, signedRows, forRows] = (await db.batch([
+  const [proposalRows, configRows, instanceRows, signedRows, forRows, groupedRows] = (await db.batch([
     proposalQuery,
     db.prepare("SELECT config_json FROM sets WHERE id = ?").bind(set),
     db.prepare("SELECT minority_report_json FROM instance_settings WHERE id = 1"),
@@ -158,6 +165,7 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
         "SELECT p.id, p.parent_id, p.lock_state, p.state, EXISTS (SELECT 1 FROM minority_reports m WHERE m.set_id = p.set_id AND m.proposal_id = p.id) AS declared FROM proposals p WHERE p.set_id = ? AND p.id = ?",
       )
       .bind(set, typeof forId === "string" ? forId : ""),
+    groupRead(db, set, number), // the proposal and what it goes with, which declaring takes it out of
   ])) as Array<{ results: Row[] }>;
   const proposal = proposalRows?.results[0];
   if (!proposal) return refuse(404, "not-found");
@@ -179,6 +187,8 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
   const signed = signedRows?.results ?? [];
 
   let statements: D1Statement[];
+  /** What declaring read of the proposal's group: its newest change, and all of it. */
+  let tieRead: { tie: number; text: string } | undefined;
   if (action === "declare") {
     if (carries) return refuse(409, "already-declared");
     // Nothing is declared yet, so no note was there to read: a note the caller saw came from a declaration since withdrawn.
@@ -197,6 +207,11 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     // A minority report is not the committee's report: a standing recommendation is, so it cannot be one. Reconsider it first.
     const statuses = (JSON.parse(configJson) as { statuses: StatusConfig[] }).statuses;
     if (statuses.find((s) => s.id === proposal["status_id"])?.["in_package"] === true) return refuse(409, "in-package");
+    const group = groupRows(groupedRows?.results[0]);
+    const mine = group.rows.find((r) => r.number === number)!;
+    // Nothing is undone where it goes with nothing, so what the declarer saw is not asked then.
+    if (mine.group !== null && mine.tie !== (tieSeen ?? 0)) return refuse(409, "tie-changed");
+    tieRead = { tie: mine.tie, text: group.text };
     statements = [
       // The substitute still open and undeclared, the target still a decided top-level proposal, and the rules that decided `allowed`.
       guard(
@@ -210,9 +225,13 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
         proposalId,
         proposalId,
       ),
+      mine.group === null
+        ? guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND group_id IS NULL)", set, proposalId)
+        : groupGuard(db, set, number, null, group.text),
       targetGuard(db, set, forId as string),
       rulesAsRead,
       ...declarationRows(db, set, proposalId, forId as string, member, noteText, now),
+      ...(mine.group === null ? [] : leaving(db, set, group.rows, mine, member, now)),
     ];
   } else if (action === "undeclare") {
     if (!carries) return refuse(409, "not-minority-report");
@@ -299,6 +318,8 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
     if (!(await roleStill(db, member.fingerprint, set, roles))) return refuse(403, "forbidden");
     if (action === "declare" || action === "sign") {
       const latest = await proposalQuery.first<Row>();
+      // Somebody else declared it first, which took it out of its group as well: that is the reason, not the group.
+      if (action === "declare" && latest?.["id"] === proposalId && latest["carries"] === 1) return refuse(409, "already-declared");
       const noteNow =
         was === undefined
           ? undefined
@@ -317,6 +338,12 @@ export async function minorityReport({ db, member, body, now }: Ctx, params: str
       ) {
         return refuse(409, "stale-report");
       }
+    }
+    if (tieRead !== undefined) {
+      const latest = groupRows(await groupRead(db, set, number).first());
+      if (latest.rows.find((r) => r.number === number)?.tie !== tieRead.tie) return refuse(409, "tie-changed");
+      // Something else of one it goes with moved, its status say, which is nothing to this: judged again from what stands now.
+      if (latest.text !== tieRead.text && attempt < 2) return minorityReport(ctx, params, attempt + 1);
     }
     if (action === "undeclare" || action === "unsign") {
       const latest = await proposalQuery.first<Row>();

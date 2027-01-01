@@ -370,3 +370,41 @@ it("says each other's own standing and place where this one changes several (F1-
   expect(row).toMatch(/Also changed by: #2 at Art\. /);
   expect(row).not.toContain("Also on this passage");
 });
+
+const tied: Patch = (at) => {
+  at("6").goesWith = ["7"];
+  at("7").goesWith = ["6"];
+};
+const headings = (html: string) => [...html.matchAll(/<h2 class="group-head[^>]*><span class="label[^>]*>([^<]*)</g)].map((m) => m[1]);
+
+it("says on each row what it goes with, and finds it by that number (SPEC §8)", () => {
+  expect(text(rowOf(list({}, tied), "6"))).toContain("Goes with #7 (still to decide)");
+  expect(text(rowOf(list({}, tied), "7"))).toContain("Goes with #6 (still to decide)");
+  // The line's words are searched as the Depends on line's are: #6 and #7 name each other.
+  expect(rowOf(list({ query: "#7 " }, tied), "6")).toBe("");
+  const both = list({ query: "#6 and #7" }, (at) => (at("8").goesWith = ["6", "7"]));
+  expect(rowOf(both, "8")).not.toBe("");
+});
+
+it("offers the Goes with filter only where something goes with something, each group under its numbers", () => {
+  expect(chips(list({}))).not.toContainEqual(expect.stringMatching(/^Goes with/));
+  expect(chips(list({}, tied))).toContain("Goes with 2");
+  // A kept choice of it falls back where nothing goes with anything any more.
+  expect(rowOf(list({ filter: "@goes" }), "1")).not.toBe("");
+  const html = list({ filter: "@goes" }, tied);
+  expect(headings(html)).toEqual(["#6 and #7"]);
+  expect(rowOf(html, "1")).toBe("");
+  // Everybody it goes with has a row under that heading, so the rows do not say it again.
+  expect(text(rowOf(html, "6"))).not.toContain("Goes with");
+});
+
+it("names a withdrawn one a group holds, which has no row, on the others' line and in the heading", () => {
+  const gone: Patch = (at) => {
+    tied(at);
+    at("7").state = "withdrawn";
+  };
+  const html = list({ filter: "@goes" }, gone);
+  expect(headings(html)).toEqual(["#6 and #7"]);
+  expect(rowOf(html, "7")).toBe("");
+  expect(text(rowOf(html, "6"))).toContain("Goes with #7 (withdrawn)");
+});

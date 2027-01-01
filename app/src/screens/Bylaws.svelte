@@ -81,7 +81,7 @@
   import { markAt, paint, rangeOf, type Mark } from "../commentMarks";
   import { forgetComment, openComment, restoreComment } from "../textComment";
   import { activityChanged, activityOwner, forgetPrivateActivity, readActivity, readSetMarks } from "../../core/proposalActivity";
-  import { goesWith, ownSuggestions, ownTag, updatedProposals } from "../../core/waiting";
+  import { withdrawnWith, ownSuggestions, ownTag, updatedProposals } from "../../core/waiting";
   import { afterLine, strikeRange, unitWords } from "../../core/edit/sections";
   import { change, forget, isDirty, keyOf, restore, type How } from "../textDraft";
   import Porcupine from "../Porcupine.svelte";
@@ -841,7 +841,7 @@
   });
   // The note withdraws by itself only once it is known that nothing goes with the proposal; otherwise its page names what does.
   const withdrawsOnPage = (p: SnapProposal) =>
-    goesWith(set, p).length > 0 || unchecked || !suggested || suggested.get(p.number)?.some((s) => s.open) === true;
+    withdrawnWith(set, p).length > 0 || unchecked || !suggested || suggested.get(p.number)?.some((s) => s.open) === true;
   async function setWithdrawn(p: SnapProposal, action: "withdraw" | "restore", block?: number) {
     if (action === "withdraw" && withdrawsOnPage(p)) return navigate({ kind: "proposal", set: set.id, id: p.id });
     problem = null;

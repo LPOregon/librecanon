@@ -92,16 +92,19 @@
     if (asks === "adopt" && !mayAdopt) asks = "keep";
   });
 
-  const act = async (label: string, request: WriteRequest, filing = false): Promise<boolean> => {
+  let lastRefusal: string | null = null; // the declare sheet answers a changed group itself
+  const act = async (label: string, request: WriteRequest, confirmed?: () => void, filing = false): Promise<boolean> => {
     error = null;
+    lastRefusal = null;
     busy = true;
     try {
-      const out = await saveWrite(request);
+      const out = await saveWrite(request, confirmed);
       switch (out.kind) {
         case "preflight-failed":
           error = out.message;
           return false;
         case "refused":
+          lastRefusal = out.refusal.error;
           error = refusalText(out.refusal);
           if (out.refusal.error === "signed-out") session.set(null);
           return false;
@@ -137,6 +140,7 @@
     void act(
       "",
       (post) => post("/api/propose", { set: set.id, title: title.trim(), sections, changes: [], minorityFor: about.id, filingKey }),
+      undefined,
       true,
     );
   };
@@ -266,8 +270,10 @@
     mySignature={undefined}
     signable={false}
     {act}
+    lastRefusal={() => lastRefusal}
     {busy}
     blocked={$writeRecovery !== null}
+    bind:error
   />
 {/if}
 {#if step === "place"}

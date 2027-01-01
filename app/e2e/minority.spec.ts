@@ -54,7 +54,7 @@ test("a member declares a proposal the minority report for a decided one, with a
     .poll(() => sent.map((s) => [s.path, s.body]))
     .toContainEqual([
       "/api/proposal/5/minority-report",
-      { set: "birthday-party", action: "declare", for: "1", rev: expect.any(Number), note: "Except the proviso" },
+      { set: "birthday-party", action: "declare", for: "1", rev: expect.any(Number), note: "Except the proviso", seen: 0 },
     ]);
 });
 
@@ -123,7 +123,14 @@ test("find a minority report's decision by number or title among similar proposa
   await sheet.getByRole("button", { name: "Declare", exact: true }).press("Enter");
   await expect
     .poll(() => sent.map((s) => s.body))
-    .toContainEqual({ set: "birthday-party", action: "declare", for: "144", rev: expect.any(Number), note: "Keep this draft note." });
+    .toContainEqual({
+      set: "birthday-party",
+      action: "declare",
+      for: "144",
+      rev: expect.any(Number),
+      note: "Keep this draft note.",
+      seen: 0,
+    });
 });
 
 test("a declared report shows its signers with reservations, how many more it needs, and Add my name as the member's primary action", async ({
@@ -334,7 +341,7 @@ test("a proposal the committee cut can be declared a minority report on its own 
   await sheet.getByRole("button", { name: "Declare", exact: true }).click();
   await expect
     .poll(() => sent.map((s) => s.body))
-    .toContainEqual({ set: "birthday-party", action: "declare", for: "2", rev: expect.any(Number) });
+    .toContainEqual({ set: "birthday-party", action: "declare", for: "2", rev: expect.any(Number), seen: 0 });
   declared = true;
   await page.reload();
   const says = "Minority report: the signers ask that this proposal be adopted.";

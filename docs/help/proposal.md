@@ -46,11 +46,15 @@ When something needs putting right:
 
 Each of these, and **Close the vote**, asks for a reason, which stays in the history. **Correct the record** also asks where the right count is written down.
 
-Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote**, **Record as agreed wording**, **Change title**, **Change the Depends on line** (the chair, once it is decided), **Add outcome**, **Declare as minority report**, **Withdraw**, and **Restore**; if there is only one, it is a button of its own. For the author of an undecided proposal, **Edit** is in view and **Amend** is under **More**. On a phone or a narrow window, one main button stays at the foot of the screen and the rest are behind **⋯**.
+Under **Take part and read**, **More** holds the rarer actions you may take, such as **Set status**, **Record a placement vote**, **Record as agreed wording**, **Change title**, **Change the Depends on line** (the chair, once it is decided), **Add outcome**, **Goes with**, **Declare as minority report**, **Withdraw**, and **Restore**; if there is only one, it is a button of its own. For the author of an undecided proposal, **Edit** is in view and **Amend** is under **More**. On a phone or a narrow window, one main button stays at the foot of the screen and the rest are behind **⋯**.
 
 **Set status** on this page only marks where the proposal stands; it records no decision. The chair has it, and members do where the committee's settings allow. It appears only when there is another status to choose.
 
 The chair also has a **Competing versions** button when another open proposal changes the same place: it marks them as competing versions. A competing version is a separate proposal for the same place in the text. To change a proposal's wording, amend it. The page shows each one's wording under this proposal's.
+
+**Goes with** says that the committee takes proposals together. The author of either proposal or the chair sets it, also after a decision: choose **Goes with** (it may be under **More**) and pick the other one.
+A proposal is in one group at most, so tying two groups makes one, and everyone who will go together is named before you save. An amendment or a minority report goes with nothing, and competing versions cannot go together.
+Its author or the chair takes a proposal out with **Take #N out**. The app only says it: nothing is selected, blocked, decided, or reordered because of it.
 
 When recording a result, **Note** is for anything the record should keep: who moved it, conditions, or how it was discussed.
 **Ballot reference** is a number or name that identifies a vote taken outside a meeting, such as an email ballot's number.
@@ -77,6 +81,7 @@ If your open proposal gives no reason, **Add a reason** opens the editor at **Wh
 ## Minority reports and held-over items
 
 A minority report is an open proposal that members who disagree with a decision declare to answer it: on the proposal, choose **Declare as minority report** (it may be under **More**) and pick the decided proposal it answers.
+Declaring a proposal takes it out of what it goes with, and withdrawing the declaration does not put it back.
 To write one from the start, open the decided proposal, or Reports, and choose **Write a minority report**. Choose **Keep the text as it is** if you ask for no change.
 A proposal the committee decided against can be declared on its own decision: it then asks that the proposal be adopted, and it cannot be recommended while the declaration stands.
 You can declare a proposal someone else wrote; unless names are hidden, the sheet says who wrote it.

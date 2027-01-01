@@ -13,6 +13,7 @@ The committee's Report and Notice ignore your selection and are under **Reports*
 When nothing is selected, **Load recommended proposals** selects the proposals the committee has recommended so far.
 
 When you have selected only recommended proposals, and at least half of them, Combined names the ones left out; **Add them** selects them.
+Combined also says what a selected proposal names that is not selected: in its **Depends on** line, or because it **Goes with** it. **Add them** selects those that can be selected. Nothing is added until you press it.
 
 **Vote needed to adopt** stands above the list, with more than one label when the documents you change have different rules; open it for the articles and the rule for each.
 

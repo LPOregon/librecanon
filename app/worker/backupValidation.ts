@@ -5,6 +5,7 @@ import { branding, minorityRule, organization } from "../core/instanceSettings";
 import { isSafeName } from "../core/members";
 import { cycleArchiveOf, originText } from "../core/newTerm";
 import { IDEA_ID } from "../core/passageIdeas";
+import { MAX_TIED } from "../core/goesWith";
 import { REVISION_REASONS } from "../core/revisions";
 import { validateSetConfig } from "../core/setConfig";
 import { applySuggestion } from "../core/edit/suggestionTarget";
@@ -500,6 +501,19 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
         bad(where + " has an invalid filing key or body hash");
       if (row.passed_first !== null && (row.parent_id !== null || row.number === null || !configLine(row.passed_first, 200)))
         bad(where + " has an invalid passed_first");
+      // What goes with what (SPEC §5): only filed top-level proposals, two at least, never a declared report. Competing versions within
+      // one are looked for with the revision that names them.
+      if (row.group_id !== null) {
+        if (row.number === null || row.parent_id !== null) bad(where + " goes with others and is not a filed top-level proposal");
+        if (Number(row.group_id) < 1 || Number(row.group_id) > MAX_NUMBER) bad(where + " has an invalid group");
+        const [group, declared] = await related([
+          select("proposals", "set_id = ? AND group_id = ?", [set, row.group_id], "count(*) AS count"),
+          select("minorityReports", "set_id = ? AND proposal_id = ?", [set, row.id], "1"),
+        ]);
+        if (Number(group?.count) < 2) bad(where + " is in a group of one");
+        if (Number(group?.count) > MAX_TIED) bad(where + ` is in a group of more than ${MAX_TIED}`);
+        if (declared) bad(where + " is a minority report in a group");
+      }
       if (row.parent_id !== null && (!ancestry?.depth || Number(ancestry.depth) > MAX_CHAIN || ancestry.invalid !== 0))
         bad(where + " has an invalid parent or amendment depth");
       if (revisions?.count !== row.current_rev || revisions?.low !== 1 || revisions?.high !== row.current_rev)
@@ -549,7 +563,7 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       }
     } else if (name === "proposalRevisions") {
       // One indexed query covers every change in the row, including a base from a filed ancestor revision; another, every competing version.
-      const [owner, missing, wrong] = await related([
+      const [owner, missing, competing] = await related([
         proposalStmt,
         db
           .prepare(
@@ -576,10 +590,17 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
               "up(start, id) AS (SELECT id, id FROM named UNION SELECT ?2, ?2 UNION SELECT up.start, p.parent_id FROM " +
               table("proposals") +
               " p JOIN up ON p.id = up.id WHERE p.set_id = ?1 AND p.parent_id IS NOT NULL) " +
-              "SELECT 1 AS wrong FROM named n WHERE NOT EXISTS (SELECT 1 FROM " +
+              "SELECT 'absent' AS problem FROM named n WHERE NOT EXISTS (SELECT 1 FROM " +
               table("proposals") +
               " p WHERE p.set_id = ?1 AND p.id = n.id AND p.number IS NOT NULL) " +
-              "OR EXISTS (SELECT 1 FROM up WHERE (up.start = ?2 AND up.id = n.id) OR (up.start = n.id AND up.id = ?2)) LIMIT 1",
+              "OR EXISTS (SELECT 1 FROM up WHERE (up.start = ?2 AND up.id = n.id) OR (up.start = n.id AND up.id = ?2)) " +
+              // The current revision names one its proposal goes with.
+              "UNION ALL SELECT 'tied' FROM named n, " +
+              table("proposals") +
+              " me, " +
+              table("proposals") +
+              " mate WHERE me.set_id = ?1 AND me.id = ?2 AND me.current_rev = ?3 AND mate.set_id = ?1 AND mate.group_id = me.group_id " +
+              "AND mate.id = n.id AND mate.id <> me.id LIMIT 1",
           )
           .bind(set, proposalId, row.rev),
       ]);
@@ -587,7 +608,8 @@ export async function validateStep(db: D1, source: ArchiveSource, cursor: Valida
       named(row.editor_name, where + ".editor_name");
       if (!(REVISION_REASONS as readonly unknown[]).includes(row.reason)) bad(where + " has an unknown reason");
       checkBackupRevision(where, row, bad);
-      if (wrong) bad(where + " names a competing version that is not there, or that it amends or is amended by");
+      if (competing?.problem === "absent") bad(where + " names a competing version that is not there, or that it amends or is amended by");
+      if (competing?.problem === "tied") bad(where + " names a competing version that it goes with");
       if (owner && missing) bad(where + " has a baseSha absent from the adopted texts and ancestor revisions");
     } else if (name === "passageIdeas") {
       const range = parseRange({ docId: row.doc_id, sha: row.base_sha, start: row.start_line, end: row.end_line });

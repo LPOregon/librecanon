@@ -74,6 +74,7 @@ function createStaging(db: D1): D1Statement[] {
       [
         ["members", "id", "id", true],
         ["proposals", "number", "number", true],
+        ["proposals", "group", "set_id, group_id", false],
         ["proposals", "filing_key", "set_id, proposer_fingerprint, filing_key_hash", true],
         ["passageIdeas", "proposal", "set_id, proposal_id", true],
         ["statusEvents", "proposal", "set_id, proposal_id, id", false],

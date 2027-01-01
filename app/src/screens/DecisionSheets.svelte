@@ -1,16 +1,20 @@
 <script lang="ts">
-  // The sheets that write a status that decides nothing, a placement vote, a placement vote's corrected count, competing versions and a
-  // withdrawal on one proposal (SPEC §5); the committee's decision is recorded in NoteChair.svelte. The screen opens one by name through
+  // The sheets that write a status that decides nothing, a placement vote, a placement vote's corrected count, competing versions, what it
+  // goes with and a withdrawal on one proposal (SPEC §5); the committee's decision is recorded in NoteChair.svelte. The screen opens one by name through
   // the exports below and reads `isOpen()` for its one-gold-button rule (DESIGN §3); every write goes through the screen's `act`, so its
   // busy, error and recovery handling stay in one place.
   import { tick, untrack } from "svelte";
   import { loadRoster, refusalText, type Person, type WriteRequest } from "../../core/client";
   import { countOf, otherSide, rollTally, standingDecision, tallyWords } from "../../core/decision";
+  import { listed } from "../../core/edit/inline";
+  import { goesWithLine, lastTie, tiedTogether } from "../../core/goesWith";
   import { loadSuggestionActivity } from "../../core/passageClient";
+  import { conditionWords } from "../../core/passageMates";
+  import { tieOffer } from "../../core/proposalActions";
   import { markOwnActivity } from "../../core/proposalActivity";
-  import { goesWith, replacements, withdrawWarning } from "../../core/waiting";
+  import { replacements, withdrawWarning, withdrawnWith } from "../../core/waiting";
   import { session } from "../../core/session";
-  import { refreshSnapshot, writeRecovery } from "../../core/state";
+  import { refreshSnapshot, snapshot, writeRecovery } from "../../core/state";
   import { competingChoices, eligibleStatuses, parentIncludes } from "../../core/proposalView";
   import { countOk as countOkOf, countReason, noVotes as noVotesOf, voteCount as voteCountOf, dateProblem } from "../../core/voteForm";
   import type { Correction, Placement, SetSnapshot, SnapProposal, StatusEntry } from "../../core/snapshot";
@@ -221,11 +225,63 @@
       altRev = proposal.revision;
       const now = proposal.alternatives.map((id) => `#${id}`).join(", ") || "none";
       altProblem = `Someone changed #${proposal.id} since you opened this. Your ticks are kept. Recorded now: ${now}. Check your ticks, then save again.`;
-    } else altProblem = error;
+    } else {
+      altProblem = error;
+      // The page shows what it goes with now; the tick stays, to be taken out.
+      if (lastRefusal() === "goes-with" && !(await reread())) altProblem = error;
+    }
     if (!altOpen) return; // closed meanwhile: the page keeps the refusal
     error = null;
     await tick();
     altNote?.focus();
+  };
+  // "Goes with" (SPEC §5): one proposal tied to this one, or this one taken out of its group.
+  let tieOpen = $state(false);
+  let tieWith = $state("");
+  let tieProblem = $state<string | null>(null);
+  let tieSaving = $state(false); // until a refusal has been read out, as with the competing versions
+  let tieNote = $state<HTMLElement>();
+  const tie = $derived(
+    tieOpen && $snapshot ? tieOffer($snapshot, set, proposal, $session) : { leave: false, choices: [] as SnapProposal[] },
+  );
+  /** The one chosen, while it can still be tied. */
+  const tieChoice = $derived(tie.choices.find((q) => q.id === tieWith));
+  // Two groups become one: everybody who will be in it is named before it is sent.
+  const tieAll = $derived(tieChoice ? tiedTogether(set, proposal, tieChoice) : []);
+  export const openTie = () => {
+    tieWith = "";
+    tieProblem = null;
+    tieOpen = true;
+  };
+  /** Takes this proposal out of its group, or ties `add` to it. `seen` is the newest change of either that the sheet was drawn from. */
+  const sendTie = async (add?: SnapProposal) => {
+    const { id, number } = proposal;
+    const body = add
+      ? { set: set.id, add: add.id, seen: Math.max(lastTie(proposal), lastTie(add)) }
+      : { set: set.id, remove: true, seen: lastTie(proposal) };
+    tieProblem = null;
+    tieSaving = true;
+    try {
+      const saved = await act(
+        add ? "Goes with saved." : `#${id} taken out.`,
+        (post) => post(`/api/proposal/${number}/goes-with`, body),
+        () => (tieOpen = false), // before the record is read again, or the sheet would redraw around its own change
+      );
+      if (saved || $writeRecovery !== null) tieOpen = false;
+      else if (lastRefusal() === "tie-changed") await reread(); // the sheet stays, and is drawn from what stands now
+      await tick();
+      if (!tieOpen) {
+        // The button that opened this can leave with the redraw.
+        if (document.activeElement === document.body) document.querySelector<HTMLElement>("main")?.focus();
+        return;
+      }
+      tieProblem = error;
+      error = null;
+      await tick();
+      tieNote?.focus();
+    } finally {
+      tieSaving = false;
+    }
   };
   let statusOpen = $state(false);
   let withdrawOpen = $state(false);
@@ -233,7 +289,7 @@
   let wdRev = 0; // the revision the person was looking at when the sheet opened
   let wdKept: "withdraw" | "restore" | null = null; // a refused sheet's reason is there again when the same sheet is reopened
   let wdNote = $state(""); // why someone other than the author acts on their draft
-  const wdTakes = $derived(withdrawOpen && wdAction === "withdraw" ? goesWith(set, proposal) : []);
+  const wdTakes = $derived(withdrawOpen && wdAction === "withdraw" ? withdrawnWith(set, proposal) : []);
   let wdReplacedBy = $state(""); // kept with the reason
   const wdReplacements = $derived(withdrawOpen && wdAction === "withdraw" ? replacements(set, proposal) : []);
   /** The one chosen, while it can still be named. */
@@ -247,7 +303,7 @@
     try {
       const rows = await loadSuggestionActivity(
         setId,
-        [number, ...goesWith(set, proposal).map((c) => c.number)],
+        [number, ...withdrawnWith(set, proposal).map((c) => c.number)],
         AbortSignal.timeout(15000),
       );
       if (rows) count = [...rows.values()].flat().filter((s) => s.open).length;
@@ -364,7 +420,7 @@
   };
 
   /** True while any sheet this component owns is open (the screen reads it for its one gold button). */
-  export const isOpen = () => statusOpen || withdrawOpen || altOpen || placeOpen || correctOpen;
+  export const isOpen = () => statusOpen || withdrawOpen || altOpen || tieOpen || placeOpen || correctOpen;
   export const openWithdraw = (action: "withdraw" | "restore") => {
     wdAction = action;
     if (wdKept !== action) wdNote = wdReplacedBy = "";
@@ -716,4 +772,52 @@
   <button type="button" class="btn is-primary" disabled={busy || blocked || altSaving} onclick={() => void submitAlternatives()}>
     Save
   </button>
+{/snippet}
+<Sheet bind:open={tieOpen} title="Goes with" footer={tieFooter}>
+  {#if tieProblem}<p class="notice" role="alert" tabindex="-1" bind:this={tieNote}>{tieProblem}</p>{/if}
+  <div class="fields">
+    {#if tie.leave}
+      <p>#{proposal.id} goes with {conditionWords(set, goesWithLine(proposal))}.</p>
+      <div>
+        <button
+          type="button"
+          class="btn"
+          title="The others stay together. Where there are only two, neither goes with anything afterwards."
+          disabled={busy || blocked || tieSaving}
+          onclick={() => void sendTie()}
+        >
+          Take #{proposal.id} out
+        </button>
+      </div>
+    {/if}
+    {#if tie.choices.length}
+      <ChoicePicker
+        label={`#${proposal.id} ${proposal.goesWith ? "also " : ""}goes with`}
+        searchLabel="Find a proposal"
+        placeholder="Choose a proposal"
+        value={tieChoice?.id ?? null}
+        options={tie.choices.map((q) => ({ value: q.id, label: `#${q.id} ${q.title}`, detail: q.author }))}
+        onChoose={(id) => (tieWith = id)}
+      />
+    {:else if !tie.leave}
+      <p class="help is-state">Nothing can be changed here now.</p>
+    {/if}
+    <div role="status">
+      {#if tieAll.length > 2}<p class="help is-state">{listed(tieAll.map((q) => q.id))} will go together.</p>{/if}
+    </div>
+  </div>
+</Sheet>
+{#snippet tieFooter()}
+  <button type="button" class="btn is-plain" onclick={() => (tieOpen = false)}>Cancel</button>
+  {#if tie.choices.length}
+    <button
+      type="button"
+      class="btn is-primary"
+      title="The app only says it: no selection, status or order follows."
+      disabled={busy || blocked || tieSaving || !tieChoice}
+      onclick={() => void sendTie(tieChoice)}
+    >
+      Save
+    </button>
+  {/if}
 {/snippet}

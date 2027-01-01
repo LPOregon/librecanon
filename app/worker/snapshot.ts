@@ -51,7 +51,7 @@ const QUERIES = [
   "SELECT visibility, easter_eggs, organization_json, branding_json, minority_report_json, data_version FROM instance_settings WHERE id = 1",
   "SELECT id, config_json FROM sets ORDER BY sort_order, id",
   "SELECT set_id, id, text, sha, previous_sha FROM documents ORDER BY set_id, sort_order, id",
-  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${WORDING_FROM} AS wording_from, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
+  `SELECT p.set_id, p.id, p.number, p.cycle, p.parent_id, p.proposer_name, p.status_id, p.state, p.lock_state, p.current_rev, p.passed_first, p.group_id, p.updated_at, r.title, r.sections_json, r.blanks_json, r.alternatives_json, r.condition_text, r.origin_text, r.report_number, r.changes_json, ${WORDING_REV} AS wording_rev, ${WORDING_FROM} AS wording_from, ${REVISED_AT} AS revised_at, ${RESTATED_AT} AS restated_at FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.number IS NOT NULL ORDER BY p.number`,
   `SELECT id, set_id, proposal_id, author_name, CASE WHEN ${SERVED} THEN quote END AS quote, CASE WHEN ${SERVED} THEN body ELSE '' END AS body, reply_to, withdrawn_at, created_at FROM comments WHERE committee_only = 0 ORDER BY created_at, id`,
   "SELECT id, set_id, proposal_id, status_id, event_kind, recorder_name, recorded_date, created_at, note, ballot, tally_json, roll_json, without_objection, consensus, as_amended, reconsiders_event_id, bound_rev, from_rev, target_event_id, placement, carried, question, held_to, group_event_id FROM status_events ORDER BY id",
   "SELECT set_id, slug, title, designation, published_by_name, published_at FROM editions ORDER BY published_at, slug",
@@ -311,6 +311,8 @@ type EntryParts = {
   fromWordings?: Map<Row, Wording | undefined>;
   /** For an event recorded with others: its group, and the other proposals in the order recorded. */
   together?: (event: Row) => StatusEntry["together"];
+  /** The ids of what it goes with, in number order (SPEC §5). */
+  goesWith?: string[];
   rationales?: Row[];
   minority?: SnapProposal["minorityReport"];
   comments?: Row[];
@@ -346,7 +348,9 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
       .map((e) => considerationEntry(e, parts.wordings?.get(e), parts.fromWordings?.get(e))),
     stateHistory: entries
       .filter((e) =>
-        ["withdraw", "restore", "fold", "cycle-closed", "held-over", "hold-undone", "assigned", "outcome"].includes(s(e["event_kind"])),
+        ["withdraw", "restore", "fold", "cycle-closed", "held-over", "hold-undone", "assigned", "outcome", "goes-with"].includes(
+          s(e["event_kind"]),
+        ),
       )
       .map(stateEvent),
     ...(placements.length > 0 && {
@@ -376,6 +380,7 @@ export function proposalEntry(p: Row, parts: EntryParts): SnapProposal {
     depth: parts.depth,
     alternatives: json(p["alternatives_json"]) as string[],
     ...opt(p["condition_text"], (condition) => ({ condition })),
+    ...(parts.goesWith?.length && { goesWith: parts.goesWith }),
     locked: p["lock_state"] !== "draft",
     blanks: json(p["blanks_json"]) as SnapProposal["blanks"],
     body: (json(p["sections_json"]) as Array<{ heading: string; text: string }>).map(({ heading, text }) => ({
@@ -446,6 +451,13 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
     const current = docsBySet.get(setId)?.find((d) => s(d["id"]) === docId && s(d["sha"]) === sha);
     return oldAdopted.get(`${setId}/${docId}/${sha}`) ?? (current ? s(current["text"]) : undefined);
   };
+  // In number order, as `proposals` is read.
+  const groups = new Map<string, string[]>();
+  for (const p of proposals) {
+    if (p["group_id"] == null) continue;
+    const key = `${s(p["set_id"])}/${s(p["group_id"])}`;
+    groups.set(key, [...(groups.get(key) ?? []), s(p["id"])]);
+  }
   const depthOf = (setId: string, p: Row): number => {
     let d = 0;
     for (let id = p["parent_id"]; id != null && d < 100; d++) id = byId.get(`${setId}/${s(id)}`)?.["parent_id"];
@@ -520,6 +532,7 @@ export async function assembleSnapshot(db: D1, opts: { now?: () => string } = {}
               const others = groupsBy.get(first)!.filter((x) => x !== e);
               return { group: first, with: others.map((x) => s(x["proposal_id"])) };
             },
+            goesWith: p["group_id"] == null ? [] : groups.get(`${setId}/${s(p["group_id"])}`)!.filter((id) => id !== s(p["id"])),
             rationales: rationalesBy.get(key),
             minority: reportBy.has(key) ? minorityOf(reportBy.get(key)!, signersBy.get(key) ?? []) : undefined,
             comments: commentsBy.get(key),

@@ -454,3 +454,10 @@ it("says above the wording which other proposal's Depends on line names this one
   const head = html.slice(0, html.indexOf('id="proposal-wording"'));
   expect(text(head)).toMatch(/Named in #3 ’s Depends on line: #2 \(still to decide\) needs this/);
 });
+
+it("says under the title what the proposal goes with, and where each of those stands (SPEC §5)", () => {
+  const html = page((set) => {
+    set.proposals.find((p) => p.id === "2")!.goesWith = ["6", "7"];
+  }, "2");
+  expect(text(html.slice(0, html.indexOf('id="proposal-wording"')))).toMatch(/Goes with #6 \(still to decide\) and #7 \(still to decide\)/);
+});

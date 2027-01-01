@@ -196,3 +196,35 @@ it("writes the plural of the document's own heading word (F5-7)", () => {
   );
   expect(html).toContain("Citations to policies that renumber");
 });
+
+it("says what a selected proposal names that is not selected, and calls that Combined, not cleanly (SPEC §8)", () => {
+  expect(chip(page(() => {}, ["2"]))).toBe("Combined cleanly");
+  const named = page((at) => (at("2").condition = "With #6 and #7."), ["2"]);
+  expect(chip(named)).toBe("Combined");
+  expect(words(named)).toContain("#2’s Depends on line names #6 (still to decide) and #7 (still to decide), which are not selected.");
+  expect(words(named)).toContain("Add them");
+  const goes = page(
+    (at) => {
+      at("2").goesWith = ["6"];
+      at("6").goesWith = ["2"];
+    },
+    ["2"],
+  );
+  expect(chip(goes)).toBe("Combined");
+  expect(words(goes)).toContain("#2 goes with #6 (still to decide), which is not selected.");
+  expect(words(goes)).toContain("Add it");
+  // Said at every selected row too.
+  expect(goes).toContain('title="Goes with #6 (still to decide)"');
+});
+
+it("offers nothing to add where what is named cannot be selected", () => {
+  const html = page(
+    (at) => {
+      at("2").condition = "Only with #6.";
+      cutIt(at("6"));
+    },
+    ["2"],
+  );
+  expect(words(html)).toContain("names #6 (not recommended), which is not selected.");
+  expect(words(html)).not.toMatch(/Add (it|them)/);
+});

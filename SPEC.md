@@ -541,9 +541,9 @@ statuses:
 Recording a status or procedural event appends a row to the D1 `status_events` table. It holds:
 
 - `event_kind`: `'status'`, `'consider'`, `'return_to_drafting'`, `'agree'`, `'withdraw'`, `'restore'`,
-  `'fold'`, `'cycle-closed'`, `'placement'`, `'correction'`, `'held-over'`, `'hold-undone'`, `'assigned'` or
+  `'fold'`, `'cycle-closed'`, `'placement'`, `'correction'`, `'held-over'`, `'hold-undone'`, `'assigned'`,
   `'outcome'` (an outcome added or put right after the close, §19: `target_event_id` is the close, `note` the
-  outcome). The list is `EVENT_KINDS` (`core/deriveState.ts`; §7, Closed lists);
+  outcome) or `'goes-with'` (what the proposal goes with changed, Relationships below: `note` says with whom it is now). The list is `EVENT_KINDS` (`core/deriveState.ts`; §7, Closed lists);
 - `recorder_fingerprint` (server-side), attested `recorder_name`, `recorded_date`, `status_id`, optional
   `note` and `ballot`;
 - `tally_json` (`{ yes, no, abstain }`), `roll_json` (array of `{ member, vote }` where `vote` is `yes | no |
@@ -558,7 +558,7 @@ The rows in order produce these histories:
 |---|---|
 | `statusHistory` | `status` |
 | `considerationHistory` | `consider` begins, `agree` records agreed wording, `return_to_drafting` releases. The row's `note` is a release's `authorization`, an agreement's note, or a consideration's note (required when it reopens a decided level above) |
-| `stateHistory` | `withdraw`, `restore`, `fold`, `cycle-closed`, `assigned`, `held-over` (`held_to` as `to`) and `hold-undone` (`target_event_id`, the hold it takes back, as `undoes`) |
+| `stateHistory` | `withdraw`, `restore`, `fold`, `cycle-closed`, `assigned`, `outcome`, `goes-with`, `held-over` (`held_to` as `to`) and `hold-undone` (`target_event_id`, the hold it takes back, as `undoes`) |
 | `placementHistory` | `placement`, with `target_event_id` the decision it concerns, `placement`, `carried` and `question` |
 | each entry's `corrections` | `correction`, attached to the event `target_event_id` names; `note` is the reason and `ballot` the source |
 
@@ -1011,7 +1011,7 @@ links back to the text, where the bar is.
     - `POST /api/status-group {set, items: [{number, expectedRev, last}], status, date?, note?, tally? |
       withoutObjection | consensus}`, 2 to 40 items, the chair only. One transaction: each proposal gets its own
       event, and the others name the first (`group_event_id`). `last` is the newest event the page shows on the
-      item. If anything was recorded on one since (a result, a hold, a vote closed), or it was reworded or had
+      item, a change of what it goes with apart. If anything else was recorded on one since (a result, a hold, a vote closed), or it was reworded or had
       an amendment's vote opened, nothing is recorded (`409 group-changed`, `problems` the ids):
       “Nothing was recorded: #7 changed since the list was read.”
     - The bar stays on its item when that was not ticked; otherwise, and when it had none, it stands on the first
@@ -1135,7 +1135,7 @@ links back to the text, where the bar is.
 
 With a roster (D1 `members` / `member_roles`, §10), minority reports are made in the app through `POST
 /api/proposal/<number>/minority-report {set, action: "declare" | "undeclare" | "sign" | "unsign", for?, rev?,
-note?, was?}`:
+note?, was?, seen?}`:
 
 - **Declare** (`for`: the id of the proposal answered; `rev`: the revision the declarer read; optional
   `note`): any `member` or `chair` of the set declares an existing open top-level proposal (anyone's: a losing
@@ -1143,12 +1143,14 @@ note?, was?}`:
   the minority report for a top-level proposal of the same set with a standing decision, and is its first
   signer. That proposal may be itself: where the committee decided against it, its signers ask that it be
   adopted. A proposal is the minority report for one proposal at most; a proposal may be answered by several
-  (51:71). A minority report never answers, and is never answered by, another.
+  (51:71). A minority report never answers, and is never answered by, another. One that goes with others leaves its
+  group in the same write (Relationships, Goes with; `seen`, 0 when left out, is read only then).
   - Refused `409` `already-declared`, `not-open`, `bad-substitute` (an amendment), `stale-report` (a different
     revision), `bad-target` (an amendment, withdrawn or closed, itself a minority report, or not in the set),
     `already-answered` (a minority report already answers this proposal, withdrawn ones included),
     `not-decided`, `in-package` (the proposal has a package status, checked in the batch guard), or
-    `not-permitted` (the effective rule, the set's over the instance's, bars them).
+    `not-permitted` (the effective rule, the set's over the instance's, bars them), or `tie-changed` (the group is not
+    the one the sheet named).
   - The reverse is refused too: recording a package status on a declared minority report is `409
     minority-report` (undeclare first), and a config import or restore cannot put a declared proposal in a
     package status.
@@ -1310,7 +1312,8 @@ note?, was?}`:
     on an open, undecided item that is not a declared minority report (`POST /api/proposal/<n>/alternatives
     {set, expectedRev, alternatives}`, the proposal page's Competing versions). The chair's tick list offers
     only open proposals that change the same place (the same heading unit, an addition at the same point, or a
-    hard conflict) and those already ticked, and the button is absent when there are none.
+    hard conflict) and those already ticked, none it goes with (below; naming one is `409 goes-with`), and the button is
+    absent when there are none.
   - **Not a wording revision.** The chair's change appends a revision, reason `relate`, that copies the current
     one with only `alternatives_json` changed. An open wording suggestion, a decision or consideration sheet, or
     an agreed-wording sheet opened on the revision before it is still current, since only `relate`, `title` or
@@ -1372,6 +1375,34 @@ note?, was?}`:
     as it stood when published. The named proposal's page lists the reverse beside its conflicts (“Named in #12’s
     Depends on line: Only if #9 (still to decide) passes.”; once #12 is settled, “Named in #12’s Depends on line (#12
     is not recommended): …”), leaving out withdrawn proposals, and closed ones unless both closed in the same cycle.
+- **Goes with.** Proposals the committee takes together ("the definition, with the officers change") are one group:
+  those of a set with the same `proposals.group_id`. A proposal is in one group at most, so every one of them names
+  the same others and the two ends cannot disagree. The app says it and evaluates nothing: nothing is selected,
+  blocked, ordered or decided because of it. A group holds 2 to 20 filed top-level proposals, withdrawn ones counted.
+  - **Who sets it.** `POST /api/proposal/<n>/goes-with {set, add: id, seen}` ties two: the author of either, or the
+    chair. `{set, remove: true, seen}` takes `<n>` out: its author or the chair. Both work after a decision too.
+    Tying one that is in a group joins that group, and two groups become one: the page's **Goes with** sheet names
+    everyone who will be together before it is sent. A group left with one member ends.
+  - **`seen`** is the newest `goes-with` event the sender's page showed on either proposal (0 for none). Every change
+    writes one on each proposal whose group changed, so a newer one means the groups are not those that were shown:
+    `409 tie-changed`. The state asked for already holding writes nothing and answers as a save does, whatever `seen`
+    is (a resend after a lost answer). It is no revision: an edit, a suggestion or a decision form open on any of
+    them stays current.
+  - **Refused.** `409 bad-tie` for an amendment (it goes with its parent already), a declared minority report or one
+    that is withdrawn or closed; `409 competing-tie` where two of the group would be competing versions of each
+    other, declared on either side; `409 group-full` over 20; `409 closed` once any of them closed with its cycle.
+    A competing version named within the group later, by the chair or in the author's edit, is refused
+    `409 goes-with` until one of the two is taken out.
+  - **A minority report leaves its group.** Declaring a member one (below) takes it out in the same write, with the same history
+    entries: the report is the minority's, and whoever may declare it needs no one else's leave to untie it. The sheet says
+    so first: "Declaring takes #P out of its group: it will no longer go with #4 and #7." `declare` sends `seen` too, and
+    a group changed since is `409 tie-changed`. Undeclaring puts nothing back: the author or the chair ties it again.
+  - **What keeps it.** Withdrawing and restoring leave it as it is, and a withdrawn one can be taken out. A new term
+    gives those carried together a group of their own (§19).
+  - **Where it is said.** "Goes with #L (recommended)", each with where it stands as on a Depends on line, wherever
+    that line is printed: the Proposals list and its packet, the proposal page, the note on the Text screen, Combined,
+    the Report, the Notice, editions and the interim record. The history says "Goes with changed" with who changed
+    it, when, and whom it is with now.
 - **Report order.** The order in which the package is presented and considered is the committee's to set, by
   hand: `report_order: ["4", "7", "2"]` in the set's configuration. Nothing is ordered automatically by size
   or kind. Package proposals not listed follow the listed ones by number, which is also the order when the
@@ -1812,7 +1843,7 @@ type Snapshot = {
       status: string;                  // proposals.status_id: the write endpoints keep it equal to the §5 derivation (one pure function in core/; restore and seed re-check it)
       statusHistory: StatusEntry[];    // oldest first; proposals and amendments alike (§5)
       considerationHistory: ConsiderationEntry[];  // oldest first; formal wording and releases (§5)
-      stateHistory: Array<{ id: string; event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned"; by: string; date: string; recordedAt?: string /* cycle-closed only */; note?: string; to?: string /* held-over: the later date */; undoes?: string /* hold-undone: the id of the hold-over taken back */ }>;  // oldest first; kept out of statusHistory (§5)
+      stateHistory: Array<{ id: string; event: "withdraw" | "restore" | "fold" | "cycle-closed" | "held-over" | "hold-undone" | "assigned" | "outcome" | "goes-with"; by: string; date: string; recordedAt?: string /* cycle-closed only */; note?: string; to?: string /* held-over: the later date */; undoes?: string /* hold-undone: the id of the hold-over taken back */ }>;  // oldest first; kept out of statusHistory (§5)
       placementHistory?: PlacementEntry[];  // oldest first, only when there is one: placement votes on its recommendations (§5)
       rationales?: AcceptedRationale[];  // oldest first, only when there is one: report rationales accepted after the vote (§5); never a pending one or a submitter
       reportNumber?: string;           // an import/seed field (§5)
@@ -1827,6 +1858,7 @@ type Snapshot = {
       restatedAt?: string;             // created_at of the newest rebase revision since the wording last changed (§5); absent if none
       parentId?: string; depth: number; alternatives: string[];
       condition?: string;   // displayed, never evaluated (§5 Relationships)
+      goesWith?: string[];  // the ids of the others in its group, by number (§5 Goes with); never the group's number
       locked: boolean;      // under formal consideration or decided: no ordinary author edit/withdraw (§5)
       blanks: Record<string, { label: string; candidates: string[] }>;
       body: Array<{ heading: string; text: string }>;   // as written; config.template gives roles
@@ -1972,12 +2004,14 @@ allows NULL), so a writer or restore cannot store text no reader can parse; `sna
    (`'chair' | 'member' | 'alternate' | 'nonvoting'`, §10).
 7. **`proposals`**: `PRIMARY KEY (set_id, id)`, `number INTEGER UNIQUE`, `filed_rev INTEGER DEFAULT 1`,
    `cycle`, `parent_id`, `proposer_fingerprint`, `proposer_name`, `status_id`, `state`, `lock_state`
-   (`'draft' | 'considering' | 'decided'`), `current_rev`, `passed_first`, `filing_key_hash` and
+   (`'draft' | 'considering' | 'decided'`), `current_rev`, `passed_first`, `group_id`, `filing_key_hash` and
    `filing_body_hash` (both or neither; Filing keys, below), `created_at`, `updated_at`.
    - `state TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'withdrawn', 'cycle-closed', 'folded'))`.
      `Snapshot` shows `'cycle-closed'` as `state: "closed"` and `'folded'` as `state: "closed", folded: true`.
    - `passed_first` is NULL, or the cycle whose convention passed a top-level filed proposal New term carried
      (`passedFirst` in `Snapshot` and frozen editions; §5, §19).
+   - `group_id` is NULL, or the number the filed top-level proposals of a set that go together share (§5 Goes
+     with). It means nothing else and never leaves the Worker but in a backup.
    - `(set_id, id, current_rev)` is a deferred foreign key to `proposal_revisions`: a proposal and its
      revision are inserted in one batch, and the commit fails if `current_rev` names no revision.
    - Preparatory rows have a reserved storage ID and null `number` and `filed_rev`. Filing assigns the usual
@@ -2138,7 +2172,7 @@ endpoints are:
 
 - `/api/propose`, and under `/api/proposal/<number>/`: `edit`, `title`, `condition`, `agree`, `placement`,
   `correction`, `rationale`, `rationale/accept`, `rationale/decline`, `rebase`, `fold`, `withdraw`, `assign`,
-  `hold-over`, `hold-over/undo`, `alternatives` and `minority-report`;
+  `hold-over`, `hold-over/undo`, `alternatives`, `goes-with` and `minority-report`;
 - `/api/comment` (and `/withdraw`), `/api/passage-ideas`, `/api/wording-suggestions` and their action routes;
 - `/api/status`, `/api/status-group` and its undo, `/api/report-order`, `/api/meeting-order`, `/api/editions`,
   `/api/members`, and the admin mutations.
@@ -2282,6 +2316,8 @@ Rules for every write:
   - A `group_event_id` is on a decision of a top-level proposal only, and names an earlier decision, on another
     proposal and fewer than 40 events back, that names none and has the same set, status, date, manner and
     count. No proposal is in one group twice.
+  - A `group_id` is on 2 to 20 filed top-level proposals of a set, none of them a declared minority report and no two
+    competing versions of each other.
   - An admin log row has a UUID, a time no more than a day ahead of the restore, a listed action, positive ids
     and roster names, a set id of at most 40 characters, and a `detail` of one line of at most 210 (UTF-16
     units). The archive's `exportedAt` is a moment, since the restore's log row repeats it.
@@ -2399,7 +2435,13 @@ and each screen's content; where the two disagree on appearance, DESIGN.md wins.
 Combined carries a short, persistent explanation: selecting proposals and blank candidates explores
 possible wording, not votes, recommendations or changes to adopted text. "Combined cleanly" means
 no blocking text conflict, not substantive compatibility or procedural admissibility; when the selection
-holds declared alternatives it reads just "Combined", since choosing between those is the point (#148).
+holds declared alternatives it reads just "Combined", since choosing between those is the point (#148). So it does
+while a selected proposal names others that are not selected. Combined then says which: "#P’s Depends on line names
+#N (recommended) and #O (still to decide), which are not selected." and "#P goes with #Q (still to decide), which is not
+selected." A parent an amendment pulls in counts as selected, and an amendment whose words its parent holds is in its
+parent. **Add them** selects those that can be, without one that competes, itself or through what it amends,
+with what is selected or what else could be added; it is absent
+when none can, and in a glance, which leaves the held selection alone. Nothing is selected by itself.
 Use quiet context text, not another warning panel; existing navigation and workflows stay.
 
 **Focus.** A screen opened by following a link starts at its top, and after any in-app navigation to another
@@ -2459,6 +2501,7 @@ one not on the list), forgets that selection and the Proposals list's search and
      | **Held over** | What Reports lists under “Held over”: held to a later day and still undecided. |
      | **Updated** | Changed since this browser last saw them (opened, or as they stood at its first visit): every row that carries the "Updated" mark (§9), a withdrawn one included. Opening a row clears its mark, so it has left the view on return. |
      | **Not yet taken up** | Open proposals still in drafting that have suggested wording nobody has taken up (accepted, dismissed, withdrawn or offered as an amendment). |
+     | **Goes with** | Proposals that go together (§5), each group under a heading of its own. Drawn only where there is a group. |
      | **Withdrawn** | Withdrawn proposals. |
 
      **Not yet taken up** is only for people with a role in the set. It comes from the same private activity read
@@ -2466,7 +2509,7 @@ one not on the list), forgets that selection and the Proposals list's search and
      everyone else. The activity read carries an `open` flag per suggestion for this, behind the same role check
      and adding nothing a role holder cannot already read.
    - **Search.** The search box says what it finds (a person only where names are shown). It
-     looks in the id, title, person, reasons, proposed wording and Depends on line. It selects its text
+     looks in the id, title, person, reasons, proposed wording, Depends on line and what it goes with. It selects its text
      when it takes focus, so typing replaces the last search. A number
      typed in full (`#4.1` or `4.1`) finds that proposal and its amendments, not every title or wording that
      contains it. When a search narrowed by a filter or an article finds nothing, **Search all proposals** drops
@@ -2626,6 +2669,7 @@ one not on the list), forgets that selection and the Proposals list's search and
      Amend, on an amendment too;
    - **Update** or **Update to the current text**, on a proposal on an earlier text, for those who may (§5);
    - the chair's **Competing versions**, when there is something to tick (§5);
+   - **Goes with**, for the chair and for the author of either proposal (§5);
    - **Add my name**, on a minority report the person has not signed, where it is the gold button.
 
    One **More** button holds the rest the person may do; a single such action is its own button, not a menu of one
@@ -6176,6 +6220,7 @@ Each proposal in the package shows:
   2024 report", §5) and its "Depends on" line if any, with where each proposal it names stood at publication ("#9
   (recommended)"), frozen with the item, and beside it the line as typed where the two differ (`conditionTyped`;
   the interim record says where each stands at the download);
+- what it goes with (§5): the ids, and for one the edition leaves out where it stood at publication (`goesWith`);
 - the template sections and proviso;
 - three texts: current wording, how it will read if adopted, and the proposed amendment, one set per changed
   paragraph however many edits it has. A sentence added to a paragraph prints with the whole paragraph; only an
@@ -6466,7 +6511,8 @@ ahead, and the dialog renews it when the record is reviewed again.
   and downloads, a permanent link, and an automatic plain-English changelog against the previous edition of its
   year, naming each item by its letter and title: proposals added to or dropped from the package, status changes,
   a changed "Depends on" line (the lines are compared as typed, so where a proposal it names now stands is no
-  change to the item, though the publish dialog lists it: "its Depends on line now reads …"), items newly held
+  change to the item, though the publish dialog lists it: "its Depends on line now reads …"), a change of what it goes
+  with (the ids alone are compared), items newly held
   over or not recommended, ones that left either list or were held over to a new date, "#4.2 revised" (text
   changed), renumbered (report number changed), front matter edited. An older edition's page says “A later edition
   exists” with a link.
@@ -6642,6 +6688,8 @@ at once by Update all (§5), without a press. A run that meets the limit on writ
      changed to the copy's id. Any other `#<id>` stays as typed and still names the closed cycle's proposal, and an
      unfiled idea's line is not touched: it is its author's to edit. A renumbered line may pass 200 characters,
      and its author then shortens it at their next edit.
+   - **What it goes with** (§5): those of a group that are carried at the same close go together again, in a group of
+     their own. One carried without the others goes with nothing, and the closed ones keep theirs.
    - **Why a new one.** The old proposal is closed, so each decision stays bound to the wording it decided; the new
      one is brought onto the new text with Update (§5) like any proposal that is behind.
 
@@ -7273,6 +7321,9 @@ is deleted when loaded, discarded or swept.
   credentials, tokens, the fingerprint key and raw member addresses must never appear in history. Only a
   tested `main` push can deploy the sandbox; no workflow deploys anything else, and an organization's instance
   is deployed from its own account, never by the engine repository.
+- **What goes together** (§5) is served with the proposals themselves, by their ids, at every visibility: it says
+  nothing of a person. Its history entries hold ids only, so `redacted` keeps their notes and hides who made the change.
+  An unfiled idea's id is refused as malformed whether or not there is such an idea, so the route confirms none.
 - Public and redacted visibility open the snapshot, version and edition read routes. Session, writes, roster
   administration and the Admin export retain their own gates. Redaction projects allowed fields server-side for
   both snapshots and editions; documents and prose may still identify people. Public attribution does not

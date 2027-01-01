@@ -433,12 +433,14 @@ export function withdrawalLine(p: SnapProposal): string {
 }
 
 /** What withdrawing this proposal takes with it (worker/lifecycle.ts): every open amendment below it that is not before a vote or decided. */
-export const goesWith = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
-  set.proposals.filter((c) => c.parentId === p.id).flatMap((c) => [...(c.state === "open" && !c.locked ? [c] : []), ...goesWith(set, c)]);
+export const withdrawnWith = (set: SetSnapshot, p: SnapProposal): SnapProposal[] =>
+  set.proposals
+    .filter((c) => c.parentId === p.id)
+    .flatMap((c) => [...(c.state === "open" && !c.locked ? [c] : []), ...withdrawnWith(set, c)]);
 
 /** What may be named as the replacement when `p` is withdrawn (SPEC §5): open proposals, and an amendment's siblings, that do not go with it. */
 export function replacements(set: SetSnapshot, p: SnapProposal): SnapProposal[] {
-  const going = new Set(goesWith(set, p).map((c) => c.id));
+  const going = new Set(withdrawnWith(set, p).map((c) => c.id));
   return set.proposals.filter(
     (q) => q.state === "open" && q.id !== p.id && (q.parentId === undefined || q.parentId === p.parentId) && !going.has(q.id),
   );

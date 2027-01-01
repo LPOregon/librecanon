@@ -34,6 +34,7 @@ Each proposal it names is a link.
 These are drafts from the current record, not a published edition.
 A printed copy leaves out the lines about what is left to do, and prints each change in the Notice once.
 They use only wording that is up to date with the current text. Each entry shows the voted wording, its explanation, and the number of any minority report that answers it; the minority reports follow the entries in their own section.
+An entry also says what its proposal **Goes with**, in the interim record and in editions too. An edition says where one it leaves out stood when it was published.
 The chair or an admin can update all the recommended proposals with **Update all recommended proposals** (minority reports, open votes, and amendments whose parent cannot be updated are left as they are).
 
 **Fields needed for publication** lists recommendations still missing a required heading. Each links to that proposal's **Report explanation**, where its author or the chair can write the missing reasons after the vote. The list is shown to the chair, who publishes; everyone else sees the draft itself.

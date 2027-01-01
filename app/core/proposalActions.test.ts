@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { authorless, offersOn, recordable, recordWaitsWords, type Offered } from "./proposalActions";
+import { authorless, offersOn, recordable, recordWaitsWords, tieOffer, type Offered } from "./proposalActions";
 import type { Session } from "./session";
 import type { SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 
@@ -173,4 +173,34 @@ it("calls no declared report, closed proposal or unread record authorless", () =
   expect(authorless(p({}), null)).toBe(false);
   expect(authorless(p({ minorityReport: report }), { proposer: null })).toBe(false);
   expect(authorless(p({ state: "closed" }), { proposer: null })).toBe(false);
+});
+
+describe("Goes with (SPEC §5)", () => {
+  const tied = (set: SetSnapshot) => {
+    get(set, "2").goesWith = ["6"];
+    get(set, "6").goesWith = ["2"];
+  };
+  const chair = as("chair", "Ada Chair");
+
+  it("offers the author and the chair the tie, and a member who wrote neither nothing", () => {
+    expect(offered(as("member"))).toContain("tie");
+    expect(offered(chair)).toContain("tie");
+    expect(offered(as("member", "Lee"))).not.toContain("tie");
+    expect(offered(as("nonvoting"))).not.toContain("tie");
+  });
+
+  it("lets the author or the chair take it out, and the author of another only add to it", () => {
+    const of = (who: Session) => {
+      const snap = JSON.parse(data) as Snapshot;
+      const set = snap.sets.find((s) => s.id === SET)!;
+      Object.assign(get(set, "2"), { author: "Pat Member" });
+      get(set, "7").author = "Lee";
+      tied(set);
+      const { leave, choices } = tieOffer(snap, set, get(set, "2"), who);
+      return [leave, choices.map((q) => q.id)];
+    };
+    expect(of(as("member"))[0]).toBe(true);
+    expect(of(chair)[0]).toBe(true);
+    expect(of(as("member", "Lee"))).toEqual([false, ["7"]]);
+  });
 });

@@ -121,6 +121,8 @@ CREATE TABLE proposals (
   current_rev INTEGER NOT NULL,
   -- The cycle whose convention passed this wording the first time (SPEC §5, §19): set only by New term's carry. Its wording never changes.
   passed_first TEXT CHECK (passed_first IS NULL OR (length(trim(passed_first)) > 0 AND parent_id IS NULL AND number IS NOT NULL)),
+  -- Proposals the committee takes together (SPEC §5, Goes with): those of a set that share a number. Null: none.
+  group_id INTEGER CHECK (group_id IS NULL OR (parent_id IS NULL AND number IS NOT NULL)),
   filing_key_hash TEXT,
   filing_body_hash TEXT,
   created_at TEXT NOT NULL,

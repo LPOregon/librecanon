@@ -44,6 +44,7 @@
     editionLinks,
     editionMasthead,
     editionDocx,
+    editionGoesWith,
     editionOutput,
     editionPlaced,
     editionPlaces,
@@ -354,6 +355,7 @@
     {#if p.locations?.length}<p class="meta">{unbroken(editionPlaces(doc, p))}</p>{/if}
     {#if p.procedure}<p>{unbroken([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "))}</p>{/if}
     {#if p.condition}<p>Depends on: {p.condition}</p>{/if}
+    {#if p.goesWith}<p>{@render linked(editionGoesWith(p))}</p>{/if}
     {#if p.alternatives?.length}<p>{@render linked(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`)}</p>{/if}
     {#if placed.also}<p>{@render linked(placed.also)}</p>{/if}
     {#if p.chose}<p>{p.chose}</p>{/if}

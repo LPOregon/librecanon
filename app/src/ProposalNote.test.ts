@@ -146,3 +146,7 @@ it("says who suggested it beside the author, and no other origin", () => {
   expect(head("Suggested by Jon Bell")).toMatch(/Wren Ashby\s· Suggested by Jon Bell/);
   expect(head("Carried forward from #2 (2026), not decided")).not.toContain("Carried forward");
 });
+
+it("says in the open note what the proposal goes with (SPEC §5)", () => {
+  expect(note((by) => (by("2").goesWith = ["6"]), { id: "2", open: true }).words).toContain("Goes with #6 (still to decide)");
+});

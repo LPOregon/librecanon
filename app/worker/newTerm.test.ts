@@ -938,3 +938,44 @@ describe("new-term: what a close records", () => {
     expect((await close(await body({ cycle: "2031" }))).status).toBe(201);
   });
 });
+
+describe("new-term: what goes together", () => {
+  const add = (id: string, number: number) =>
+    addProposal(t.db, { set: "mini", id, number, changes: { bylaws: TEXT.replace("Two.", `Two, says ${id}.`) }, status: "discussing" });
+  const tie = async (n: number, other: string) => {
+    const seen = (
+      await one<{ n: number }>(
+        "SELECT COALESCE(MAX(id), 0) AS n FROM status_events WHERE event_kind = 'goes-with' AND proposal_id IN (?, (SELECT id FROM proposals WHERE number = ?))",
+        other,
+        n,
+      )
+    ).n;
+    const res = await call(`/api/proposal/${n}/goes-with`, { set: "mini", add: other, seen }, CHAIR);
+    expect(res.status, await res.text()).toBe(201);
+  };
+
+  it("gives the copies carried together a new group each, and one carried alone none", async () => {
+    for (const [i, id] of ["D", "E", "F", "G"].entries()) await add(id, 5 + i);
+    // A, B and C go together (A closes); D and E (E closes); F and G.
+    await tie(1, "B");
+    await tie(1, "C");
+    await tie(5, "E");
+    await tie(7, "G");
+    const old = await all("SELECT id, group_id FROM proposals WHERE group_id IS NOT NULL ORDER BY number");
+    const carried = [2, 3, 5, 7, 8];
+    const rows = [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({ number, outcome: carried.includes(number) ? "carry" : "close" }));
+    const res = await close(await body({ rows }));
+    expect(res.status, await res.text()).toBe(201);
+
+    // The closed proposals keep theirs: nothing of the closed cycle changes.
+    expect(await all("SELECT id, group_id FROM proposals WHERE cycle = '2027' AND group_id IS NOT NULL ORDER BY number")).toEqual(old);
+    const copies = (await snapshotSet()).proposals.filter((p) => p.cycle === "2029");
+    const [b, c, d, f, g] = copies.map((p) => p.id);
+    expect(copies.map((p) => p.goesWith)).toEqual([[c], [b], undefined, [g], [f]]);
+    expect(d).toBeDefined();
+    const groups = await all<{ group_id: number }>("SELECT group_id FROM proposals WHERE cycle = '2029' AND group_id IS NOT NULL");
+    const fresh = new Set(groups.map((x) => x.group_id));
+    expect(fresh.size).toBe(2);
+    for (const x of old) expect(fresh.has((x as { group_id: number }).group_id)).toBe(false);
+  });
+});

@@ -156,6 +156,7 @@ const FROZEN_PROPOSAL_FIELDS = {
   body: true,
   edits: true,
   alternatives: true,
+  goesWith: true,
   statusLabel: true,
   decisionId: true,
   passages: true,
@@ -243,6 +244,19 @@ const accepted = (list: unknown): boolean =>
         Number.isSafeInteger(r["revision"]),
     ));
 
+/** What a frozen item goes with: ids, and the standing of one the edition leaves out. */
+const together = (list: unknown): boolean =>
+  list === undefined ||
+  (Array.isArray(list) &&
+    list.every(
+      (x) =>
+        isObj(x) &&
+        typeof x["id"] === "string" &&
+        PROPOSAL_ID.test(x["id"]) &&
+        (x["standing"] === undefined || typeof x["standing"] === "string") &&
+        only(x, new Set(["id", "standing"])),
+    ));
+
 /** The text of a published edition, from its columns and its frozen record. Picks known top-level fields only; throws when unreadable. */
 export function editionDoc(row: Record<string, unknown>, set: string, slug: string, strict = false): EditionDoc & EditionExtras {
   const f = JSON.parse(String(row["snapshot_json"])) as Record<string, unknown> | null;
@@ -269,6 +283,7 @@ export function editionDoc(row: Record<string, unknown>, set: string, slug: stri
         !recorded(p["statusHistory"]) ||
         !recorded(p["placementHistory"]) ||
         !accepted(p["rationales"]) ||
+        !together(p["goesWith"]) ||
         (p["placement"] !== undefined && p["placement"] !== "reserve"),
     )
   )

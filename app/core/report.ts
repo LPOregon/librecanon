@@ -636,6 +636,9 @@ export function diffEditions(older: EditionDoc & EditionExtras, newer: EditionDo
     if (before.status !== after.status || before.statusLabel !== after.statusLabel) reasons.push("status changed");
     // As typed: where a proposal the line names now stands is no change to this item.
     if ((before.conditionTyped ?? before.condition) !== (after.conditionTyped ?? after.condition)) reasons.push("Depends on line changed");
+    // By who they are: where one left out has since got to is no change to this item.
+    const tied = (p: typeof before) => (p.goesWith ?? []).map((other) => other.id);
+    if (stableJson(tied(before)) !== stableJson(tied(after))) reasons.push("Goes with changed");
     const wording = (p: typeof before, edition: EditionDoc) =>
       p.passages
         ? p.passages.map((passage) => [passage, edition.documents.find((d) => d.id === passage.doc)?.title])

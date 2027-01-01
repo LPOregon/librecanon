@@ -13,6 +13,7 @@ import { splitlines, type Edit } from "./merge/merge";
 import { hashFor } from "./route";
 import { articlesTouched, subUnitOf, type Touched } from "./compute";
 import { placesLine, shortTitleOf } from "./docLabel";
+import { listed } from "./edit/inline";
 import { unitWords } from "./edit/sections";
 import { isNoChange, NO_CHANGE_ASK, signerLine } from "./minority";
 import { formalStatement } from "./notice";
@@ -35,6 +36,10 @@ import type {
   SetSnapshot,
   SnapProposal,
 } from "./snapshot";
+
+/** "Goes with #4 and #7 (not recommended)": where one stood is said only of one the edition leaves out. "" for none. */
+export const editionGoesWith = ({ goesWith }: Pick<FrozenProposal, "goesWith">): string =>
+  goesWith?.length ? `Goes with ${listed(goesWith.map((g) => (g.standing ? `${g.id} (${g.standing})` : g.id)))}` : "";
 
 /** The line under an item that points to its minority reports: "Minority report: #3", "Minority reports: #3, #4". */
 export const minorityPointer = (ids: readonly string[]): string =>
@@ -735,6 +740,7 @@ function editionChunks(
     if (p.locations?.length) lines.push(editionPlaces(e, p));
     if (p.procedure) lines.push([p.procedure.label, p.procedure.detail].filter(Boolean).join(" · "));
     if (p.condition) lines.push(typed(`Depends on: ${p.condition}`));
+    if (p.goesWith) lines.push(typed(editionGoesWith(p)));
     if (p.alternatives?.length) lines.push(`Competing versions: ${p.alternatives.map((id) => "#" + id).join(", ")}`);
     const { passages, also } = editionPlaced(e, p);
     if (also) lines.push(also);

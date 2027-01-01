@@ -38,6 +38,7 @@ type Open = {
   proposer_name: string;
   current_rev: number;
   passed_first: string | null;
+  group_id: number | null;
   report_number: string | null;
   condition_text: string | null;
   no_change: number;
@@ -93,13 +94,13 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     db.prepare("SELECT config_json, new_term_json FROM sets WHERE id = ?").bind(set),
     db
       .prepare(
-        "SELECT p.number, p.id, p.parent_id, p.status_id, p.cycle, p.proposer_fingerprint, p.proposer_name, p.current_rev, p.passed_first, r.report_number, r.condition_text, r.changes_json = '[]' AS no_change FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.state = 'open' AND p.number IS NOT NULL ORDER BY p.number",
+        "SELECT p.number, p.id, p.parent_id, p.status_id, p.cycle, p.proposer_fingerprint, p.proposer_name, p.current_rev, p.passed_first, p.group_id, r.report_number, r.condition_text, r.changes_json = '[]' AS no_change FROM proposals p JOIN proposal_revisions r ON r.set_id = p.set_id AND r.proposal_id = p.id AND r.rev = p.current_rev WHERE p.set_id = ? AND p.state = 'open' AND p.number IS NOT NULL ORDER BY p.number",
       )
       .bind(set),
     db.prepare("SELECT id FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
     // Filed proposals only: an unfiled idea is not in any cycle's list, and filing it later puts it in the cycle current then.
     db.prepare("SELECT DISTINCT cycle FROM proposals WHERE set_id = ? AND number IS NOT NULL").bind(set),
-    db.prepare("SELECT COALESCE(MAX(number), 0) AS n FROM proposals"),
+    db.prepare("SELECT COALESCE(MAX(number), 0) AS n, COALESCE(MAX(group_id), 0) AS g FROM proposals"),
   ])) as Array<{ results: Array<Record<string, unknown>> }>;
   const read = setRow?.results[0]?.["config_json"] as string | undefined;
   if (read === undefined) return refuse(404, "not-found");
@@ -163,6 +164,15 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
   const carries: D1Statement[] = [];
   const carrying = rows.filter((x) => x.carry);
   const filed = new Set(ids);
+  // What went together and is carried together stays so, under a number of its own: a closed proposal and its copy never share a group.
+  // One carried without any it went with goes with nothing.
+  let group = Number(max?.results[0]?.["g"] ?? 0);
+  const together = new Map<number, number>();
+  for (const r of carrying) {
+    const held = byNumber.get(r.number)!.group_id;
+    if (held !== null && !together.has(held) && carrying.filter((x) => byNumber.get(x.number)!.group_id === held).length > 1)
+      together.set(held, ++group);
+  }
   // Every new letter is chosen before any copy is written, since one carried line may name a proposal carried after it.
   const letters = new Map(
     carrying.map((r) => {
@@ -188,7 +198,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
     carries.push(
       db
         .prepare(
-          "INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, passed_first, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'open', ?, 1, ?, ?, ?)",
+          "INSERT INTO proposals (set_id, id, number, cycle, parent_id, proposer_fingerprint, proposer_name, status_id, state, lock_state, current_rev, passed_first, group_id, created_at, updated_at) VALUES (?, ?, ?, ?, NULL, ?, ?, ?, 'open', ?, 1, ?, ?, ?, ?)",
         )
         .bind(
           set,
@@ -200,6 +210,7 @@ export async function newTerm(ctx: Ctx): Promise<Response> {
           r.ratifyStatus ?? initial,
           passedFirst ? "decided" : "draft",
           passedFirst ? firstPassage : null,
+          together.get(old.group_id ?? 0) ?? null,
           now,
           now,
         ),

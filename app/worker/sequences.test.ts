@@ -34,7 +34,8 @@ import {
   type PassageList,
   type PassageRecord,
 } from "../core/passageIdeas";
-import { offersOn, type Offered } from "../core/proposalActions";
+import { offersOn, tieOffer, type Offered } from "../core/proposalActions";
+import { MAX_TIED, lastTie } from "../core/goesWith";
 import { competingChoices, eligibleStatuses, inParent, newestOn, reopensAbove, replacedBy } from "../core/proposalView";
 import {
   leftOut,
@@ -48,7 +49,7 @@ import {
   reportBody,
   reportList,
 } from "../core/report";
-import { cycleProposals, isWithdrawn } from "../core/select";
+import { competingIds, cycleProposals, isWithdrawn } from "../core/select";
 import { mayComment, mayPropose, type Session } from "../core/session";
 import type { RationaleView, SetSnapshot, Snapshot, SnapProposal } from "../core/snapshot";
 import { text } from "../core/testgen";
@@ -169,6 +170,7 @@ const ACTIONS = [
   ...["record recommended on", "record not-recommended on", "record ratify on", "record adopted on", "record rejected on"],
   ...["update", "edit", "retitle", "withdraw", "withdraw, for", "restore", "re-file", "file", "give away", "set", "place", "relate"],
   ...["sign", "change the reservation on", "take a name off", "declare", "undeclare", "report against"],
+  ...["go together with", "take out of its group", "join two groups of", "declare out of a group"],
   ...["record wording on", "give a new title to", "change what decides", "record what became of"],
   ...["explain", "say the reason still holds on", "accept an explanation of", "accept a newer explanation of", "decline an explanation of"],
   ...["leave an idea", "reply to idea", "resolve idea", "reopen idea", "edit idea", "file idea", "file for its writer idea"],
@@ -193,8 +195,10 @@ type Label = Action | `${Action} #${string}`;
 const actionOf = (label: string) => label.replace(/#.*/, "").trim();
 /** What an accepted suggestion must come through for its check in `checkRecord` to say anything. */
 const OUTLIVED = "accepted words outlive a later wording";
+/** A write that would have made two in one group competing versions, refused for that. */
+const TIED_REFUSED = "a tie refuses a write";
 /** The commands that send their own requests, by what they count, and what has to have come up. */
-const WHOLE = ["restore", "clearRoles", "deleteSet", "updateAll", OUTLIVED];
+const WHOLE = ["restore", "clearRoles", "deleteSet", "updateAll", OUTLIVED, TIED_REFUSED];
 
 /** What took a request: write routes by label, buttons of a proposal's page (`button: …`) and actions (`action: …`). */
 const taken = new Set<string>();
@@ -467,6 +471,28 @@ async function checkRecord(model: Model) {
       expect(full.includes(c.body), `the full record leaves out a comment on #${p.id}: ${c.body}\n${where()}`).toBe(true);
   const order = (set.config["agenda_order"] ?? []) as string[];
   expect(new Set(order).size, `the meeting order names a proposal twice\n${where()}`).toBe(order.length);
+  // Goes with (SPEC §5): a group is two to twenty filed top-level proposals, no declared report and no two competing versions among them,
+  // and each names the same others.
+  const groups = await t.db
+    .prepare(
+      "SELECT set_id, group_id, count(*) AS n FROM proposals WHERE group_id IS NOT NULL GROUP BY set_id, group_id HAVING count(*) < 2 OR count(*) > ?",
+    )
+    .bind(MAX_TIED)
+    .all();
+  expect(groups.results, `a group of one, or of too many\n${where()}`).toEqual([]);
+  for (const p of set.proposals.filter((p) => p.goesWith)) {
+    const together = [p.id, ...p.goesWith!].sort();
+    expect(p.parentId, `#${p.id}, an amendment, goes with others\n${where()}`).toBeUndefined();
+    expect(p.minorityReport, `#${p.id}, a minority report, goes with others\n${where()}`).toBeUndefined();
+    expect(
+      competingIds(set.proposals, p).filter((id) => together.includes(id)),
+      `#${p.id} goes with a competing version\n${where()}`,
+    ).toEqual([]);
+    for (const id of p.goesWith!) {
+      const other = set.proposals.find((x) => x.id === id)!;
+      expect([other.id, ...(other.goesWith ?? [])].sort(), `#${id} and #${p.id} do not name the same ones\n${where()}`).toEqual(together);
+    }
+  }
   // One result for several is the same result on each, names the others, and is never an amendment's.
   for (const p of set.proposals)
     for (const e of p.statusHistory.filter((x) => x.together)) {
@@ -749,6 +775,7 @@ const attempt = (
     const said = res.ok ? "" : await res.text();
     expect(res.status, `${kind} failed ${said}\n${m.log.join("\n")}`).toBeLessThan(500);
     count(res.ok ? kind : `${kind} refused`);
+    if (said.includes('"goes-with"')) count(TIED_REFUSED);
     await checkRecord(m);
   });
 
@@ -770,6 +797,25 @@ const edit = (pick: number, at: number, replace: boolean) =>
     const { title, sections, changes } = await draft(set, parent, at, replace);
     return ["edit", { title, sections, changes, expectedRev: p.revision }];
   });
+
+/** One that goes with others names one of them as a competing version, by the chair's sheet or the author's edit: never taken. */
+const relateTied = (pick: number) =>
+  attempt(
+    "relate a tied one",
+    pick,
+    async (_, p) => ["alternatives", { expectedRev: p.revision, alternatives: [p.goesWith![0]!] }],
+    (p) => !!p.goesWith,
+  );
+const editTied = (pick: number, at: number, replace: boolean) =>
+  attempt(
+    "edit a tied one",
+    pick,
+    async (set, p) => {
+      const { title, sections, changes } = await draft(set, undefined, at, replace);
+      return ["edit", { title, sections, changes, alternatives: [p.goesWith![0]!], expectedRev: p.revision }];
+    },
+    (p) => !!p.goesWith,
+  );
 
 /** What the Worker answers `who` on one of its own read routes: always readable to someone with a role here. */
 async function ask<T>(model: Model, who: Person, path: string): Promise<T> {
@@ -1062,7 +1108,9 @@ async function requestsOf(
     undeclare: () => post("undeclare", "minority-report", { action: "undeclare" }),
     declare: () => {
       const among = declarable(set, p);
-      return post("declare", "minority-report", { action: "declare", for: among[pick % among.length]!.id, rev: p.revision });
+      const label = p.goesWith ? "declare out of a group" : "declare";
+      const answered = among[pick % among.length]!.id;
+      return post(label, "minority-report", { action: "declare", for: answered, rev: p.revision, seen: lastTie(p) });
     },
     answer: () => {
       const body = { title: `Against ${p.id}`, sections: [{ heading: "Justification", text: "Keep it." }], changes: [], minorityFor: p.id };
@@ -1129,6 +1177,7 @@ async function requestsOf(
         carried: at % 3 > 0,
         tally: { yes: 3, no: 1, abstain: 0 },
       }),
+    tie: () => tieOffers(snap, p, who),
     relate: () => {
       const among = competingChoices(set, p, p.alternatives);
       const { id } = among[pick % among.length]!;
@@ -1155,13 +1204,44 @@ async function requestsOf(
   };
   // Whose proposal or signature it is cannot be told there, so the page offers these to everyone (`isAuthor`, `signatureOf`).
   for (const what of Object.keys(requests)) if (what !== "amend" && what !== "try") buttons.add(`button: ${what}`);
-  const personal: Offered[] = ["update", "edit", "withdraw", "restore", "undeclare", "unsign", "sign", "file-alone"];
+  const personal: Offered[] = ["update", "edit", "withdraw", "restore", "undeclare", "unsign", "sign", "file-alone", "tie"];
   const unsure = (what: Offered) => snap.visibility === "redacted" && personal.includes(what);
   const all = [...offersOn(snap, set, p, whoIs(who), seen)].map(async (what) =>
     (await requests[what]()).map((o) => ({ ...o, button: `button: ${what}`, unsure: unsure(what) })),
   );
   return (await Promise.all(all)).flat();
 }
+
+/** Everything the Goes with sheet of `p` offers `who` (SPEC §5). */
+function tieOffers(snap: Snapshot, p: SnapProposal, who: Person): Offer[] {
+  const { leave, choices } = tieOffer(snap, snap.sets[0]!, p, whoIs(who));
+  const post = (label: Label, body: Record<string, unknown>) => onProposal(who, label, p, "goes-with", { set: SET, ...body });
+  return [
+    ...choices.map((q) =>
+      post(p.goesWith && q.goesWith ? `join two groups of #${q.id} and` : `go together with #${q.id}, from`, {
+        add: q.id,
+        seen: Math.max(lastTie(p), lastTie(q)),
+      }),
+    ),
+    ...(leave ? [post("take out of its group", { remove: true, seen: lastTie(p) })] : []),
+  ];
+}
+
+/** Proposals tied and taken apart as often as filed ones need it, for the writes a group bears on. */
+const together = (pick: number) =>
+  new Command("together", [pick], async (m) => {
+    const snap = asServed(await snapshot());
+    const who = pick % 4 ? chairOf(m) : by(m, pick >> 2);
+    const offers = snap.sets[0]!.proposals.flatMap((p) => tieOffers(snap, p, who));
+    // A redacted instance offers the authors' buttons to everyone who may propose.
+    const unsure = snap.visibility === "redacted";
+    await send(
+      m,
+      "together",
+      ofOneKind(offers, pick >> 4).map((o) => ({ ...o, unsure })),
+      pick >> 8,
+    );
+  });
 
 /** Any button of a proposal's page, pressed by someone who is shown it. */
 const page = (pick: number, at: number, replace: boolean) =>
@@ -1691,6 +1771,10 @@ const commands = [
   n.map(review),
   n.map(review),
   n.map(updateEach),
+  n.map(together),
+  n.map(together),
+  n.map(relateTied),
+  fc.tuple(n, at, fc.boolean()).map((a) => editTied(...a)),
 ];
 
 /** What a committee has done before the run: filed, amended and decided, so the rarer commands find something to act on. */
@@ -1805,7 +1889,7 @@ it.skipIf(workerd)("accepts whatever it offers, through any sequence of actions"
       ...Array.from({ length: 6 }, () => n.map(rationale)),
       ...Array.from({ length: 4 }, () => fc.tuple(n, at, fc.boolean()).map((a) => ideaStep(...a))),
       ...Array.from({ length: 4 }, () => n.map(suggestionStep)),
-      ...[chairs, takeBackComment, publish, publish, publish, publish].map((command) => n.map(command)),
+      ...[chairs, takeBackComment, publish, publish, publish, publish, together, relateTied].map((command) => n.map(command)),
       at.map(revised),
     ];
     for (let more = 0; (wanted = untried()).length && more < 60; more++) {

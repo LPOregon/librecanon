@@ -43,6 +43,7 @@ import {
   type PlaceSource,
 } from "./editionOutput";
 import { shortTitleOf } from "./docLabel";
+import { goesWithLine } from "./goesWith";
 import { conditionWords } from "./passageMates";
 import { splitlines } from "./merge/merge";
 import { fmtDate, fmtDateTime, fmtLocalDate, recordHeader } from "./format";
@@ -199,6 +200,7 @@ function proposalDetails(set: SetSnapshot, entry: Entry, heading: string, commen
   if (p.origin) lines.push("Origin:\n\n" + block(shownCarried(p.origin)));
   if (p.passedFirst) lines.push(`Passed first: ${inline(p.passedFirst)}; up for ratification as it stands`);
   if (p.condition) lines.push("Depends on:\n\n" + block(conditionWords(set, p.condition)));
+  if (p.goesWith) lines.push(inline(`Goes with ${conditionWords(set, goesWithLine(p))}`));
   if (decision) {
     const counted = countOf(decision); // the latest correction's count, when there is one; a roll's own count without a tally
     const { tally } = counted;

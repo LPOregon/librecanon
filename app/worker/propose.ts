@@ -11,6 +11,7 @@ import type { D1, D1Statement } from "./d1";
 import { sha256Hex } from "../core/hash";
 import { CONSIDERING_BELOW } from "./lifecycle";
 import { refuse } from "./read";
+import { goesWithOneOf } from "./goesWith";
 import { retitle } from "./rebase";
 import { missingRequiredHeadings } from "../core/report";
 import type { RevisionReason } from "../core/revisions";
@@ -27,6 +28,7 @@ import {
   byteLength,
   created,
   guard,
+  holds,
   isDeclared,
   NOT_DECLARED,
   isObj,
@@ -607,7 +609,11 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
     // The same words written on a newer text are the author's answer to it, not the wording kept.
     const keeps = !rewords && sent.every((c) => stored.some((h) => h.docId === c.docId && h.baseSha === c.baseSha));
     if (rewords && (await db.prepare(CONSIDERING_BELOW).bind(set, row.id).first())) return refuse(409, "amendment-pending");
-    const refusal = baseRefusal(changes, bases, keeps, held) ?? (await alternativesRefusal(db, set, draft.alternatives, row.id));
+    const refusal =
+      baseRefusal(changes, bases, keeps, held) ??
+      (await alternativesRefusal(db, set, draft.alternatives, row.id)) ??
+      // Nor one it goes with (SPEC §5): the chair or the author takes it out of the group first.
+      ((await holds(db, goesWithOneOf(set, row.id, draft.alternatives))) ? refuse(409, "goes-with") : null);
     return refusal ?? { row, bases, rewords, keeps, next: { ...draft, blanks, changes: keeps ? held : changes } };
   };
 
@@ -616,6 +622,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
   const { row, bases, rewords, keeps, next } = first;
   await retitle(db, set, next, row, bases);
   const rev = row.current_rev + 1;
+  const [tied, tiedParams] = goesWithOneOf(set, row.id, next.alternatives);
   const roles = MAY.propose;
   const done = await commitStored(
     ctx,
@@ -629,6 +636,7 @@ export async function edit(ctx: Ctx, [numberText]: string[]): Promise<Response> 
         row.current_rev,
         row.proposer_fingerprint,
       ), // the author the right was judged on
+      guard(db, `NOT ${tied}`, ...tiedParams),
       ...(rewords ? [guard(db, `NOT EXISTS (${CONSIDERING_BELOW})`, set, row.id)] : []),
       ...(keeps
         ? bases.chain.map((a) => guard(db, "EXISTS (SELECT 1 FROM proposals WHERE set_id = ? AND id = ? AND state = 'open')", set, a.id))

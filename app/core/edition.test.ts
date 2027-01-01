@@ -625,6 +625,12 @@ describe("review fixes", () => {
       "#A — Item A: its Depends on line now reads “needs #B (withdrawn)”",
     );
     expect(recordChanges(snap("open"), snap("open"), request)).toEqual(["No report changes"]);
+    const tied = (state: "open" | "withdrawn"): Snapshot => {
+      const out = snap(state);
+      out.sets[0]!.proposals[0]!.goesWith = ["B"];
+      return out;
+    };
+    expect(recordChanges(tied("open"), tied("withdrawn"), request)).toContain("#A — Item A: it now reads “Goes with #B (withdrawn)”");
   });
 
   it("reads the reviewed record on the day it was reviewed, so a hold that ends in between is named", () => {
@@ -848,4 +854,26 @@ it("keeps what was decided together with others out of an edition", () => {
     proposal("B", 2, ["Yes."], { statusHistory: [{ ...entry, id: "2", together: { group: "1", with: ["A"] } }] } as never),
   ]);
   expect(JSON.stringify(frozen)).not.toContain("together");
+});
+
+describe("Goes with in an edition (SPEC §5)", () => {
+  const out = { status: "draft", locked: false, statusHistory: [] } as Partial<SnapProposal>;
+  const items = (a: string[], c: Partial<SnapProposal> = {}) => [
+    proposal("A", 1, ["X"], { goesWith: a }),
+    proposal("B", 2, ["X"], { goesWith: ["A", "C"] }),
+    proposal("C", 3, ["X"], { ...out, ...c }),
+  ];
+
+  it("says where one it leaves out stood, and compares who they are, not where they have got to", () => {
+    const before = published(items(["B", "C"]));
+    expect(before.proposals[0]!.goesWith).toEqual([{ id: "B" }, { id: "C", standing: "still to decide" }]);
+    expect(editionOutput(before, "report", false)).toContain("Goes with #B and #C (still to decide)\n");
+    expect(redactEdition(before).proposals[0]!.goesWith).toEqual(before.proposals[0]!.goesWith);
+    const moved = published(items(["B", "C"], { state: "withdrawn" }));
+    expect(moved.proposals[0]!.goesWith![1]).toEqual({ id: "C", standing: "withdrawn" });
+    expect(diffEditions(before, moved).changed.map((c) => c.id)).not.toContain("A");
+    const fewer = diffEditions(before, published(items(["B"])));
+    expect(fewer.changed).toContainEqual({ id: "A", reasons: ["Goes with changed"] });
+    expect(changeLines(fewer)).toContain("#A — Item A: Goes with changed");
+  });
 });

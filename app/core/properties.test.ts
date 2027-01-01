@@ -6,6 +6,7 @@ import { importDocument } from "./admin";
 import { pastedWording } from "./edit/paste";
 import { linesOfWording } from "./edit/split";
 import { isDecided } from "./decision";
+import { MAX_TIED, tieChoices, tiedTogether, tieGroups, unselectedCompanions } from "./goesWith";
 import { agendaOf, inNewOrder, leftToDecide, nextItem } from "./meeting";
 import { inputProblems, mergedProblems } from "./merge/blank-lines";
 import { editsOf } from "./merge/difflib";
@@ -28,7 +29,8 @@ import {
   separated,
   type DiffPart,
 } from "./redline";
-import type { SetSnapshot, Snapshot } from "./snapshot";
+import { competingIds, selectableIds } from "./select";
+import type { SetSnapshot, Snapshot, SnapProposal } from "./snapshot";
 import { anyLines, anyPaste, text, tinyVariants, variants } from "./testgen";
 import { wordDiff } from "./wordDiff";
 
@@ -536,5 +538,83 @@ describe("a line two proposals compose", () => {
         "state state by secretary state and vote vote.",
       ]),
     ).toBe(1);
+  });
+});
+
+describe("goes with", () => {
+  const STATUSES = [
+    { id: "open", label: "Open", applies_to: ["proposal"], default: true },
+    { id: "no", label: "Not recommended", applies_to: ["proposal"], decided: true },
+  ];
+  /** Proposals in groups (by number, 0 for none), some competing, decided against, withdrawn or naming others. */
+  const tied: fc.Arbitrary<SetSnapshot> = fc
+    .array(
+      fc.record({
+        group: fc.nat(3),
+        rival: fc.option(fc.nat(7), { nil: undefined, freq: 3 }),
+        names: fc.array(fc.nat(9), { maxLength: 3 }),
+        state: fc.constantFrom("open" as const, "open" as const, "withdrawn" as const),
+        status: fc.constantFrom("open", "open", "no"),
+      }),
+      { minLength: 2, maxLength: 8 },
+    )
+    .map((rows) => {
+      const idOf = (i: number) => String.fromCharCode(65 + i);
+      const mates = (i: number) => rows.flatMap((r, j) => (j !== i && r.group > 0 && r.group === rows[i]!.group ? [j] : []));
+      const proposals = rows.map((r, i) => {
+        const rival = r.rival !== undefined && r.rival < rows.length && r.rival !== i && !mates(i).includes(r.rival) ? [idOf(r.rival)] : [];
+        return {
+          id: idOf(i),
+          state: r.state,
+          status: r.status,
+          locked: r.status === "no",
+          alternatives: rival,
+          statusHistory: [],
+          considerationHistory: [],
+          stateHistory: [],
+          edits: {},
+          body: [],
+          ...(r.names.length && { condition: r.names.map((n) => `#${idOf(n)}`).join(", ") }),
+          ...(mates(i).length && { goesWith: mates(i).map(idOf) }),
+        } as unknown as SnapProposal;
+      });
+      return { id: "s", config: { statuses: STATUSES, documents: [] }, documents: [], proposals } as unknown as SetSnapshot;
+    });
+
+  it("offers only what makes one allowed group, the same from both ends", () => {
+    fc.assert(
+      fc.property(tied, (set) => {
+        for (const p of set.proposals)
+          for (const q of tieChoices(set, p, () => true)) {
+            const together = tiedTogether(set, p, q);
+            expect(together.length).toBeLessThanOrEqual(MAX_TIED);
+            const ids = together.map((x) => x.id);
+            expect(ids).toEqual(expect.arrayContaining([p.id, q.id, ...(p.goesWith ?? []), ...(q.goesWith ?? [])]));
+            expect(together.flatMap((x) => competingIds(set.proposals, x)).filter((id) => ids.includes(id))).toEqual([]);
+            expect(tieChoices(set, q, () => true).map((x) => x.id)).toContain(p.id);
+          }
+        const grouped = tieGroups(set.proposals).flat();
+        expect(new Set(grouped).size).toBe(grouped.length);
+      }),
+    );
+  });
+
+  it("never says a selected proposal is not selected, and adding what can be added leaves nothing more to add", () => {
+    fc.assert(
+      fc.property(tied, fc.array(fc.nat(7), { maxLength: 4 }), (set, at) => {
+        let picked = selectableIds(set, [...new Set(at.flatMap((i) => set.proposals[i]?.id ?? []))]);
+        // Each round may bring in others that name more.
+        for (let round = 0; round <= set.proposals.length; round++) {
+          const missing = unselectedCompanions(set, picked).flatMap((u) => u.missing);
+          expect(missing.filter((m) => picked.includes(m.id))).toEqual([]);
+          picked = [...new Set([...picked, ...missing.filter((m) => m.selectable).map((m) => m.id)])];
+        }
+        expect(
+          unselectedCompanions(set, picked)
+            .flatMap((u) => u.missing)
+            .filter((m) => m.selectable),
+        ).toEqual([]);
+      }),
+    );
   });
 });

@@ -17,6 +17,7 @@
   import { notedProposals } from "../../core/edit/inline";
   import { hashFor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
+  import { goesWithLine } from "../../core/goesWith";
   import { mayComment, mayPropose, session } from "../../core/session";
   import Markdown from "../Markdown.svelte";
   import { blockAlsoLine, minorityPointer, rationaleFor } from "../../core/editionOutput";
@@ -915,6 +916,7 @@
             <article>
               <h3>#{p.id} — {p.title}</h3>
               {#if p.condition}<p><DependsLine {set} line={p.condition} /></p>{/if}
+              {#if p.goesWith}<p><DependsLine {set} line={goesWithLine(p)} goes /></p>{/if}
               {#if placement?.placement === "reserve" && !placement.vote}<p class="meta">If time permits</p>{/if}
               {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
               {#each numberingProblems ?? [] as problem, i (i)}<p class="notice">Numbering review required. {problem}</p>{/each}
@@ -973,6 +975,7 @@
             <article>
               <h3>#{p.id} — {p.title}</h3>
               {#if p.condition}<p><DependsLine {set} line={p.condition} /></p>{/if}
+              {#if p.goesWith}<p><DependsLine {set} line={goesWithLine(p)} goes /></p>{/if}
               {#if placement?.placement === "reserve"}<p class="meta">If time permits</p>{/if}
               {#if p.passedFirst}<p class="meta">Passed first in {p.passedFirst}: up for ratification as it stands</p>{/if}
               {#if wordingProblem}<p class="meta">{wordingProblem}</p>{/if}

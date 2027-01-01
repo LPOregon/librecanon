@@ -224,6 +224,13 @@ describe("one result for several", () => {
     await writesNothing(() => record({ items: read.map((i) => ({ ...i, last: -1 })) }), 400, { error: "bad-request" });
     expect((await record()).status).toBe(201); // read again, and taken all the same
   });
+  it("records it all the same where one was only tied to another since (SPEC §5, Goes with)", async () => {
+    const read = items(1, 2, 3).map((i) => ({ ...i, last: 0 }));
+    expect((await call("/api/proposal/2/goes-with", { set: "birthday-party", add: "C", seen: 0 }, CHAIR)).status).toBe(201);
+    expect((await record({ items: read })).status).toBe(201);
+    const rows = (await events()).filter((e) => e.status_id === "recommended" && e.note === null);
+    expect(rows.map((e) => e.group_event_id)).toEqual([null, rows[0]!.id, rows[0]!.id]);
+  });
   it.each<[string, string]>([
     [
       "a status set on one",

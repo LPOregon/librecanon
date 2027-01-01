@@ -312,7 +312,10 @@ function eventLine(
 ): string {
   const status = field(event, "status_id");
   const named = event["event_kind"];
-  const kind = named === "hold-undone" || named === "assigned" || named === "outcome" ? STATE_WORDS[named] : prose(event, "event_kind");
+  const kind =
+    named === "hold-undone" || named === "assigned" || named === "outcome" || named === "goes-with"
+      ? STATE_WORDS[named]
+      : prose(event, "event_kind");
   const parts = [`Event ${prose(event, "id")}: ${kind}`];
   if (status) parts.push(inline(labels.get(status) ?? status));
   if (event["without_objection"]) parts.push("without objection");

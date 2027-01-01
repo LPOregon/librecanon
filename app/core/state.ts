@@ -28,6 +28,8 @@ export const DECIDED = "@decided";
 export const NEXT_CALL = "@next";
 export const UPDATED = "@updated";
 export const HELD = "@held";
+/** The proposals that go with others, each group under its own heading (SPEC §8). */
+export const GOES = "@goes";
 export const listViews = atom<Record<string, ListView>>({});
 export function patchListView(set: string, patch: Partial<ListView>): void {
   listViews.set({ ...listViews.get(), [set]: { ...(listViews.get()[set] ?? LIST_VIEW), ...patch } });

@@ -312,7 +312,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     '+ table("comments")': 1,
     '+ table("passageIdeas")': 1,
     '+ table("proposalRevisions")': 1,
-    '+ table("proposals")': 7,
+    '+ table("proposals")': 9,
     '+ table("statusEvents")': 1,
     "+ table(name)": 7,
     '+ terms.join(" ")': 1,
@@ -323,6 +323,10 @@ const REVIEWED: Record<string, Record<string, number>> = {
   "worker/fold.ts": {
     NOT_DECLARED: 1,
     REVISION: 2,
+  },
+  "worker/goesWith.ts": {
+    ROWS: 1,
+    "prepare(ROWS)": 1,
   },
   "worker/groupResult.ts": {
     CONSIDERING_BELOW: 1,
@@ -341,6 +345,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     "prepare(CONSIDERING_BELOW)": 1,
     "prepare(HOLD_STANDS)": 1,
     "prepare(REPLACES)": 1,
+    "tied[0]": 1,
   },
   "worker/members.ts": {
     column: 5,
@@ -374,6 +379,7 @@ const REVIEWED: Record<string, Record<string, number>> = {
     NOT_DECLARED: 2,
     'ids.map(() => "?").join(",")': 1,
     'withText ? ", text" : ""': 1,
+    tied: 1,
   },
   "worker/rankings.ts": { access: 2 },
   "worker/rationale.ts": {

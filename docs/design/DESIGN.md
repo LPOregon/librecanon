@@ -501,7 +501,7 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
   Below Contents, show every proposal as a compact row (check, id, the whole title wrapped, status as a dot-less
   word in `--ink-2`), grouped “Selected” first then “Not selected”; a filter field at the top
   when there are more than 12, narrowing both groups. Above the list, the procedure summary as one line that opens; pinned at the bottom, what is combining and any warnings. The foot is shown whole:
-  when it is too tall for the rail, the list keeps 35rem (about 20rem of rows) and the rail scrolls as one. A “Depends on” line is one line in the rail, the whole of it in its `title`; in the phone's sheet it wraps. A rail or its list fades at the foot while there is more below.
+  when it is too tall for the rail, the list keeps 35rem (about 20rem of rows) and the rail scrolls as one. A “Depends on” or “Goes with” line is one line in the rail, the whole of it in its `title`; in the phone's sheet it wraps. What a selected proposal names that is not selected is one `.notice` beside the competing-versions warning, a sentence for each (“#4’s Depends on line names #7 (still to decide), which is not selected.”, “#4 goes with #9 (recommended), which is not selected.”) and one **Add it** or **Add them**, absent when none can be selected; the state word is then “Combined”, not “Combined cleanly”. A rail or its list fades at the foot while there is more below.
   Convention vote guidance is labelled “Vote needed to adopt”, never an unqualified “Required vote”. Its one line is the heading and the `label` as a chip; where the changed documents' rules differ, one chip for each rule, strictest first, its `title` “<document>: <detail, else label>”. Opened, it names the articles, then gives the configured rule `detail` as text; where the rules differ, each document is listed with its places and its rule.
   Its detail states the denominator and governing-rule basis, including action-dependent alternatives.
 - Opened with one proposal (“Read in context”; not when opened presenting) the view is Redline, scrolled to the first change; otherwise it opens on “Changes only”, with each passage under its article and section headings (every “Changes only” view prints them, once for consecutive passages under the same ones; scrolling to a change keeps them on screen). The “Vote needed to adopt” guidance, opened, first names the articles it answers for (“For the changes to Art. VII”; under an exceptional rule, only the articles that call for it).
@@ -638,6 +638,11 @@ The tray's action (“Read in context” / “Combine N proposals”) remains th
 - **Condition line** `.depends`. A proposal with a `condition` shows it directly under the title, in
   serif, upright, in `--ink`, the label in 600 (“Depends on: Only if #16 does not pass”), on its page, in its
   row's meta line (on a line of its own), in Combined's selected list and margin note, and on a passage idea's page.
+- **Goes with line.** What a proposal goes with is drawn as the condition line is (`.depends`), straight after it: the label “Goes with” in
+  600 with no colon, then the numbers, each linked and followed by where it stands (“Goes with #4 (recommended) and #7 (still to decide)”).
+  It is on the proposal, in its row, in Combined's selected list and margin note, and in the Report and Notice. Under the list's **Goes with**
+  filter each group has its numbers as its heading, and a row whose companions are all listed there drops the line. The proposal's “⋯”
+  (or **More**) holds **Goes with**, never as the bar's one button; its sheet names everyone who will end up together before Save.
 - **Minority report** (when the set allows them). On the minority proposal: a `.label`
   “Minority report on #4” above the title; in the aside a Signers block listing names, then
   “Needs 2 more signers” in `--warn` while short of the minimum, and an “Add my name” button for a

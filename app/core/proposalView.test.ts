@@ -373,6 +373,10 @@ test("competing versions are chosen from proposals that change the same place, a
     ["closed", [[2, 3, ["Books are gone."]]], { state: "closed" }],
   ]);
   expect(competingChoices(set, set.proposals[0]!, ["ticked"]).map((x) => x.id)).toEqual(["same-plank", "ticked"]);
+  // One it goes with is no choice, unless its box is ticked already: a tick nobody can see could not be taken out.
+  const tied = { ...set.proposals[0]!, goesWith: ["same-plank"] };
+  expect(competingChoices(set, tied, []).map((x) => x.id)).toEqual([]);
+  expect(competingChoices(set, tied, ["same-plank"]).map((x) => x.id)).toEqual(["same-plank"]);
   // What an amendment amends is no version competing with it.
   expect(competingChoices(set, set.proposals[4]!, []).map((x) => x.id)).toEqual(["1"]);
   // Two new planks at the same point compete for that place, whatever each calls itself.

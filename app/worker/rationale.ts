@@ -16,8 +16,8 @@ const NUMBER = /^[1-9]\d{0,9}$/;
 const MAX_HEADING = 80;
 const MAX_TEXT = 10_000; // a body section's limit (propose.ts)
 const isId = (v: unknown, min: number): v is number => Number.isSafeInteger(v) && (v as number) >= min;
-/** Event kinds that leave the standing decision as it is: a vote on its placement, a corrected count and a new author. */
-const BESIDE = ["placement", "correction", "assigned"];
+/** Event kinds that leave the standing decision as it is: a vote on its placement, a corrected count, a new author and what it goes with. */
+const BESIDE = ["placement", "correction", "assigned", "goes-with"];
 
 type Row = {
   id: number;

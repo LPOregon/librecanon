@@ -45,6 +45,7 @@
   import { navigate, readInto, snapshot } from "../../core/state";
   import { hashFor, type PassageAnchor } from "../../core/route";
   import DependsLine from "../DependsLine.svelte";
+  import { goesWithLine, unselectedCompanions, type Unselected } from "../../core/goesWith";
   import { listed } from "../../core/edit/inline";
   import { pluralWord, setUnitWords, unitWords } from "../../core/edit/sections";
   import { unchangedSourceRange, type SelectionHit } from "../../core/edit/selection";
@@ -155,6 +156,14 @@
   /** Section numbers cannot be projected through an unresolved conflict, so citations are not checked then: say so rather than show no warnings. */
   const citationsPaused = $derived(Object.values(combined.numbering).some((n) => n.cleanLines === null));
   const altWarnings = $derived(combined.warnings.filter((w) => w.startsWith("Competing versions selected")));
+
+  // What a selected proposal names and the selection leaves out (SPEC §8): said, and added only by the reader's own press.
+  const unselected = $derived(unselectedCompanions(set, picked));
+  // A glance is a link's own comparison: adding to it would put the selection the reader holds aside, so there it is only said.
+  const addable = $derived(glance ? [] : [...new Set(unselected.flatMap((u) => u.missing.filter((c) => c.selectable).map((c) => c.id)))]);
+  /** "names", never "needs": the app does not read what the line asks for. */
+  const unselectedWords = ({ p, via, missing }: Unselected) =>
+    `#${p.id}${via === "depends" ? "’s Depends on line names" : " goes with"} ${listed(missing.map((c) => `${c.id} (${c.standing})`))}, which ${missing.length === 1 ? "is" : "are"} not selected.`;
 
   const blanks = $derived(Object.fromEntries(mergeIds.map((id) => [id, byId.get(id)?.blanks ?? {}])));
   const pick = (owner: string, name: string, candidate: string) => {
@@ -314,7 +323,7 @@
           ? `Combined, ${leftOut} left out`
           : combined.status === "clean-ordered"
             ? "Combined in automatic order"
-            : altWarnings.length
+            : altWarnings.length || unselected.length
               ? "Combined"
               : "Combined cleanly",
   );
@@ -342,7 +351,8 @@
     const wanted = selectableIds(set, recommendedIds);
     if (glance || picked.some((id) => !wanted.includes(id))) return [];
     const out = wanted.filter((id) => !picked.includes(id));
-    return out.length * 2 <= wanted.length ? out : [];
+    // One the notice below names, with why and its own button, is not said twice.
+    return out.length * 2 <= wanted.length ? out.filter((id) => !addable.includes(id)) : [];
   });
   const conflictName = $derived.by(() => {
     for (const d of docs) {
@@ -719,6 +729,9 @@
       {#if selected && p.condition}<span class="cut" title={`Depends on: ${conditionWords(set, p.condition)}`}>
           <DependsLine {set} line={p.condition} />
         </span>{/if}
+      {#if selected && p.goesWith}<span class="cut" title={`Goes with ${conditionWords(set, goesWithLine(p))}`}>
+          <DependsLine {set} line={goesWithLine(p)} goes />
+        </span>{/if}
       {#if takenBy}<span class="chip">{inParentChip(takenBy)}</span>
       {:else}{rowStatus}{#if b}
           <BehindBadge short onto={b.onto} result={b.result} />{/if}{/if}
@@ -755,6 +768,21 @@
   {#each altWarnings as w, i (i)}
     <p class="notice">{w}</p>
   {/each}
+  {#if unselected.length > 0}
+    <p class="notice">
+      <span>{unselected.map(unselectedWords).join(" ")}</span>
+      {#if addable.length > 0}
+        <button
+          type="button"
+          class="btn is-plain no-print"
+          disabled={!!inlineSeed}
+          onclick={(e) => moveRows(e.currentTarget, addable, add)}
+        >
+          {addable.length === 1 ? "Add it" : "Add them"}
+        </button>
+      {/if}
+    </p>
+  {/if}
   {#if citationsPaused}
     <p class="notice">
       Citations to {pluralWord(setUnitWords(set.config.documents).sub)} that renumber are not checked while a document's numbering is unresolved
@@ -764,7 +792,8 @@
 {/snippet}
 
 {#snippet railBody()}
-  {@const hasFoot = effIds.length > 0 || left !== "" || conflictedIds.length > 0 || altWarnings.length > 0 || citationsPaused}
+  {@const hasFoot =
+    effIds.length > 0 || left !== "" || conflictedIds.length > 0 || altWarnings.length > 0 || unselected.length > 0 || citationsPaused}
   <div class="rail-body">
     <!-- One line above the list, so that the rows keep their room; the rule itself opens under it. -->
     {#if worst && rule.primary && effIds.length > 0}

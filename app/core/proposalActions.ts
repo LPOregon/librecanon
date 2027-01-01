@@ -4,6 +4,7 @@ import { cycleSlug } from "./admin";
 import { amendable, recordWaits, votedBelow } from "./chairStep";
 import { isDecided, placementOf } from "./decision";
 import { openAbove, ownParent, retypable } from "./edit/draft";
+import { leavable, tieChoices } from "./goesWith";
 import { answerable, declarable, declaredAgainst, isNoChange, ruleFor } from "./minority";
 import type { PassageRecord } from "./passageIdeas";
 import { closedWith, competingChoices, eligibleStatuses } from "./proposalView";
@@ -29,6 +30,7 @@ export type Offered =
   | "status"
   | "place"
   | "relate"
+  | "tie"
   | "title"
   | "condition"
   | "outcome"
@@ -41,6 +43,21 @@ export type Offered =
  */
 export const isAuthor = (snap: Snapshot | null, set: SetSnapshot, p: SnapProposal, who: Session | null): boolean =>
   mayPropose(who, set.id) && (snap?.visibility === "redacted" || who?.name === p.author);
+
+/**
+ * What `who` may do with what `p` goes with (SPEC §5): take it out, or tie one of `choices` to it. Whoever wrote neither of two proposals is
+ * offered nothing: it is the chair's and the two authors' to say, before and after a decision.
+ */
+export function tieOffer(
+  snap: Snapshot,
+  set: SetSnapshot,
+  p: SnapProposal,
+  who: Session | null,
+): { leave: boolean; choices: SnapProposal[] } {
+  if (!mayPropose(who, set.id)) return { leave: false, choices: [] };
+  const mine = isAuthor(snap, set, p, who) || who?.roles[set.id] === "chair";
+  return { leave: mine && leavable(set, p), choices: tieChoices(set, p, (q) => mine || isAuthor(snap, set, q, who)) };
+}
 
 /** `who`'s signature on a minority report, by name; none on a redacted instance, where every signer reads the same. */
 export const signatureOf = (snap: Snapshot | null, p: SnapProposal, who: Session | null) =>
@@ -183,6 +200,8 @@ export function offersOn(
   // Before the decision the line is its author's; an amendment has none.
   offer("condition", chair && open && !report && decidedLock && p.parentId === undefined);
   offer("relate", chair && open && !decidedLock && !report && competingChoices(set, p, p.alternatives).length > 0);
+  const tie = tieOffer(snap, set, p, who);
+  offer("tie", tie.leave || tie.choices.length > 0);
   offer("withdraw", (author || chair) && withdrawable(set, p));
   offer("restore", (author || chair) && restorable(set, p));
   return out;
