@@ -833,13 +833,122 @@ describe("a sentence that keeps one end", () => {
     );
   });
 
-  it("is struck and added whole where fewer than three words stay, or they stay in two runs or in the middle", () => {
+  it("is struck and added whole where it keeps no three words at either end", () => {
     for (const [old, next] of [
       ["The Board meets monthly.", "The Board shall gather in the common room on the second Tuesday."],
       ["The Board shall meet monthly.", "At seven The Board shall gather in the common room on every second Tuesday of the month."],
       ["Dues are paid by every member yearly.", "Fees and charges fall due for every member each spring without fail."],
     ] as const)
       expect(read(old, next)).toEqual([`d:${old}`, `i:${next}`]);
+  });
+});
+
+describe("a sentence with too little left standing", () => {
+  const read = (old: string, next: string) =>
+    sentenceDiff([old], [next]).map((p) => p.change[0] + ":" + p.tokens.map((t) => ("text" in t ? t.text : "_")).join(""));
+
+  it("is redrawn from the words it keeps at its start, where under half stay or three places change and two-thirds or less stay", () => {
+    expect(
+      read(
+        'In these bylaws, "in writing" means on paper, signed, and sent by post or handed over in person.',
+        'In these bylaws, "in writing" means on paper or by electronic mail, sent to the postal or electronic address the member has given the Secretary.',
+      ),
+    ).toEqual([
+      's:In these bylaws, "in writing" means on paper',
+      "d:, signed, and sent by post or handed over in person.",
+      "i: or by electronic mail, sent to the postal or electronic address the member has given the Secretary.",
+    ]);
+    expect(
+      read(
+        "Executive Committee members must be sustaining members, and none may be registered to vote as a member of any other party.",
+        "Executive Committee members must be both sustaining members and registered members.",
+      ),
+    ).toEqual([
+      "s:Executive Committee members must be ",
+      "d:sustaining members, and none may be registered to vote as a member of any other party.",
+      "i:both sustaining members and registered members.",
+    ]);
+  });
+
+  it("keeps an end of three words or more, and takes a shorter one into the redrawn run", () => {
+    expect(
+      read(
+        "The top five candidates receiving a majority vote of the ballots cast shall be elected.",
+        "The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast, shall be elected.",
+      ),
+    ).toEqual([
+      "d:The top five candidates receiving a majority vote of the ballots cast",
+      "i:The candidates receiving the largest vote total, provided that vote total is greater than or equal to the majority of ballots cast,",
+      "s: shall be elected.",
+    ]);
+  });
+
+  it("is redrawn where under half of its words stay, though few runs and letters changed", () => {
+    const [old, next] = ["So it is that all of the intergovernmental telecommunications.", "Fund intergovernmental telecommunications."];
+    expect(read(old, next)).toEqual([`d:${old}`, `i:${next}`]);
+  });
+
+  it("is redrawn at exactly two-thirds kept, and keeps word marks above it", () => {
+    const old = "The Chair shall appoint three members to each committee.";
+    expect(read(old, "The Secretary shall appoint four members to each board.")).toEqual([
+      `d:${old}`,
+      "i:The Secretary shall appoint four members to each board.",
+    ]);
+    expect(
+      read(
+        "The Chair shall appoint three members to each standing committee.",
+        "The Secretary shall appoint four members to each standing board.",
+      ).filter((p) => p.startsWith("d:")),
+    ).toEqual(["d:Chair", "d:three", "d:committee"]);
+  });
+
+  it("keeps word marks for two one-word swaps in a short sentence", () => {
+    for (const [old, next, struck] of [
+      ["The Chair shall appoint three members.", "The Secretary shall appoint four members.", ["d:Chair", "d:three"]],
+      ["No member shall vote by proxy.", "Any member may vote by proxy.", ["d:No", "d:shall"]],
+    ] as const)
+      expect(read(old, next).filter((p) => p.startsWith("d:"))).toEqual(struck);
+  });
+
+  it("keeps three words at both ends, and a blank inside what it redraws", () => {
+    expect(
+      read(
+        "Members of the Board may only ever be removed by a formal vote of the convention in open session.",
+        "Members of the Board can be dismissed whenever [[SHARE]] of delegates agree in open session.",
+      ),
+    ).toEqual([
+      "s:Members of the Board ",
+      "d:may only ever be removed by a formal vote of the convention",
+      "i:can be dismissed whenever _ of delegates agree",
+      "s: in open session.",
+    ]);
+  });
+
+  it("strikes the old words before both paragraphs a redraw makes of one", () => {
+    const parts = markedDiff(
+      ["The annual fee is due from every member in March of each year, without any exception."],
+      ["The annual fee is set by the committee.", "", "Members pay it when they join, without any exception."],
+    );
+    expect(parts.map((p) => p.change)).toEqual(["same", "del", "ins", "same"]);
+    expect(parts[2]!.tokens.map((t) => ("text" in t ? t.text : "_")).join("")).toContain("\n\n");
+  });
+
+  it("parts a struck sentence from added words that open with a comma", () => {
+    const parts = separated(
+      sentenceDiff(
+        ["Notice is given on paper or by electronic mail, sent to the address the member has given."],
+        ["Notice is given on paper, signed, and sent by post or handed over in person."],
+      ),
+    );
+    expect(parts.map((p) => p.change)).toEqual(["same", "del", "same", "ins"]);
+  });
+
+  it("keeps word marks where several small fixes leave most of it standing", () => {
+    const parts = read(
+      "The Secretary shall send a written notice of every regular meeting to each member of the Board at least ten days before the date set for it.",
+      "The Secretary shall send a printed notice of every ordinary meeting to each member of the Board at least fifteen days before the date fixed for it.",
+    );
+    expect(parts.filter((p) => p.startsWith("d:"))).toEqual(["d:written", "d:regular", "d:ten", "d:set"]);
   });
 });
 

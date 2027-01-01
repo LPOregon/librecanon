@@ -385,7 +385,8 @@ its lines do (`--text-width`, the measure resolved in the document's serif; `.do
 - **One inline text, not two blocks** (decided 2026-11-12). A changed passage is drawn once,
   as a single flowing paragraph with `del` and `ins` in place, the way committee reports mark
   text. Never draw old and new versions as two stacked blocks. Where struck and added text meet,
-  the struck text comes first.
+  the struck text comes first. A sentence with too little left standing is redrawn inside that same paragraph:
+  one struck run, then one added run, between the words it keeps at either end (SPEC §6).
 - `ins`: `--ins-fg` on `--ins-bg`, underline 1.5 px, offset 3 px. `del`: `--del-fg` on
   `--del-bg`, line-through. Both get 1 px horizontal padding and radius 2 px; they never
   change line-height.

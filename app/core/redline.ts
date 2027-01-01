@@ -666,9 +666,11 @@ export function diffWithBlanks(oldLines: string[], newLines: string[]): DiffPart
 }
 
 /**
- * Display only: where most of a sentence changed, the word diff reads as confetti, so that sentence is drawn as the old one struck
- * and the new one added whole. A sentence that changed by a word or two keeps its word-level marks, and so does one that keeps three words or
- * more in one run at its very start or end, however much of the rest changed. Notices and exports keep `diffWithBlanks`.
+ * Display only: where too little of a sentence is left standing, the word diff reads as confetti, so the sentence is redrawn: the old
+ * wording struck, then the new added, between whatever three words or more it keeps at its start and at its end. Too little: more than half
+ * of it changed, under half of its old words kept, or three or more places changed with two-thirds of the old words or less kept.
+ * It needs words struck and added. Otherwise the sentence keeps its word-level marks, as does one that keeps three words or more in one
+ * run at its very start or end, however much of the rest changed. Notices keep `diffWithBlanks`.
  */
 export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[] {
   type Atom = { change: DiffPart["change"]; token: BlankPart; ends: boolean };
@@ -702,17 +704,35 @@ export function sentenceDiff(oldLines: string[], newLines: string[]): DiffPart[]
       (!changed(group.slice(0, first)) || !changed(group.slice(last)))
     );
   };
+  const asPart = (a: Atom): DiffPart => ({ change: a.change, tokens: [a.token] });
+  const words = (atoms: Atom[]) => atoms.reduce((n, a) => n + wordCount(a.token), 0);
+  // Under half of the old words stay, or three or more places change and two-thirds of them or less stay. A struck run and the added run
+  // beside it are one place, and the space between two changes does not part them.
+  const fewStand = () => {
+    const kept = words(group.filter((a) => a.change === "same"));
+    const old = kept + words(group.filter((a) => a.change === "del"));
+    const solid = group.filter((a) => a.change !== "same" || !("text" in a.token) || a.token.text.trim() !== "");
+    const places = solid.filter((a, i) => a.change !== "same" && (i === 0 || solid[i - 1]!.change === "same")).length;
+    return old > 0 && (2 * kept < old || (places >= 3 && 3 * kept <= 2 * old));
+  };
+  /** The old wording struck, then the new added; unchanged words inside stay in both. A start or end of three words or more is not redrawn. */
+  const redraw = () => {
+    const first = group.findIndex((a) => a.change !== "same");
+    const after = group.findLastIndex((a) => a.change !== "same") + 1;
+    const from = words(group.slice(0, first)) >= 3 ? first : 0;
+    const to = words(group.slice(after)) >= 3 ? after : group.length;
+    const middle = group.slice(from, to);
+    for (const a of group.slice(0, from)) push("same", a.token);
+    for (const a of middle) if (a.change !== "ins") push("del", a.token);
+    for (const a of middle) if (a.change !== "del") push("ins", a.token);
+    for (const a of group.slice(to)) push("same", a.token);
+  };
   const flush = () => {
     const changed = group.filter((a) => a.change !== "same").reduce((n, a) => n + size(a), 0);
     const total = group.reduce((n, a) => n + size(a) * (a.change === "same" ? 2 : 1), 0);
     const mixed = group.some((a) => a.change === "del") && group.some((a) => a.change === "ins");
-    if (mixed && changed * 2 > total && !keepsAnEnd()) {
-      // Old sentence struck, then new sentence added; unchanged words inside it stay in both.
-      for (const a of group) if (a.change !== "ins") push("del", a.token);
-      for (const a of group) if (a.change !== "del") push("ins", a.token);
-    } else
-      for (const p of gathered(group.map((a): DiffPart => ({ change: a.change, tokens: [a.token] }))))
-        for (const t of p.tokens) push(p.change, t);
+    if (mixed && !keepsAnEnd() && (changed * 2 > total || fewStand())) redraw();
+    else for (const p of gathered(group.map(asPart))) for (const t of p.tokens) push(p.change, t);
     group = [];
   };
   // A changed sentence whose own last word or mark changed has no terminator-plus-space inside one part; it ends where each changed side
@@ -844,7 +864,8 @@ export function gathered<T extends DiffPart>(parts: T[], together: (a: T, b: T) 
 }
 
 /** Display only (apply after `sentenceDiff`): a struck run followed straight away by an added one gets a real space between them, so copied or read-out text is not "fourthree".
- *  Added punctuation belongs to the word before it and gets none: a space both runs end in follows them once ("home and, a", not "home and , a"). */
+ *  Added punctuation belongs to the word before it and gets none: a space both runs end in follows them once ("home and, a", not "home and , a").
+ *  Not so after a struck sentence, which ends in its own full stop: "given. , signed", not "given., signed". */
 export function separated(parts: DiffPart[]): DiffPart[] {
   const space: DiffPart = { change: "same", tokens: [{ text: " " }] };
   const trimmed = ({ change, tokens }: DiffPart): DiffPart => ({
@@ -855,7 +876,7 @@ export function separated(parts: DiffPart[]): DiffPart[] {
   for (let i = 0; i < parts.length; i++) {
     const [p, next] = [parts[i]!, parts[i + 1]];
     if (p.change !== "del" || next?.change !== "ins") out.push(p);
-    else if (!/^[.,;:!?)”’]/.test(textOf(next.tokens))) out.push(p, space);
+    else if (!/^[.,;:!?)”’]/.test(textOf(next.tokens)) || /[\p{L}\p{N}][^]*[.?!]["”’)]*\s*$/u.test(textOf(p.tokens))) out.push(p, space);
     else {
       const both = / $/.test(textOf(p.tokens)) && / $/.test(textOf(next.tokens));
       out.push(...(both ? [trimmed(p), trimmed(next), space] : [p, next]));
