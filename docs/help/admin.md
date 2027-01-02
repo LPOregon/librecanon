@@ -102,6 +102,7 @@ Check these before you create the set:
 - **The fields.** The address is the word in the set's web address and cannot be changed later. Adopted says when and where the text was adopted.
 - **Vote to amend** is the vote an amendment needs, in your words. The page never takes it from the text. Leave it blank if you are not sure. A vote that differs for some articles, or a later change to it, is set in `config.yml`.
 - **The headings.** Each line can be made a title, a heading, a subheading, or text, or be left out. **All text** shows every line, page by page.
+- **Headings that were missed.** Headings written `Art. I` or `Sec.1` are read as text. Make each one a heading or a subheading here. The site does not renumber headings written this way when one is added or struck. If you want it to, choose **Download these files**, write them as `Article I` or `Sec. 1` in the heading lines, and import the files. That changes the wording of your text, so check that your organization accepts it.
 - **Several documents in one PDF.** A charter and its bylaws become two documents. **Join to the document above** makes them one.
 - **To check.** Words broken at a line's end, pages whose lines may be out of order (tables and columns), words with a wrong letter, and gaps in the numbering. Compare them with the PDF.
 - **Left out.** Page headers and footers, line numbers, the contents list, and the cover. **Put back** returns a header, a footer or line numbers to the text. A line of the contents list or the cover is returned by choosing what it is.
