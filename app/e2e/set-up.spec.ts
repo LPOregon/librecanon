@@ -239,7 +239,9 @@ test("the review is kept when another page is opened, and asks before Start over
 
   await page.getByRole("button", { name: "Start over" }).click();
   const dialog = page.getByRole("dialog", { name: "Start over?" });
+  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
   await expect(page.getByLabel("Short name")).toHaveValue("Cake");
   await page.getByRole("button", { name: "Start over" }).click();
   await dialog.getByRole("button", { name: "Start over" }).click();

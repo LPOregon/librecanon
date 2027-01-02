@@ -7,6 +7,7 @@ import { BLANK_SRC, tokens as wordTokens, type Edit, type Segment } from "./merg
 import { MD_BLOCK } from "./edit/split";
 import { blocksOf, paragraphAt, plainLine, startsBlock } from "./outline";
 import { pluralWord, unitWords } from "./edit/sections";
+import { wordNumber } from "./numberWords";
 import type { DocDef } from "./snapshot";
 
 export type RedlineMode = "redline" | "clean" | "changes-only";
@@ -224,7 +225,7 @@ const headingNumber = (l: string): string =>
     .replace(HEADING_LINE, "")
     .split(/\s+/)
     .slice(0, 2)
-    .find((w) => /\d|^[IVXLCDM]+\b/.test(w)) ?? "";
+    .find((w, i) => /\d|^[IVXLCDM]+\b/.test(w) || (i === 1 && wordNumber(w.replace(/[.:]$/, "")))) ?? "";
 /** A heading change that keeps every number: a renaming, not a renumbering (a heading with no number can only be renamed). */
 export const renamedOnly = (base: string[], h: Hunk): boolean =>
   renumberedFrom(base, h).length > 0 &&

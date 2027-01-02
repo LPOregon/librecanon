@@ -5638,9 +5638,10 @@ Cleaning the source:
 
 Recognising headings in plain text:
 
-- A heading is `Article`, `Rule` or the stored text's own `##` word, in that capitalisation or all capitals; `Sec.`/`Section`;
-  or `Provisos`. A heading or a `1.`/`a.` item counts only where one can start: first, after a blank line, after the end of a
-  sentence, or after a heading or item line. A heading may also follow a short title or cover line.
+- A heading is `Article`, `Rule` or the stored text's own `##` word, in that capitalisation or all capitals; `Sec.`/`Section`,
+  in capitals too and `Sec` without its point; or `Provisos`. A heading or a `1.`/`a.` item counts only where one can start: first, after a blank line, after
+  the end of a sentence, or after a heading or item line. A heading may also follow a short title or cover line.
+- A number is in figures, Roman numerals or, for an article, a word (`ARTICLE TWENTY-ONE`, to 99), capitalised or in capitals.
 - A heading also needs a name, title or nothing after its number, so "Article V shall not…" or a wrapped "Section 7 of
   Article IV…" stays a sentence.
 - A section line that is a paragraph by itself, ends in no sentence punctuation and is not followed by a lowercase line is a
@@ -5649,8 +5650,8 @@ Recognising headings in plain text:
   closing punctuation is a heading too, when its number follows on from the last and it does not continue a list. The stored
   text's unnumbered headings before the first number are kept as headings, and a pasted first line equal to the stored title is
   kept as the `# ` title.
-- Headings are written in the stored text's own words (`## Article N – Name` or `## Rule N – Name`; `### Sec. N. Title` or
-  `### Section N – Title`).
+- Headings are written in the stored text's own words, capitals and punctuation (`## Article N – Name` or `## RULE N. Name`;
+  `### Sec. N. Title` or `### Section N – Title`). Where the stored text's sections are its top level (`## Sec. N. Name`), they stay there.
 
 What is stored around the text:
 
@@ -5696,8 +5697,8 @@ Finding the parts (`core/importPdf/`, rules and no model):
   by what they have in common, each with **Put back**, which reads the file again with those lines as text, where the PDF has
   them. One that reads like text is marked to be checked.
 - **Headings** are numbered lines whose number goes on from the one before: Article, Rule, Bylaw, Chapter, Title, Part or
-  Section, or a bare number in a heading's font; Section or `N.M` beneath them; and Addendum, Appendix, Exhibit, Schedule and
-  Annex in runs of their own. Anything else is text. A gap in the numbering is listed.
+  Section (or `Sec.`, `Sec`), or a bare number in a heading's font; Section or `N.M` beneath them; and Addendum, Appendix, Exhibit,
+  Schedule and Annex in runs of their own. Anything else is text. A gap in the numbering is listed.
 - **A contents list and the cover before it** are left out and can be put back line by line. A preamble is kept.
 - **A second document** starts where such a run starts again at 1. Each is a document of the set, unless the admin joins it to
   the one before.
@@ -6023,10 +6024,11 @@ The committee-flexibility assessment’s remaining proposals have these disposit
     provision as labels shift. Preserve adopted and historical wording and proposal IDs.
   - Detect ambiguity, including explicit numbering in older proposals, before offering a clean result.
   - Report, Notice and Composite use the numbering for their own inputs (§18); the Notice states the consequential renumbering.
+  - A number written as a word after the heading's own word (`ARTICLE ONE`, to 99) is counted too, and written in its own capitals.
   - Leading (`## Preamble`) and trailing (`## Provisos`) unnumbered headings sit outside the numbering sequence: they are
     neither counted nor renumbered.
 - **Citations** (#51). Flag recognizable references whose original target moves or disappears, even if the old number still
-  exists. A plural list ("Articles II, III, and V") is one citation per listed number; a "through" range yields its endpoints
+  exists. "Article 2" and "Article Two" both cite ARTICLE TWO. A plural list ("Articles II, III, and V") is one citation per listed number; a "through" range yields its endpoints
   only. A section and the article it belongs to are one citation, whether the article comes first or after "of" ("Article VII, Section 2",
   "Section 2(a) of Article VII", "Sections 3 and 4 of Article II"): never also a citation of the whole article, nor of the citing
   article's own Section 2. Known limit: "Section 2, Article VII", "Section 2 in Article VII" and "Section 2 of Articles II and III"

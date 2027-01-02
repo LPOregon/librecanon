@@ -1,5 +1,6 @@
 // The one reader of written citations ("Article V, Section 2", "Sections 3 and 4 of Article II"): what a line cites, and which adopted
 // heading that is. `structuralCitations.ts` asks where a cited heading moves; `citedElsewhere` asks who cites a changed one (SPEC §15).
+import { SPELLED, wordNumber } from "./numberWords";
 import { HEADING } from "./outline";
 import { hitContext } from "./edit/split";
 import { bodyStart, plainBlanks } from "./redline";
@@ -19,7 +20,9 @@ export type Ref = {
   through?: Ref;
 };
 
-const token = "[0-9]+(?:\\.[0-9]+)*|[IVXLCDM]+";
+// A number word in small letters ("rule one way or the other") is no number. The patterns below take any case, so it is blanked first.
+const SMALL_WORD = /(?<![\w-])[a-z]{3,}(?:-[a-z]+)?(?!\w)/g;
+const token = `[0-9]+(?:\\.[0-9]+)*|[IVXLCDM]+|${SPELLED}`;
 const section = `(?:\\bSec(?:tion)?\\.? +|§ *)(${token})`;
 const article = `\\b(Art(?:icle)?\\.?|Rule) +(${token})`;
 // "Section 2 of Article VII", "Section 2(a) of Article VII": the article belongs to the section's citation, it is not one of its own.
@@ -57,7 +60,8 @@ const textOf = ({ kind, article, section, plank }: Parts): string =>
     ? `Plank ${plank}`
     : [article && `${/^rule/i.test(kind!) ? "Rule" : "Article"} ${article}`, section && `Section ${section}`].filter(Boolean).join(", ");
 const ref = (start: number, end: number, parts: Parts): Ref => ({ text: textOf(parts), start, end, ...parts });
-export const refsIn = (text: string): Ref[] => {
+export const refsIn = (line: string): Ref[] => {
+  const text = line.replace(SMALL_WORD, (word) => (wordNumber(word) ? "\0".repeat(word.length) : word));
   const read: Array<[number, number]> = [];
   const out: Ref[] = [...text.matchAll(plural)].flatMap((m) => {
     if (!m[3]) return [];
@@ -126,7 +130,9 @@ export function targetOf<H extends AdoptedHeading>(
   headings: readonly H[],
   local: number | null,
 ): { heading: H; article?: H } | undefined {
-  const equalNumber = (label: string, n: string) => labelNumber(label).toUpperCase() === n.toUpperCase();
+  // "Article 2" is how some cite ARTICLE TWO.
+  const value = (n: string) => String(wordNumber(n) || n.toUpperCase());
+  const equalNumber = (label: string, n: string) => value(labelNumber(label)) === value(n);
   const articles =
     article &&
     headings.filter(

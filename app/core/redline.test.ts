@@ -424,6 +424,8 @@ describe("a strike that starts at the blank line above its section", () => {
     expect(change("### 4. Quorum", "### 4. Attendance")).toBe(true);
     expect(change("## Article XI – Dues", "## Article XI – Fees")).toBe(true);
     expect(change("## Article XI – Dues", "## Article XII – Dues")).toBe(false);
+    expect(change("## ARTICLE TWO. DUES", "## ARTICLE ONE. DUES")).toBe(false);
+    expect(change("## ARTICLE TWO. DUES", "## ARTICLE TWO. FEES")).toBe(true);
     expect(change("### Preamble", "### Introduction")).toBe(true);
   });
 });

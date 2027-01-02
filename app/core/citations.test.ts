@@ -67,6 +67,23 @@ describe("refsIn", () => {
     expect(refsIn("Sections 1, 2 ".repeat(5000))).toHaveLength(10000);
     expect(performance.now() - began).toBeLessThan(500);
   });
+  it("reads a number written as a word only where it is one", () => {
+    expect(read("See Article Two, Section 3, Article Twenty-one and Articles One and Three.").map(([text]) => text)).toEqual([
+      "Article Two, Section 3",
+      "Article Twenty-one",
+      "Article One",
+      "Article Three",
+    ]);
+    for (const prose of [
+      "The chair may rule one way or the other.",
+      "No rule ten years old binds, nor a rule two thirds of members adopt.",
+      "It is under section one hundred, and plank one is void.",
+      "Under Article One Hundred of the code.",
+      "Article Sixteenth is void.",
+    ])
+      expect([prose, read(prose)]).toEqual([prose, []]);
+    expect(read("See Section 3 and one other.").map(([text]) => text)).toEqual(["Section 3"]);
+  });
   it("marks each through or to pair of a list", () => {
     expect(read("Article II, Sections 2 through 4")).toEqual([
       ["Article II, Section 2", "Article II, Sections 2 through 4", "Article II, Section 4"],

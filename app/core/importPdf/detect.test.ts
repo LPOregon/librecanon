@@ -46,6 +46,31 @@ describe("heading forms", () => {
     expect([part!.notes, part!.words, part!.numbering]).toEqual([[], { level1: "Article", level2: "Section" }, "roman"]);
   });
 
+  it("ARTICLE TWENTY-ONE, after TWENTY", () => {
+    const words = "ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE TEN ELEVEN TWELVE THIRTEEN FOURTEEN FIFTEEN SIXTEEN SEVENTEEN EIGHTEEN";
+    const names = [...words.split(" "), "NINETEEN", "TWENTY", "TWENTY-ONE"].map((n) => `ARTICLE ${n}. DUES`);
+    expect(heads(...names.flatMap((n) => [bold(n), ...TEXT]))).toEqual(names.map((n) => `## ${n}`));
+  });
+
+  it.each(["Sec. 1.", "SEC. 1.", "Sec 1:"])("%s, which counts as a section", (one) => {
+    const two = one.replace("1", "2");
+    const own = [bold(`${one} Dues`), ...TEXT, `${two} Chair. The Chair shall preside at the meetings.`];
+    const [part] = find([bold("Article I: Name"), ...TEXT, bold("Article II: Members"), ...own]);
+    expect(shown([part!]).slice(3)).toEqual([`### ${one} Dues`, PARA, `### ${two} Chair.`, "The Chair shall preside at the meetings."]);
+    expect([part!.notes, part!.words]).toEqual([[], { level1: "Article", level2: "Section" }]);
+  });
+
+  it("Sec. 1. at the top level, where there are no articles", () => {
+    const [part] = find([bold("Sec. 1. Name"), ...TEXT, bold("Sec. 2. Dues"), ...TEXT]);
+    expect(shown([part!])).toEqual(["## Sec. 1. Name", PARA, "## Sec. 2. Dues", PARA]);
+    expect(part!.words).toEqual({ level1: "Section", level2: "Section" });
+  });
+
+  it("not a sentence that starts with Sec. 2", () => {
+    const own = [bold("Sec. 1. Dues"), ...TEXT, "Sec. 2 of the Act applies.", "Sec. 2, as amended, applies."];
+    expect(heads(bold("Article I: Name"), ...TEXT, bold("Article II: Members"), ...own)).toHaveLength(3);
+  });
+
   it("a styled 19. where no article has a word", () => {
     const lines = Array.from({ length: 19 }, (_, i) => [bold(`${i + 1}. Corporate Powers`, { h: 14 }), ...TEXT]);
     const parts = find(...lines.map((l) => l));

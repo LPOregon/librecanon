@@ -20,6 +20,7 @@ import { unitWords } from "./edit/sections";
 import { touchesHunk } from "./edit/selection";
 import { editsOf, type Edit } from "./merge/difflib";
 import { mergeEdits, rebase, splitlines } from "./merge/merge";
+import { COUNTED, SPELLED } from "./numberWords";
 import { conflictMap, leftOut, packageList } from "./report";
 import { visibleProposals } from "./select";
 import {
@@ -512,8 +513,9 @@ const applied = (base: string[], edits: Edit[], from: number, to: number): strin
 const meets = ([a, b]: Edit, from: number, to: number): boolean =>
   from === to ? a <= from && from <= b : a === b ? from < a && a < to : a < to && b > from;
 
+const NUMBER = new RegExp(`^(#+\\s+)(?:(?:\\p{L}+\\.?\\s+)?(?:\\d+(?:\\.\\d+)*|[IVXLC]+)|${COUNTED}\\s+${SPELLED})[.:]?\\s+(?=\\S)`, "u");
 /** A heading without the number an import gives it: a new section is written without one. */
-const unnumbered = (line: string): string => line.replace(/^(#+\s+)(?:\p{L}+\.?\s+)?(?:\d+(?:\.\d+)*|[IVXLC]+)[.:]?\s+(?=\S)/u, "$1");
+const unnumbered = (line: string): string => line.replace(NUMBER, "$1");
 
 /** How often `block` stands in `lines`, blank lines at its ends aside. */
 function standing(lines: string[], block: string[]): number {

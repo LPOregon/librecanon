@@ -1,5 +1,6 @@
 // Projection of a selected merge. Adopted coordinates and stored edits stay literal.
 import { pluralWord, unitWords } from "./edit/sections";
+import { numberWord, SPELLED, wordNumber } from "./numberWords";
 import { HEADING, touchedHeadings } from "./outline";
 import { bodyStart } from "./redline";
 import type { Edit, MergeResult, Segment } from "./merge/merge";
@@ -13,7 +14,8 @@ export type Provision = {
   owners: string[];
 };
 
-type Format = { prefix: string; suffix: string; style: "arabic" | "roman" | "decimal" };
+/** `capitals`: a number written as a word is all in them ("ONE"). */
+type Format = { prefix: string; suffix: string; style: "arabic" | "roman" | "decimal" | "word"; capitals?: boolean };
 type Numbered = Format & { path: number[]; label: string };
 type Heading = {
   line: number;
@@ -60,11 +62,13 @@ function roman(n: number): string {
     .join("");
 }
 
-function parsePath(token: string): Pick<Numbered, "path" | "style"> | undefined {
+const WORD = new RegExp(`^${SPELLED}$`);
+function parsePath(token: string): Pick<Numbered, "path" | "style" | "capitals"> | undefined {
   if (/^[1-9]\d{0,8}(?:\.[1-9]\d{0,8})*$/.test(token)) {
     const path = token.split(".").map(Number);
     return { path, style: path.length === 1 ? "arabic" : "decimal" };
   }
+  if (WORD.test(token)) return { path: [wordNumber(token)], style: "word", capitals: token === token.toUpperCase() };
   if (!/^[IVXLCDM]+$/.test(token)) return;
   let n = 0;
   let rest = token;
@@ -81,17 +85,18 @@ const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 function headingNumber(text: string, names: string[]): Numbered | undefined {
   const prefixes = [...new Set(names)].map(escape).join("|");
-  const match = new RegExp(`^((?:(?:${prefixes}) +)?)([0-9]+(?:\\.[0-9]+)*|[IVXLCDM]+)([.:]?)(?=$|[ \\t])`, "i").exec(text);
+  const match = new RegExp(`^((?:(?:${prefixes}) +)?)([0-9]+(?:\\.[0-9]+)*|[IVXLCDM]+|${SPELLED})([.:]?)(?=$|[ \\t])`, "i").exec(text);
   if (!match || (!match[1] && !match[3] && !/^\d/.test(match[2]!))) return;
   const parsed = parsePath(match[2]!);
-  if (parsed) return { ...parsed, prefix: match[1]!, suffix: match[3]!, label: match[0] };
+  // "One Member, One Vote" is a name.
+  if (parsed && (match[1] || parsed.style !== "word")) return { ...parsed, prefix: match[1]!, suffix: match[3]!, label: match[0] };
 }
 
 const headingNames = (depth: number, structure: DocDef["structure"]): string[] => {
   const config = structure && typeof structure === "object" ? structure : undefined;
   const extra = depth === 2 ? config?.level1 : config?.level2;
   return [
-    ...(depth === 2 ? ["Article", "Rule", "Plank", "Part"] : ["Sec.", "Sec", "Section", "Plank"]),
+    ...(depth === 2 ? ["Article", "Rule", "Plank", "Part", "Sec.", "Sec"] : ["Sec.", "Sec", "Section", "Plank"]),
     ...(typeof extra === "string" && extra ? [extra] : []),
   ];
 };
@@ -133,7 +138,11 @@ function headings(lines: string[], structure: DocDef["structure"]): Heading[] {
     const number = headingNumber(text, names);
     const prefix = names.map(escape).join("|");
     const unsupportedNumber =
-      !number && new RegExp(`^(?:(?:(?:${prefix}) +)?[0-9]|(?:${prefix}) +(?:[IVXLCDM]+|[A-Z])(?=[ .:\t–—-]|$))`, "i").test(text);
+      !number &&
+      new RegExp(
+        `^(?:(?:(?:${prefix}) +)?[0-9]|(?:${prefix}) +(?:[IVXLCDM]+|[A-Z]|${SPELLED}|[A-Z-]+[ -](?:hundred|thousand))(?=[ .:\t–—-]|$))`,
+        "i",
+      ).test(text);
     const h: Heading = {
       line,
       depth,
@@ -299,7 +308,8 @@ export function projectNumbering(base: string[], structure: DocDef["structure"],
       const parentPath = parent?.result?.path ?? parent?.number?.path;
       const prefix = parentPath ?? (before[0]?.number ?? after[0]?.number)?.path.slice(0, -1);
       const path = format.style === "decimal" && prefix ? [...prefix, n] : [n];
-      const token = format.style === "roman" ? roman(n) : path.join(".");
+      const spelled = (h.number ?? format).capitals ? numberWord(n).toUpperCase() : numberWord(n);
+      const token = format.style === "roman" ? roman(n) : format.style === "word" ? spelled : path.join(".");
       if (!token || (format.style === "decimal" && path.length < 2)) {
         fail(h.line, owners, "Review the numbering convention for this heading.");
         continue;
@@ -350,7 +360,8 @@ export function labelNumber(label: string): string {
 }
 
 export function locationLabel(label: string): string {
-  return /^(?:Sec\.? |Section |\d)/i.test(label) ? `§${labelNumber(label)}` : label;
+  const number = labelNumber(label);
+  return /^(?:Sec\.? |Section |\d)/i.test(label) && !wordNumber(number) ? `§${number}` : label;
 }
 
 export function provisionAt(projection: Projection, at: number): Provision | undefined {

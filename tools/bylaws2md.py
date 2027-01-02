@@ -19,8 +19,14 @@ import re
 import sys
 
 # A heading's rest is empty or starts like a title (the TS HEADING_REST): "Article XV of these bylaws." is a sentence.
-ARTICLE = re.compile(r"^(?i:article)\s+([IVXLC]+|\d+)(?=\s|[–—:.-]|$)\s*[–—:.-]?\s*((?:[A-Z0-9“\"(].*)?)$")
-SECTION = re.compile(r"^(Sec\.|(?i:section))\s+(\d+[A-Za-z]?)\.?(?:\s+([A-Z0-9“\"(].*))?$")
+# "ONE" to "NINETY-NINE", capitalised or in capitals (the TS numberWords.ts).
+SMALL = ("One Two Three Four Five Six Seven Eight Nine Ten Eleven Twelve Thirteen Fourteen Fifteen Sixteen Seventeen "
+         "Eighteen Nineteen").split()
+TENS = "Twenty Thirty Forty Fifty Sixty Seventy Eighty Ninety".split()
+WORDS = SMALL + [t + d for t in TENS for d in ["", *(f"-{s}" for s in SMALL[:9]), *(f"-{s.lower()}" for s in SMALL[:9])]]
+SPELLED = "|".join(sorted({f for w in WORDS for f in (w, w.upper())}, key=len, reverse=True))
+ARTICLE = re.compile(rf"^(?i:article)\s+([IVXLC]+|\d+|{SPELLED})(?=\s|[–—:.-]|$)\s*[–—:.-]?\s*((?:[A-Z0-9“\"(].*)?)$")
+SECTION = re.compile(r"^(S(?:ec|EC)\.?|(?i:section))\s+(\d+[A-Za-z]?)(?:[.:]|\s+[–—-](?=\s|$))?(?:\s+([A-Z0-9“\"(].*))?$")
 ITEM = re.compile(r"^(\([a-z0-9]{1,4}\)|[a-z]\)|\d+\.)\s+")
 PAGENUM = re.compile(r"^\s*\d{1,3}\s*$")
 END_MARK = re.compile(r"^\s*#{3}\s*$")

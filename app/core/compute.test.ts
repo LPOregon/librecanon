@@ -254,6 +254,14 @@ it("articleToken and shortCite handle articles, numbered rules and bare headings
   expect(articleToken("## Article VII – Executive Committee")).toBe("VII");
   expect(articleToken("## Rule 8 – Voting")).toBe("Rule 8");
   expect(articleToken("## Preamble")).toBe("Preamble");
+  expect(articleToken("## ARTICLE TWENTY-ONE. DUES")).toBe("ARTICLE TWENTY-ONE");
+  expect(articleToken("## ARTICLE ONE National Convention")).toBe("ARTICLE ONE");
+  expect(articleToken("## Article Twenty-One – Dues")).toBe("Twenty-One");
+  for (const name of ["One Member, One Vote", "The Ten Principles", "Part One-Time Fees"]) expect(articleToken(`## ${name}`)).toBe(name);
+  expect(shortCite({ article: "I", section: "Section One. Name" })).toBe("Art. I Section One");
+  expect(formalCite({ article: "I", section: "SECTION TWO – Name" })).toBe("Article I, Section TWO");
+  expect(shortCite({ article: "I", section: "The Ten Principles" })).toBe("Art. I, “The Ten Principles”");
+  expect(shortCite({ article: articleToken("## Article One – Name"), section: "Sec. 2. Dues" })).toBe("Art. One §2");
   expect(shortCite({ article: "VII", section: "Sec. 4" })).toBe("Art. VII §4");
   expect(shortCite({ article: "Rule 8", section: "1" })).toBe("Rule 8 §1");
   expect(shortCite({ article: "VII", section: "" })).toBe("Art. VII");
@@ -420,6 +428,22 @@ it("warns for every number in a plural citation list", () => {
   expect(combineSet(set, ["A"]).citations.map((w) => [w.from, w.to])).toEqual([
     ["Article III", "Article IV"],
     ["Article V", "Article VI"],
+  ]);
+});
+
+it("warns about a citation of an article whose number is a word, in words or figures", () => {
+  const set = loadSnapshotTest().sets.find((s) => s.id === "lp-national")!;
+  const target = set.documents.find((d) => d.id === "bylaws")!;
+  const source = set.documents.find((d) => d.id !== "bylaws")!;
+  const title = set.config.documents.find((d) => d.id === target.id)!.title;
+  target.base.text = "## ARTICLE ONE. A\n## ARTICLE TWO. B\n### Section 1\n## ARTICLE THREE. C";
+  source.base.text = `## Rule 8\nSee Article Two of the ${title}.\nSee Article 2, Section 1 of the ${title}.\nSee Articles One and Three of the ${title}.`;
+  set.proposals = [{ ...set.proposals[0]!, id: "A", edits: { [target.id]: [[0, 1, []]] } }];
+  expect(combineSet(set, ["A"]).citations.map((w) => [w.from, w.to])).toEqual([
+    ["ARTICLE TWO.", "ARTICLE ONE."],
+    ["ARTICLE TWO. §1", "ARTICLE ONE. §1"],
+    ["ARTICLE ONE.", null],
+    ["ARTICLE THREE.", "ARTICLE TWO."],
   ]);
 });
 

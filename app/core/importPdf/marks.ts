@@ -1,5 +1,7 @@
 // What a line says it is numbered: "ARTICLE ONE", "Section 2.10:", "19.", "A." (detect.ts decides whether it is a heading).
 
+import { numberWord, wordNumber } from "../numberWords";
+
 type Style = "roman" | "arabic" | "word" | "letter" | "decimal";
 /** One way to read a number. "C" is the letter after B and the roman hundred: the run it stands in decides. */
 export type Num = { style: Style; n: number; major?: number };
@@ -11,10 +13,6 @@ export type Mark = { kind: Kind; word: string; label: string; nums: Num[]; end: 
 const ADDENDA = ["addendum", "appendix", "exhibit", "schedule", "annex"];
 export const isAddendum = (kind: Kind): kind is Addendum => ADDENDA.includes(kind);
 
-const NUMBER_WORDS =
-  "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split(
-    " ",
-  );
 const ROMAN: Array<[string, number]> = [
   ["C", 100],
   ["XC", 90],
@@ -54,7 +52,7 @@ export const numbered = (mark: Mark, n: number): Num | undefined => mark.nums.fi
 /** A number written the way `like` is, for naming one that is missing. */
 function written(num: Num): string {
   if (num.style === "roman") return toRoman(num.n);
-  if (num.style === "word") return (NUMBER_WORDS[num.n - 1] ?? String(num.n)).toUpperCase();
+  if (num.style === "word") return (numberWord(num.n) || String(num.n)).toUpperCase();
   if (num.style === "letter") return String.fromCharCode(64 + num.n);
   return num.major === undefined ? String(num.n) : `${num.major}.${num.n}`;
 }
@@ -66,7 +64,7 @@ function read(label: string, letters: boolean): Num[] {
   const nums: Num[] = [];
   const roman = fromRoman(label);
   if (roman) nums.push({ style: "roman", n: roman });
-  const word = NUMBER_WORDS.indexOf(label.toLowerCase()) + 1;
+  const word = wordNumber(label);
   if (word) nums.push({ style: "word", n: word });
   if (letters && /^[A-Z]$/.test(label)) nums.push({ style: "letter", n: label.charCodeAt(0) - 64 });
   return nums;
@@ -74,9 +72,9 @@ function read(label: string, letters: boolean): Num[] {
 
 // In capitals or capitalised, never "article": a sentence that names one is not a heading.
 const WORD =
-  /^(ARTICLE|RULE|BY-?LAW|CHAPTER|TITLE|PART|SECTION|ADDENDUM|APPENDIX|EXHIBIT|SCHEDULE|ANNEX|Article|Rule|By-?[Ll]aw|Chapter|Title|Part|Section|Addendum|Appendix|Exhibit|Schedule|Annex)\s+/;
+  /^(ARTICLE|RULE|BY-?LAW|CHAPTER|TITLE|PART|SECTION|SEC\.?|ADDENDUM|APPENDIX|EXHIBIT|SCHEDULE|ANNEX|Article|Rule|By-?[Ll]aw|Chapter|Title|Part|Section|Sec\.?|Addendum|Appendix|Exhibit|Schedule|Annex)\s+/;
 // The number, a note some bylaws put against it ("5[new]"), and its punctuation.
-const NUMBER = /^(\d{1,3}(?:\.\d{1,3})?|[A-Za-z]+)(?:\[[^\]]{1,20}\])?((?:\s*[.:–—-])*)(?=\s|$)\s*/;
+const NUMBER = /^(\d{1,3}(?:\.\d{1,3})?|[A-Za-z]+(?:-[A-Za-z]+)?)(?:\[[^\]]{1,20}\])?((?:\s*[.:–—-])*)(?=\s|$)\s*/;
 // What may follow: nothing, or a name. Lowercase, a comma or a bracket is a sentence citing the article.
 const AFTER_POINT = /^($|[^a-z,;)])/;
 const AFTER_SPACE = /^($|[A-Z“"])/;
@@ -86,7 +84,10 @@ const BARE = /^(?:(\d{1,3})\.|(\d{1,3}\.\d{1,3})[.:]?|([A-Z])\.)(?=\s|$)\s*/;
 export function markOf(text: string): Mark | null {
   const word = WORD.exec(text);
   if (word) {
-    const kind = word[1]!.toLowerCase().replace("-", "") as Kind;
+    const kind = word[1]!
+      .toLowerCase()
+      .replace("-", "")
+      .replace(/^sec\.?$/, "section") as Kind;
     const found = NUMBER.exec(text.slice(word[0].length));
     const nums = found ? read(found[1]!, isAddendum(kind)) : [];
     if (!found || !nums.length) return null;

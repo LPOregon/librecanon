@@ -60,6 +60,16 @@ class HeadingTest(unittest.TestCase):
         self.assertIn("### Sec. 2.\n", wrapped)
         self.assertNotIn("### Sec. 2. The", wrapped)
 
+    def test_a_section_in_capitals_or_without_its_point(self):
+        for sec in ("SEC.", "SEC", "Sec"):
+            self.assertIn("### Sec. 1. Dues\n\nTen.\n", convert(["ARTICLE III", f"{sec} 1. Dues. Ten."], "T"))
+
+    def test_an_article_number_in_words_and_a_section_with_a_colon_or_dash(self):
+        out = convert(["ARTICLE TWENTY-ONE. DUES", "Section 1: Rates. Ten.", "Section 2 – Dates. May.", "Section 12-A Applies."], "T")
+        self.assertIn("## Article TWENTY-ONE – DUES\n\n### Sec. 1. Rates\n\nTen.\n\n### Sec. 2. Dates\n\nMay.\n", out)
+        self.assertNotIn("Sec. 12", out)
+        self.assertNotIn("##", convert(["Article One of these bylaws applies."], "T").replace("# T", ""))
+
     def test_a_first_line_broken_after_a_joining_word_is_not_a_title(self):
         out = convert(["ARTICLE III", "Sec. 1. Members may appeal to the", "", "Judicial Committee within thirty days."], "T")
         self.assertIn("### Sec. 1.\n", out)

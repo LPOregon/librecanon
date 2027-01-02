@@ -77,6 +77,33 @@ it("cuts a heading line before its title, keeping marks and the automatic number
   expect(headingPrefix("Not a heading", structure)).toBe("");
 });
 
+it.each([
+  {
+    lines: ["## ARTICLE ONE. NAME", "A.", "## ARTICLE TWO. DUES", "B.", "## ARTICLE THREE. CAKE"],
+    struck: ["## ARTICLE ONE. DUES", "## ARTICLE TWO. CAKE"],
+    added: ["## ARTICLE ONE. NAME", "## ARTICLE TWO. Candles", "## ARTICLE THREE. DUES", "## ARTICLE FOUR. CAKE"],
+  },
+  {
+    lines: ["## Article One – Name", "A.", "## Article Two – Dues", "B.", "## Article Three – Cake"],
+    struck: ["## Article One – Dues", "## Article Two – Cake"],
+    added: ["## Article One – Name", "## Article Two Candles", "## Article Three – Dues", "## Article Four – Cake"],
+  },
+])("keeps numbers written as words in order: $lines.0", ({ lines, struck, added }) => {
+  const heads = (edit: Edit) =>
+    projectNumbering(lines, undefined, mergeEdits(lines, [["A", [edit]]])).cleanLines?.filter((l) => /^##/.test(l));
+  expect(heads([0, 2, []])).toEqual(struck);
+  expect(heads([2, 2, ["## Candles", "C."]])).toEqual(added);
+});
+
+it("counts words past twenty, leaves a name that starts with one alone, and says where it cannot read a number", () => {
+  const spelled = [..."Nineteen Twenty Twenty-One".split(" ")].map((n) => `## Article ${n}. Dues`);
+  const strike = (lines: string[]) => projectNumbering(lines, undefined, mergeEdits(lines, [["A", [[0, 1, []]]]]));
+  expect(strike(spelled).cleanLines).toEqual(["## Article Nineteen. Dues", "## Article Twenty. Dues"]);
+  expect(strike(["## Name", "## One Member, One Vote", "## Dues"]).cleanLines).toEqual(["## One Member, One Vote", "## Dues"]);
+  expect(strike(["## Article one. Name", "## Article two. Dues"]).diagnostics).toHaveLength(1);
+  expect(strike(["## ARTICLE NINETY-NINE. Name", "## ARTICLE ONE HUNDRED. Dues"]).diagnostics).toHaveLength(1);
+});
+
 it("names a heading left under another one by the document's own words", () => {
   const lines = ["## Section 1. A", "### Plank 1. a", "One.", "## Section 2. B", "### Plank 2. b", "Two."];
   const structure = { level1: "Section", level2: "Plank", numbering: "arabic" } as DocDef["structure"];

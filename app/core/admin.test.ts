@@ -115,6 +115,57 @@ describe("import of a published text (SPEC §4, §15; tools/bylaws2md.py; R14)",
     const r = built("Each must:\n(a) The chair shall\npreside over meetings; or\n(b) The secretary.\n");
     expect(r.text).toBe("Each must:\n\n(a) The chair shall preside over meetings; or\n\n(b) The secretary.\n");
   });
+  it.each([
+    "Sec. 1. Name",
+    "SEC. 1. Name",
+    "Sec 1: Name",
+    "SECTION 1. Name",
+    "SECTION 1: Name",
+    "SECTION 1 – Name",
+    "Section 1. Name",
+    "Section 1 – Name",
+    "Section 1: Name",
+  ])("writes sections as the stored text has them, at its level: %s", (one) => {
+    const two = one.replace("1", "2").replace("Name", "Dues");
+    const text = (marks: string) => `${marks} ${one}\n\nA.\n\n${marks} ${two}\n\nEach member pays.\n`;
+    const paste = `${one}\nA.\n${two}\nEach member\npays.\n`;
+    const only = importDocument(`BYLAWS\n\n${paste}`, `# T\n\n${text("##")}`);
+    expect([only.text, only.dropped.map((d) => d.text)]).toEqual([text("##"), ["BYLAWS"]]);
+    const under = "## Article I – Name\n\n";
+    expect(importDocument(`Article I. Name\n${paste}`, under + text("###")).text).toBe(under + text("###"));
+  });
+  it.each(["ARTICLE I. NAME", "ARTICLE ONE. NAME", "Article One: Name", "Chapter One – Name", "BY-LAW 1. NAME", "SECTION I – Name"])(
+    "writes articles as the stored text has them: %s",
+    (one) => {
+      const stored = `## ${one}\n\n### Section 1. Dues\n\nTen.\n`;
+      expect(importDocument(`BYLAWS\n\n${one}\nSection 1. Dues. Ten.\n`, stored).text).toBe(stored);
+    },
+  );
+  it("splits a section's text from its name at the top level too", () => {
+    const stored = "## Sec. 1. Name\n\nA.\n";
+    expect(importDocument("Sec. 1. Name. The name\nis Cake.\n", stored).text).toBe("## Sec. 1. Name\n\nThe name is Cake.\n");
+  });
+  it("keeps articles articles where one heading beside them is a SEC. 1", () => {
+    const stored = "## Article I – Name\n\nA.\n\n## SEC. 1. Transition\n\nB.\n";
+    const r = importDocument("BYLAWS\n\nARTICLE I. Name\nSec. 1. Title\nCake.\n", stored);
+    expect([r.text, r.dropped.map((d) => d.text)]).toEqual(["## Article I – Name\n\n### Sec. 1. Title\n\nCake.\n", ["BYLAWS"]]);
+  });
+  it.each(["The Ten Principles", "Schedule Two", "Phase One Goals", "Schedule 2"])(
+    "is not led astray by a heading “%s” before the articles",
+    (name) => {
+      for (const article of ["Article I – Name", "ARTICLE ONE. Name"]) {
+        const stored = `## ${name}\n\nA.\n\n## ${article}\n\nCake.\n`;
+        expect(importDocument(`${article}\nCake.\n`, stored).text).toBe(`## ${article}\n\nCake.\n`);
+      }
+    },
+  );
+  it("keeps SECTION 1 over Sec. 1", () => {
+    const stored = "## SECTION 1 – Name\n\n### Sec. 1. Dues\n\nTen.\n\n## SECTION 2 – Meetings\n\n### Sec. 1. Call\n\nAny.\n";
+    expect(importDocument("SECTION 1. Name\nSec. 1. Dues\nTen.\nSECTION 2. Meetings\nSec. 1. Call\nAny.\n", stored).text).toBe(stored);
+  });
+  it("leaves a section number with a letter after a hyphen in its sentence", () => {
+    expect(built("The rule is this.\nSection 12-A Applies.\n").text).toBe("The rule is this.\nSection 12-A Applies.\n");
+  });
   it("turns articles, sections and Provisos into the stored heading form", () => {
     const r = built(
       "ARTICLE I – NAME\nThe name is X.\n\nARTICLE IV: MEMBERSHIP\nSec. 1. Classes of Membership. There shall be three\nclasses.\nSec. 2. Registered Members\nThe registered members shall vote.\nProvisos:\nThis takes effect later.\n",
@@ -125,6 +176,8 @@ describe("import of a published text (SPEC §4, §15; tools/bylaws2md.py; R14)",
     );
     expect([r.sourceWords, r.builtWords]).toEqual([34, 34]);
     expect(built("Article Information is public.\n").text).toBe("Article Information is public.\n");
+    for (const sec of ["SEC.", "SEC", "Sec", "SECTION", "Section"])
+      expect(built(`ARTICLE I\n${sec} 1. Dues\nTen.\n`).text).toBe("## Article I\n\n### Sec. 1. Dues\n\nTen.\n");
     expect(built("Sec. 6. Resignation from Membership\n\nEach member may resign.\n").text).toBe(
       "### Sec. 6. Resignation from Membership\n\nEach member may resign.\n",
     );

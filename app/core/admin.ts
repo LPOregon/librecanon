@@ -4,6 +4,7 @@ import { ITEM, MD_BLOCK, splitSentences } from "./edit/split";
 import { inputProblems } from "./merge/blank-lines";
 import { editsOf } from "./merge/difflib";
 import { bodyStart, headingContext } from "./redline";
+import { COUNTED, SPELLED } from "./numberWords";
 import type { DocDef } from "./snapshot";
 import { headingPrefix } from "./structuralNumbering";
 
@@ -78,7 +79,7 @@ export function countProblem(sourceWords: number, builtWords: number): string | 
 // The rules of tools/bylaws2md.py (keep them aligned). A numeral must end where the word does, so "Article Information" is not Article I.
 const PAGE_NUMBER = /^\s*\d{1,3}\s*$/;
 const END_MARK = /^\s*#{3}\s*$/;
-const SECTION = /^(?:Sec\.|[Ss]ection|SECTION)\s+(\d+[A-Za-z]?)\.?(?:\s+(.*))?$/;
+const SECTION = /^(?:S(?:ec|EC)\.?|[Ss]ection|SECTION)\s+(\d+[A-Za-z]?)(?:[.:]|\s+[–—-](?=\s|$))?(?:\s+(.*))?$/;
 const PROVISOS = /^Provisos?:?$/;
 // Lettered items as the LP special rules write them ("a. For each office…"); ITEM covers "(a)", "a)" and "1.".
 const LETTER_ITEM = /^[a-z]\.\s+[A-Z“"(]/;
@@ -118,18 +119,55 @@ export function sectionTitle(rest: string): [string | null, string] {
 
 type Line = { text: string; line: number };
 
+const HEADING_WORD = new RegExp(`^${COUNTED}$`);
+const ARTICLE_NUMBER = `[IVXLC]+|\\d+|${SPELLED}`;
+/** How a level's headings are written: the word, and what stands between the number and the name ("." or ":" or " –"). */
+type Form = { word: string; gap: string };
+
+/** The form of the stored headings with these marks, a word like `word` and a number like `number`: that of the word most of them have. */
+function formOf(stored: string, marks: "##" | "###", word: string, number: string): (Form & { number: string }) | undefined {
+  const found = [...stored.matchAll(new RegExp(`^${marks} (${word}) (${number})\\b(.*)$`, "gm"))];
+  // Of words that come as often, one that starts at 1 or is known to count: "Article I" and not "The Ten Principles".
+  const weight = (w: string) => {
+    const own = found.filter((m) => m[1] === w);
+    return own.length * 3 + Number(own.some((m) => /^(?:1|I|one)$/i.test(m[2]!))) + Number(HEADING_WORD.test(w));
+  };
+  const words = [...new Set(found.map((m) => m[1]!))].map((w) => [w, weight(w)] as const);
+  const most = words.sort((a, b) => b[1] - a[1])[0]?.[0];
+  const first = found.find((m) => m[1] === most);
+  if (!first) return;
+  // One without a name does not show what would stand before it.
+  const gaps = found.flatMap((m) => (m[1] === first[1] ? (/^([.:–—-]?(?: [–—-])?) \S/.exec(m[3]!)?.[1] ?? []) : []));
+  return { word: first[1]!, gap: gaps[0] ?? (/^sec\b/i.test(first[1]!) ? "." : " –"), number: first[2]! };
+}
+const written = (marks: string, { word, gap }: Form, number: string, name: string): string =>
+  `${marks} ${word} ${number}${name ? `${gap} ${name}` : gap.replace(/ .*/, "")}`;
+
 /**
- * The stored text's heading words, so an import writes headings the way the document already does: its `##` word ("Article", "Rule")
- * and its `###` form ("Sec. 3." or "Section 3"). Without a stored text: bylaws2md.py's "Article" and "Sec. N.".
+ * The stored text's heading forms, so an import writes headings the way the document already does: its `##` form ("Article I –",
+ * "RULE 1.") and its sections' ("Sec. 3." or "Section 3"), whose `level` is `##` where the document has nothing above its sections.
+ * Without a stored text: bylaws2md.py's "Article I –" and "Sec. N.".
  */
-function headingStyle(stored: string): { top: string; sub: "Sec." | "Section"; decimal: boolean } {
-  const top = /^## ([A-Z][a-z]+) (?:[IVXLC]+|\d+)\b/m.exec(stored)?.[1] ?? "Article";
+function headingStyle(stored: string): { top: Form; sub: Form; level: "##" | "###"; decimal: boolean } {
+  const top = formOf(stored, "##", "[A-Z][A-Za-z-]*\\.?", ARTICLE_NUMBER);
+  const sub = formOf(stored, "###", "S(?:ec|EC)\\.?|Section|SECTION", "\\d+[A-Za-z]?");
+  const only = !sub && !!top && /^(?:SECTION|S(?:ec|EC)\.?)$/.test(top.word) && /^\d/.test(top.number);
   return {
-    top,
-    sub: /^### Section \d/m.test(stored) && !/^### Sec\. \d/m.test(stored) ? "Section" : "Sec.",
+    top: top ?? { word: "Article", gap: " –" },
+    sub: sub ?? (only ? top : { word: "Sec.", gap: "." }),
+    level: only ? "##" : "###",
     decimal: stored.split("\n").some((l) => DECIMAL_HEADING.test(l)),
   };
 }
+
+/** A line that starts with `top` and a number: the word as it is, in capitals or capitalised, unless the sections under it are written so. */
+const articleLine = ({ top, sub }: { top: Form; sub: Form }): RegExp => {
+  const { word } = top;
+  const forms = [word.toUpperCase(), word.charAt(0) + word.slice(1).toLowerCase()].filter((w) => w !== sub.word);
+  return new RegExp(
+    `^(?:${[word, ...forms].map((w) => w.replace(".", "\\.")).join("|")})\\s+(${ARTICLE_NUMBER})(?=\\s|[–—:.-]|$)\\s*[–—:.-]?\\s*(.*)$`,
+  );
+};
 
 const DECIMAL_HEADING = /^(?:## \d+\.|### \d+\.\d+) /;
 
@@ -184,7 +222,7 @@ export type ImportedDocument = {
  */
 export function importDocument(source: string, stored = ""): ImportedDocument {
   const style = headingStyle(stored);
-  const ARTICLE = new RegExp(`^(?:${style.top}|${style.top.toUpperCase()})\\s+([IVXLC]+|\\d+)(?=\\s|[–—:.-]|$)\\s*[–—:.-]?\\s*(.*)$`);
+  const ARTICLE = articleLine(style);
   const normal = source
     .replace(/\r\n?|[\u2028\u2029\u0085]/g, "\n")
     .replace(/\u00AD[ \t]*(?=\n)/g, SOFT_BREAK)
@@ -216,7 +254,7 @@ export function importDocument(source: string, stored = ""): ImportedDocument {
   });
   const unmark = (t: string) => t.replaceAll(SOFT_BREAK, "");
   const head = (t: string): "article" | "section" | "provisos" | "text" => {
-    const a = ARTICLE.exec(t);
+    const a = style.level === "###" ? ARTICLE.exec(t) : null;
     if (a && HEADING_REST.test(a[2]!)) return "article";
     const s = SECTION.exec(t);
     if (s && HEADING_REST.test(s[2] ?? "")) return "section";
@@ -329,7 +367,8 @@ export function importDocument(source: string, stored = ""): ImportedDocument {
     }
     if (cur.length) join();
     // A PDF's cover, title and contents lines come before Article I; the stored text has none there unless it has a preamble.
-    const firstArticle = blocks.findIndex((b) => b.kind === "article" || b.kind === "decimal");
+    const first = style.level === "##" ? "section" : "article";
+    const firstArticle = blocks.findIndex((b) => b.kind === first || b.kind === "decimal");
     const skip = firstArticle > 0 && !storedPreamble(stored, style.decimal) ? firstArticle : 0;
     for (const b of blocks.slice(0, skip)) dropped.push({ line: b.line, text: b.text });
     for (const [at, b] of blocks.entries()) {
@@ -344,13 +383,11 @@ export function importDocument(source: string, stored = ""): ImportedDocument {
         kept.delete(b.text);
         out.push(heading);
       } else if (d) out.push(d[1] ? `## ${d[1]}. ${d[3]}` : `### ${d[2]} ${d[3]}`);
-      else if (a) out.push(`## ${style.top} ${a[1]}${a[2]!.trim() ? ` – ${a[2]!.trim()}` : ""}`);
+      else if (a) out.push(written("##", style.top, a[1]!, a[2]!.trim()));
       else if (b.kind === "provisos") out.push("## Provisos");
       else if (sec) {
         const [title, body] = b.lone ? [sec[2]!, ""] : sectionTitle(sec[2] ?? "");
-        out.push(
-          style.sub === "Sec." ? `### Sec. ${sec[1]}.${title ? ` ${title}` : ""}` : `### Section ${sec[1]}${title ? ` – ${title}` : ""}`,
-        );
+        out.push(written(style.level, style.sub, sec[1]!, title ?? ""));
         if (body) out.push("", ...splitSentences(body));
       } else out.push(...(keepWhole(b.text) ? [b.text] : splitSentences(b.text)));
       out.push("");

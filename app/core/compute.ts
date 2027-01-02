@@ -12,6 +12,7 @@ import {
   type SoftConflict,
 } from "./merge/merge";
 import { placedInPackage, placementOf, voteOpen } from "./decision";
+import { COUNTED, SPELLED, wordNumber } from "./numberWords";
 import type { DocStructure, Placement, SnapProposal, SetSnapshot, StatusDef, StatusEntry } from "./snapshot";
 
 /** `swappable`: selection order actually breaks this tie (plain text before a heading block is fixed, SPEC §6). */
@@ -57,38 +58,41 @@ export type Touched = { article: string; section: string; unit?: string; added?:
 export const subUnitOf = (structure: DocStructure | string | undefined): string | undefined =>
   typeof structure === "object" ? structure.level2 : undefined;
 
+const NUMBERED = new RegExp(`^##\\s+(\\S+\\s+(?:\\d+|[IVXLC]+)\\b|${COUNTED}\\s+${SPELLED}(?!-))`);
+const WORD = new RegExp(`^${SPELLED}(?!-)`);
 /** "VII" for "## Article VII – …", "Rule 8" for "## Rule 8 – …", else the heading text up to its first dash. */
 export const articleToken = (heading: string): string => {
   if (heading.startsWith("## Article ")) {
     const rest = heading.slice("## Article ".length);
-    return rest.split(/[\s–—-]+/)[0] ?? rest;
+    return WORD.exec(rest)?.[0] ?? rest.split(/[\s–—-]+/)[0] ?? rest;
   }
-  const numbered = /^##\s+(\S+\s+(?:\d+|[IVXLC]+))\b/.exec(heading);
+  const numbered = NUMBERED.exec(heading);
   if (numbered) return numbered[1]!;
   const rest = heading.slice(3);
-  return rest.split(/\s+[–—-]\s+/)[0]!.trim() || rest;
+  return rest.split(DASH)[0]!.trim() || rest;
 };
 
 const SECTION_NUM = /^(?:\d+|[IVXLC]+|[A-Z])(?:\.[\dA-Za-z]+)*(?:\([\dA-Za-z]+\))*(?=[.:)]?(?:\s|$))/;
-const DASH = /\s+[–—-]\s+/;
-const isNumberedArticle = (a: string) => /^(?:[IVXLC]+|\d+)$/.test(a);
+// One space on each side: with more, a line of many spaces takes seconds.
+const DASH = /\s[–—-]\s/;
+const isNumberedArticle = (a: string) => /^(?:[IVXLC]+|\d+)$/.test(a) || wordNumber(a) > 0;
 // The heading's own label word ("Section", "Sec.", "Plank") only when a number follows ("Secretary" is a word, not a label).
 // The word comes from the heading, so a Plank document is cited as a plank and never as a section.
-const LABEL = /^([A-Za-z]+)\.?\s+(?=\d|[IVXLC]+\b)/;
+const LABEL = new RegExp(`^(?:([A-Za-z]+)\\.?\\s+(?=\\d|[IVXLC]+\\b)|(${COUNTED})\\s+(?=${SPELLED}(?!-)))`);
 const unitWord = (w: string) => (/^sec(?:tion)?\.?$/i.test(w) ? "Section" : w);
-const labelOf = (section: string, fallback = "Section"): { unit: string; bare: string } => {
+const labelOf = (section: string, fallback = "Section"): { unit: string; bare: string; num?: string } => {
   const m = LABEL.exec(section);
-  if (!m) return { unit: unitWord(fallback), bare: section };
-  return { unit: unitWord(m[1]!), bare: section.slice(m[0].length) };
+  if (!m) return { unit: unitWord(fallback), bare: section, num: SECTION_NUM.exec(section)?.[0] };
+  const bare = section.slice(m[0].length);
+  return { unit: unitWord(m[1] ?? m[2]!), bare, num: (m[2] ? WORD : SECTION_NUM).exec(bare)?.[0] };
 };
 
 /** "Art. VII §4", "Rule 8 §1", "Art. III, new section “Dues”"; the article alone when no section was touched. */
 export const shortCite = (t: Touched): string => {
   const art = isNumberedArticle(t.article) ? `Art. ${t.article}` : t.article;
-  const { unit, bare } = labelOf(t.section, t.unit);
+  const { unit, bare, num } = labelOf(t.section, t.unit);
   // "5. Meetings" -> "5", "4.1 Quorum" -> "4.1", "12(a) Votes" -> "12(a)", "1: Name" -> "1"; a heading with no number is quoted up to a dash.
-  const num = SECTION_NUM.exec(bare)?.[0];
-  if (num) return `${art} ${unit === "Section" ? "§" : `${unit} `}${num}`;
+  if (num) return `${art} ${unit === "Section" && !wordNumber(num) ? "§" : `${unit} `}${num}`;
   const title = bare.split(DASH)[0]!.trim();
   return title ? `${art}, ${t.added ? `new ${unit.toLowerCase()} ` : ""}“${title}”` : art;
 };
@@ -97,8 +101,7 @@ export const shortCite = (t: Touched): string => {
 export const citeParts = (t: Touched): { art: string; unit: string; num?: string; quoted?: string } => {
   const art = isNumberedArticle(t.article) ? `Article ${t.article}` : t.article;
   if (!t.section) return { art, unit: "" };
-  const { unit, bare } = labelOf(t.section, t.unit);
-  const num = SECTION_NUM.exec(bare)?.[0];
+  const { unit, bare, num } = labelOf(t.section, t.unit);
   return num ? { art, unit, num } : { art, unit, quoted: bare.split(DASH)[0]!.trim() };
 };
 

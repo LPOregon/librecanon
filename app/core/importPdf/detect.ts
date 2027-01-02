@@ -171,10 +171,13 @@ function blocksOf(pieces: Piece[], known: Set<string>, m: Measure): Block[] {
 
 const capitalised = (word: string): string => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
 
-/** The words the headings count with. A bare "19." has none of its own: "Section", as texts/lprc has it. */
+/** The words the headings count with. "Sec." is "Section", and so is a bare "19.", which has none of its own, as texts/lprc has it. */
 function wordsOf(doc: Doc): Part["words"] {
-  const first = (level: Level) => doc.headings.find((h) => h.level === level && !isAddendum(h.mark.kind))?.mark.word;
-  return { level1: capitalised(first("level1") || "Section"), level2: capitalised(first("level2") || "Section") };
+  const first = (level: Level) => {
+    const mark = doc.headings.find((h) => h.level === level && !isAddendum(h.mark.kind))?.mark;
+    return mark?.word && mark.kind !== "section" ? capitalised(mark.word) : "Section";
+  };
+  return { level1: first("level1"), level2: first("level2") };
 }
 
 function numberingOf(doc: Doc): Part["numbering"] {

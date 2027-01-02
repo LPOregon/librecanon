@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { mergeEdits } from "../merge/merge";
 import { validateSetConfig } from "../setConfig";
+import { projectNumbering } from "../structuralNumbering";
 import { build, type Choices, type Fields, firstFields, slug } from "./build";
 import { type Block, detect, type Part } from "./detect";
 import { type RawPage, readPages } from "./lines";
@@ -48,6 +50,31 @@ describe("slug", () => {
     const { config, fieldProblems } = made([page(CHARTER)], undefined, (f) => (f.id = "admin"));
     expect(validateSetConfig(config).errors).toEqual(["id admin is a reserved word"]);
     expect(fieldProblems).toEqual({ id: "The site uses that word itself. Choose another." });
+  });
+});
+
+describe("the headings' numbers", () => {
+  // A number that is read here and not there is imported and then never renumbered. Each word and each style marks.ts reads at the top level.
+  const words = [
+    ...["ARTICLE", "Article", "RULE", "Rule", "BYLAW", "By-Law", "CHAPTER", "Chapter", "TITLE", "Title", "PART", "Part"],
+    ...["SECTION", "Section", "SEC.", "Sec.", "SEC", "Sec"],
+  ];
+  const styles = [
+    ["1", "2", "3"],
+    ["I", "II", "III"],
+    ["ONE", "TWO", "THREE"],
+    ["One", "Two", "Three"],
+  ];
+  it.each(words.flatMap((word) => styles.map((numbers) => [word, ...numbers])))("are kept in order: %s %s", (word, ...numbers) => {
+    const heads = numbers.map((n) => `${word} ${n}. DUES`);
+    const text = "Cake is served to every member who comes to the party on the day.";
+    const { config, files, problems } = made([page([B("BYLAWS OF THE PARTY", 16), ...heads.flatMap((h) => [B(h), text])])]);
+    expect(problems).toEqual([]);
+    const lines = Object.values(files)[0]!.split("\n");
+    const first = lines.indexOf(`## ${heads[0]}`);
+    const struck = projectNumbering(lines, config.documents[0]!.structure, mergeEdits(lines, [["A", [[first, first + 4, []]]]]));
+    expect(struck.diagnostics).toEqual([]);
+    expect(struck.cleanLines?.filter((l) => l.startsWith("## "))).toEqual([`## ${heads[0]}`, `## ${heads[1]}`]);
   });
 });
 

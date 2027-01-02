@@ -72,7 +72,7 @@ export const unbroken = (text: string): string =>
   text
     .replaceAll(" · ", DOT)
     .replace(/(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sept?|Oct|Nov|Dec) (\d{4})/g, "$1\u00a0$2\u00a0$3")
-    .replace(/\b(Art|Sec)\. /g, "$1.\u00a0")
+    .replace(/\b(Art|Sec|SEC)\. /g, "$1.\u00a0")
     .replaceAll(" §", "\u00a0§")
     .replace(/\b([A-Z][a-z]+) (?=\d+\.\d)/g, "$1\u00a0") // "Policy 5.3"
     .replace(/(\d+) yes, (\d+) no, (\d+) abstain/g, "$1\u00a0yes,\u00a0$2\u00a0no,\u00a0$3\u00a0abstain");
